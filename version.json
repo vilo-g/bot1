@@ -1,12 +1,11 @@
 {
-  "version": 14,
-  "date": "22/11/2026",
+  "version": 15,
+  "date": "30/11/2026",
   "nouveautes": [
-    "Défense : le château attaqué est ouvert avant de demander les infos de soutien (corrige la porte ouverte alors que les soldats avaient le temps de partir, surtout pour les avant-postes).",
-    "Défense : au rappel, le vrai temps de retour des soldats est lu dans le jeu.",
-    "Au lancement, les attaques annulées pendant que le bot était arrêté ne bloquent plus leur commandant ni leur cible.",
-    "Événements : nouveau sous-module Samouraïs (comme les nomades, avec les engins et coffres de jetons des samouraïs) ; un seul sous-module actif à la fois.",
-    "Corbeaux de sang : 1 à 3 vagues d'engins, bons noms et images des engins, tours de gloire, cour remplie de soldats.",
-    "Recrutement : vérification au lancement puis toutes les heures."
+    "Relance automatique après une coupure de connexion (wifi, internet) : case sur la page d'accueil, cochée par défaut. Le bot attend que la connexion revienne, se reconnecte et relance les mêmes modules dans la même session (pièces, rubis et compteurs d'attaques continuent). Jamais après un arrêt par toi, ni quand un joueur se connecte au compte.",
+    "Forteresses : pendant une lecture complète de la carte, les commandants communs avec les tours sont tous gardés pour les forteresses (si la réservation est activée) ; une forteresse trouvée pendant la lecture est attaquée tout de suite.",
+    "Forteresses : quand tu agrandis la distance maximale, la carte déjà lue est gardée et seule la bande nouvelle est lue (environ la moitié des zones de 250 à 350 cases) ; les forteresses déjà connues restent attaquables.",
+    "Tours (fieffés) : nouvelle case « Remplir la cour au maximum à chaque attaque » sur la page Tours, comme pour les événements ; seulement avec les soldats qui restent une fois les vagues pleines. Vaut aussi pour Tours lev max.",
+    "Tableau de bord : pour les forteresses, chaque royaume affiche les forteresses gagnées sur le nombre d'attaques envoyées, avec les attaques perdues et celles en route."
   ]
 }

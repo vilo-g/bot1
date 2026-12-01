@@ -90,9 +90,9 @@ CASES_ENGINS = {"flanc": 2, "centre": 3}
 PLACE_ENGINS = {"flanc": 40, "centre": 50}     # engins au plus sur un flanc / au centre d'une vague (tous engins confondus)
 QUANTITE_MAX = 50
 COUR_MAX = 20000
-CASES_COUR = 8             # cases de la cour (RW du paquet cra)
-EFFET_COUR_BONUS = 179     # attackUnitAmountReinforcementBonus : soldats en plus dans la cour (nombre)
-EFFET_COUR_BOOST = 180     # attackUnitAmountReinforcementBoost : soldats en plus dans la cour (%)
+CASES_COUR = combat.CASES_COUR                # cases de la cour (RW du paquet cra) ; 30/11 : dans combat.py (aussi pour les tours)
+EFFET_COUR_BONUS = combat.EFFET_COUR_BONUS    # attackUnitAmountReinforcementBonus : soldats en plus dans la cour (nombre)
+EFFET_COUR_BOOST = combat.EFFET_COUR_BOOST    # attackUnitAmountReinforcementBoost : soldats en plus dans la cour (%)
 
 
 # Les deux evenements a camp (meme module, memes reglages) : ce qui change de l'un a l'autre
@@ -105,11 +105,7 @@ CAMPS = {"nomades": {"titre": "NOMADES", "nom": "Nomades", "zone": ZONE_CAMP, "e
                        "camp": "camp samourai"}}
 
 
-def places_cour(niveau_joueur, niveau_cible, bonus=0, boost=0):
-    """Soldats au plus dans la cour (ligne etoile). Formule du jeu (ggs.dll, CombatConst.getMaxUnitsInReinforcementWave, lue le
-    15/11) : arrondi((20 x racine(niveau du joueur) + 50 + 20 x niveau de la cible + bonus) x (1 + boost %)), ou le niveau du
-    joueur = niveau + niveau legendaire. Verifie : joueur 70 + 950, camp 101, sans bonus -> 2709 (capture du 15/11)."""
-    return int(round((20 * math.sqrt(niveau_joueur) + 50 + 20 * niveau_cible + bonus) * max(0.0, 1 + boost / 100.0)))
+places_cour = combat.places_cour    # formule du jeu (30/11 : dans combat.py, aussi pour les tours)
 
 
 def _paires(liste, cases, connus, place=QUANTITE_MAX):
@@ -416,6 +412,7 @@ class ModuleNomades(montee.ModuleMontee):
     LA_CIBLE = "le camp"
     NOM_PAUSE = "nomades"
     GENRE = "nomades"                    # evenement a camp (CAMPS) : "nomades" ou "samourais" (sous-classe ModuleSamourais)
+    COUR_DU_MODULE_TOURS = False         # la cour suit le reglage de l'evenement (remplir_cour), pas la case de la page Tours
 
     def __init__(self, jeu, cfg, sources, effets=None, camps=None, types_effets=None, **kw):
         kw.setdefault("journal", os.path.join(tours.DOSSIER_CAPTURES, "journal_%s.txt" % self.GENRE))

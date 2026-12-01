@@ -64,9 +64,14 @@ jeu : 19 forteresses vues, minuteurs qui diminuent d'une lecture à l'autre).
 - **Ensuite** : seules les zones qui contiennent une forteresse connue sont relues, **par petits morceaux de 3 zones**
   (environ 2 s, pour ne jamais bloquer les tours : un commandant qui revient repart tout de suite), au plus toutes les 5 minutes et seulement
   quand un commandant est libre (de l'ordre de 1 à 20 demandes au lieu de plusieurs centaines).
-- Au lancement suivant, le fichier est repris tel quel (quelques secondes). Il est relu en entier si : la distance maximale
-  est plus grande que celle déjà lue, le château de départ a changé, le fichier est abîmé, ou plus rien n'est trouvé aux
-  positions mémorisées. Une distance plus petite réutilise le fichier.
+- Au lancement suivant, le fichier est repris tel quel (quelques secondes). Il est relu en entier si : le château de départ
+  a changé, le fichier est abîmé, ou plus rien n'est trouvé aux positions mémorisées. Une distance plus petite réutilise le
+  fichier.
+- **Distance maximale agrandie** (30/11, ex. de 250 à 350 cases) : la carte déjà lue est gardée. Les minuteurs des
+  forteresses déjà connues sont relus d'abord (quelques secondes) : elles restent attaquables tout de suite. Ensuite seule la
+  **bande nouvelle** est lue (les zones qui dépassent l'ancien cercle, plus celles qui recouvrent une zone sans réponse de
+  l'ancienne lecture) : environ la moitié des zones de 250 à 350 cases. Console : `Distance agrandie dans le royaume ... :
+  lecture de la bande de 250 a 350 cases seulement : N zones au lieu de M`, puis `lecture de la bande ... terminee`.
 - **Zone sans réponse du jeu** (délai dépassé ou code d'erreur) : retentée 2 fois (à la fin de la première lecture) ; si elle échoue encore, le bot
   affiche la raison (délai, ou code d'erreur du jeu), mémorise quand même la carte et ne retente que cette zone aux
   3 relectures suivantes (toutes les 5 min), puis l'ignore ("ne repond jamais"). Une forteresse située dans une zone qui ne
@@ -113,6 +118,15 @@ Quand rien n'est attaquable, le message donne le temps avant la prochaine forter
 se réveille à la seconde où la prochaine forteresse devient attaquable (au plus 60 s d'attente d'un coup), et relit les
 minuteurs toutes les 5 minutes, par morceaux de 3 zones.
 
+## Gagnées / perdues (tableau de bord, 01/12)
+
+Quand une armée arrive sur une forteresse, le jeu envoie le message `cat` avec la forteresse **après** le combat (`SA`).
+Gagnée : la forteresse reçoit un délai d'environ 1 jour pour les autres joueurs (pour toi, elle n'est de nouveau attaquable
+qu'après 4 jours : c'est ce minuteur que le bot lit ensuite sur la carte) ; perdue : pas de délai, elle reste attaquable.
+Prise par un joueur entre-temps : pas comptée. Console : `forteresse sables (512,300) : GAGNEE (delai de 23 h 56 min pour
+les autres joueurs ; pour toi environ 4 jours)` ou `... : PERDUE`. Le tableau de bord affiche par royaume : `Sables : 23 gagnées sur 25 attaques (1 perdue,
+1 en route) · 22 forteresses`. Les compteurs continuent après une relance automatique (coupure de connexion).
+
 ## Commandants, un seul compte
 
 Les commandants des forteresses sont une liste à part de celle des tours. Un même commandant peut être dans les deux listes
@@ -131,6 +145,12 @@ But : que le module tours n'envoie pas un commandant commun juste avant qu'une f
   qui sont au château. Un commun en déplacement est gardé **dès son retour** s'il y a encore une forteresse proche.
 - Le module tours ne prend pas les commandants gardés (vérifié au début de son passage, puis juste avant chaque envoi, la
   lecture de la carte pouvant prendre du temps). Ses autres commandants ne sont pas touchés.
+- **Pendant une lecture complète de la carte** (première lecture, distance agrandie, lecture ratée ; 30/11) : les
+  forteresses des zones pas encore lues sont inconnues, donc **tous les communs au château sont gardés** (au plus `max`),
+  et ceux qui rentrent dès leur retour : une forteresse trouvée pendant la lecture est attaquée tout de suite. Les tours et
+  les autres modules continuent avec leurs autres commandants. Pas pendant la relecture des minuteurs toutes les 5 minutes
+  (quelques secondes, minuteurs connus : la réservation normale suffit). Console : `reservation : commandant(s) ... gardes
+  pour les forteresses pendant la lecture de la carte`, puis `reservation levee (lecture de la carte terminee)`.
 - Le module forteresses part d'abord avec ses commandants **propres**, puis avec les communs s'il le faut.
 - Dès que la forteresse est attaquée (ou n'est plus proche), la réserve est levée. La console affiche
   `reservation : commandant(s) 5 gardes ...` et `reservation levee ...`, seulement quand ça change.
