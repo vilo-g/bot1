@@ -152,8 +152,15 @@ function(motif) {
   const s = ok[0];
   globalThis.__ggeSock = s;
   if (!globalThis.__ggeInbox) globalThis.__ggeInbox = [];
+  if (!globalThis.__ggeReseauHook) {          // 30/11 : heure ou Chrome perd le reseau (relance apres une coupure)
+    globalThis.__ggeReseauHook = true;
+    try { globalThis.addEventListener('offline', () => { globalThis.__ggeHorsLigne = Date.now(); }); } catch (e) {}
+  }
   if (!s.__ggeHooked) {
     s.__ggeHooked = true;
+    s.addEventListener('close', ev => {        // 30/11 : comment le socket du jeu s'est ferme (coupure ou fermeture par le jeu)
+      try { globalThis.__ggeFerme = {t: Date.now(), code: ev.code, propre: !!ev.wasClean, enLigne: navigator.onLine}; } catch (e) {}
+    });
     s.addEventListener('message', async ev => {
       let d = ev.data;
       try {

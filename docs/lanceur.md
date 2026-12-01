@@ -29,6 +29,14 @@ deux `.bat` en même temps : le deuxième couperait la session du premier.
    veut repasser), puis le suivant. Deux modules ne parlent jamais au jeu en même temps.
 5. **Arrêt d'un module** (plus de soldat, 3 refus du serveur, commandants absents...) : les autres continuent.
    Si la connexion est coupée (le joueur s'est connecté ailleurs), tout s'arrête.
+6. **Coupure de la connexion internet** (wifi, box) : avec la case « Relancer le bot tout seul après une coupure de
+   connexion » (page d'accueil de l'interface, cochée par défaut), le bot voit la coupure, attend que la connexion revienne
+   et tienne 20 s, puis se reconnecte et relance les mêmes modules. C'est la même session : durée, pièces et rubis comptés
+   ensemble, compteurs d'attaques et limites qui continuent. Un module arrêté bien avant la coupure (niveau visé, plus de
+   soldats...) n'est pas relancé. Jamais de relance après un arrêt demandé (bouton, Ctrl+C), ni quand le jeu ferme la
+   connexion alors qu'internet marche (joueur qui se connecte, maintenance) ; au plus 6 relances par heure.
+   Comment le bot reconnaît une coupure : Chrome hors ligne, ou internet testé toutes les 5 s (simple connexion à
+   1.1.1.1, 8.8.8.8 ou 9.9.9.9) coupé dans les 2 min avant la fermeture du jeu, ou pas d'internet au moment où il la voit.
 
 Plus aucune confirmation : dès que le bot est lancé, les modules attaquent tout seuls (`--confirmer` pour redemander **OUI** avant la première attaque de chaque module, pour une vérification).
 

@@ -204,6 +204,7 @@ class ModuleMontee(tours.ModuleTours):
     TYPE_CIBLE = 2               # type d'objet de la carte de la cible ([2,x,y,...] = tour) ; le module nomades le change (15/11)
     LA_CIBLE = "la tour"
     NOM_PAUSE = "la montee"
+    COUR_DU_MODULE_TOURS = True  # cour remplie selon la case de la page Tours (30/11) ; les evenements ont leur propre reglage
 
     def __init__(self, jeu, cfg, sources, effets=None, max_v=None, **kw):
         kw.setdefault("journal", os.path.join(tours.DOSSIER_CAPTURES, "journal_montee.txt"))
@@ -685,6 +686,8 @@ class ModuleMontee(tours.ModuleTours):
         if isinstance((adi.get("gui") or {}).get("I"), list):
             self.echelles[kid] = combat.inventaire_depuis_adi(adi["gui"]["I"]).get(tours.ID_ECHELLE, 0)
         tour = self._entree_cible(ai)
+        if self.COUR_DU_MODULE_TOURS:
+            await self._assurer_niveau()             # cour remplie (reglage du module tours) : niveau du joueur
         try:
             cra, info = self._construire(adi, pos, tour, kid, (cx, cy))
         except PlusDeSoldats as e:
@@ -724,14 +727,17 @@ class ModuleMontee(tours.ModuleTours):
             self.nb_attaques += 1
             self.refus_de_suite = 0
             self.salve["lances"] += 1
-            self._noter("ATTAQUE %d : commandant %d (%s) -> %s niv %s (%d victoires), %s, arrivee dans %s."
-                        % (self.nb_attaques, pos, info["nom"], nom, info["niveau"], ai[4], tours.texte_vagues(info), duree(tt)))
+            self._noter("ATTAQUE %d : commandant %d (%s) -> %s niv %s (%d victoires), %s%s, arrivee dans %s."
+                        % (self.nb_attaques, pos, info["nom"], nom, info["niveau"], ai[4], tours.texte_vagues(info),
+                           ", %d soldat(s) dans la cour" % info["cour"] if info.get("cour") else "", duree(tt)))
             self._sauver_etat()
             return 0
         if self.combats or (self._blocage() or 0) > 0:
             self._noter("   commandant %d : depart refuse, %s venait d'etre bloque%s par un combat ; il repart apres le saut."
                         % (pos, self.LA_CIBLE, "e" if self.LA_CIBLE.startswith("la ") else ""))
             return 0.1
+        if rep and rep[1] == tours.CODE_TROP_DE_SOLDATS and self.COUR_DU_MODULE_TOURS and self._cour_refusee_par(pos, info):
+            return 0.1                                    # cour refusee par le jeu : ce commandant repart tout de suite sans cour
         if rep and rep[1] == tours.CODE_COMMANDANT_PRIS:     # commandant deja utilise (parti en dehors du bot) : pas une erreur
             self.libre_a[pos] = self.horloge() + tours.COMMANDANT_PRIS
             self._noter("   commandant %d : le jeu dit qu'il est deja utilise (parti en dehors du bot ?) ; mis de cote %s."
@@ -788,6 +794,7 @@ def config_module(tout):
     cfg = {"commandants": list(c["commandants"]), "royaumes": [kid], "reglages": {str(kid): dict(regl)},
            "chateaux": dict(ct.get("chateaux") or {}), "vagues_base": ct.get("vagues_base", tours.NB_VAGUES_BASE),
            "avec_bonus": bool(ct.get("avec_bonus", False)), "niveau_min": 0, "achat_echelles": bool(ct.get("achat_echelles", False)),
+           "remplir_cour": bool(ct.get("remplir_cour", False)),          # 30/11 : cour remplie (case de la page Tours)
            "kid": kid, "x": c["x"], "y": c["y"], "passes": list(c["passes"]), "niveau_vise": c.get("niveau_vise", NIVEAU_VISE),
            "ordre_passes": c.get("ordre_passes", "forts")}
     if "chateaux_manuels" in ct:

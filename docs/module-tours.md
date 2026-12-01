@@ -110,6 +110,24 @@ Ordre d'affichage du jeu = champ `VIS` de `gli.C` de la réponse `adi` (puis `ID
   dans `items.json` et dans le stock du château (`adi`, `gui.I`) ; images dans `src/images/unites/<numéro>.png` (interface).
   Correspondances nom du jeu → numéro à confirmer en vrai pour 35 (kunai), 10 et 9 (horreurs : unités « EliteDemons »).
 
+## Soldats dans la cour (30/11)
+
+Case « Remplir la cour au maximum à chaque attaque » (page Tours, réglage `"remplir_cour"` de la rubrique `"tours"`,
+désactivée par défaut). Comme pour les événements :
+
+- Places de la cour = formule du jeu (`combat.places_cour`, CombatConst.getMaxUnitsInReinforcementWave) :
+  `arrondi((20 x racine(niveau du joueur) + 50 + 20 x niveau de la tour + bonus 179) x (1 + bonus 180 %))`, niveau du joueur =
+  niveau + niveau légendaire (demandé au jeu une fois, `jca` → `jaa` : `gca.O.L` et `LL`, puis suivi par les messages `gxp`),
+  niveau de la tour = le vrai niveau (celui des vagues), bonus 179 / 180 = équipement du commandant.
+- Seulement avec les soldats qui **restent une fois les vagues pleines** (les vagues ne perdent jamais un soldat) : les unités
+  choisies pour le royaume (mode P : l'unité de remplacement), puis celles des vagues ; jamais une autre unité. 8 cases au plus.
+- Console : `ATTAQUE ... , 1689 soldat(s) dans la cour`. Plus de soldats choisis après les vagues : `cour vide ...` ; niveau du
+  joueur pas encore connu : `cour pas remplie ...` (l'attaque part quand même).
+- Si le jeu refuse l'attaque pour trop de soldats (code 313) alors que la cour est remplie, le commandant repart aussitôt
+  **sans cour** (et sans compter un refus) ; refus pour 3 commandants différents : plus de cour pour tout le lancement.
+- Vaut aussi pour **Tours lev max** (même armée que le module tours). Les événements (nomades, samouraïs, Khan, corbeaux)
+  gardent leur propre réglage ; les forteresses n'ont pas de cour.
+
 ## Cheval
 
 CONFIRME sur le vrai jeu (apprentissage + attaque du bot, 01/11) : **pieces = `HBW 1007, PTT 0`** (cheval « Horse » de l'ecurie 3,

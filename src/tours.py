@@ -107,6 +107,9 @@ COMMANDANT_PRIS = 600            # il est alors mis de cote 10 min ; la cible, e
 CIBLE_REFUSEE = (1800, 10800)   # cible ignoree par le serveur : laissee de cote 30 min, puis 3 h si elle est encore refusee
 ESSAIS_PAR_PASSAGE = 8          # cibles essayees au plus par passage (une cible refusee ne bloque pas le commandant)
 CODE_PAS_PRETE = 95             # abi/adi refuse alors que la carte la dit libre : le jeu la libere ~1 min plus tard (11/11)
+CODE_TROP_DE_SOLDATS = 313      # cra refuse : trop de soldats (ici : la cour) ; le commandant repart aussitot sans cour (30/11)
+COUR_REFUSEE_MAX = 3            # refus de la cour pour 3 commandants differents : cour laissee vide pour tout ce lancement
+NIVEAU_REESSAI = 300            # s avant de redemander le niveau du joueur au jeu s'il ne l'a pas donne
 ESSAI_RAPIDE = 3                # code 95 : nouvel essai toutes les 3 s ...
 ESSAI_TRES_RAPIDE = 1           # ... et toutes les secondes pendant les 15 premieres secondes
 DUREE_TRES_RAPIDE = 15
@@ -375,7 +378,8 @@ async def demander_async(lire, sortie, invite, analyseur, defaut=None):
             sortie("    -> %s" % e)
 
 
-REGLAGES_GLOBAUX = ("commandants", "royaumes", "chateaux", "chateaux_manuels", "niveau_min", "vagues_base", "avec_bonus")
+REGLAGES_GLOBAUX = ("commandants", "royaumes", "chateaux", "chateaux_manuels", "niveau_min", "vagues_base", "avec_bonus",
+                    "remplir_cour")
 
 
 def questions_royaume(lire, sortie, kid, ancien=None):
@@ -558,6 +562,8 @@ def resume_config(cfg):
     if cfg.get("achat_echelles"):
         l.append("achat automatique d'echelles : moins de %d dans un royaume des tours -> %d achetees (si plus de %d M de pieces)"
                  % (ECHELLES_SEUIL, ECHELLES_LOT, PIECES_RESERVE // 1000000))
+    if cfg.get("remplir_cour"):
+        l.append("cour : remplie au maximum a chaque attaque, avec les soldats qui restent une fois les vagues pleines")
     return l
 
 
@@ -931,10 +937,13 @@ def armees_du_joueur(jaa, gli, gam):
 
 
 def construire_attaque(cfg, adi, pos, tour, kid, chateau, effets, appris, cheval_inconnu_ok=False, presets=None, fiches_outils=None,
-                       zone=combat.ZONE_TOUR, unites=None):
+                       zone=combat.ZONE_TOUR, unites=None, niveau_joueur=None, cour=True):
     """Prepare le paquet cra du commandant numero `pos` sur la tour `tour` (entree de carte [2,x,y,-1,niv,minuteur,kid]).
     `cfg` : la configuration complete (les reglages du royaume `kid` sont pris dans cfg["reglages"]) ou deja un bloc fusionne
-    (voir cfg_royaume). Retourne (cra, infos) ; leve ArretModule / ValueError si impossible."""
+    (voir cfg_royaume). Reglage "remplir_cour" (30/11) : la cour (ligne etoile) est remplie au maximum, comme pour les
+    evenements, avec les soldats qui restent une fois les vagues pleines (ceux choisis, puis ceux des vagues) ; places : formule
+    du jeu (combat.places_cour) avec niveau_joueur = niveau + niveau legendaire. cour=False : cour vide (refusee par le jeu).
+    Retourne (cra, infos) ; leve ArretModule / ValueError si impossible."""
     if "reglages" in cfg:
         cfg = cfg_royaume(cfg, kid)
     cmds = positions_commandants(adi)
@@ -1001,7 +1010,7 @@ def construire_attaque(cfg, adi, pos, tour, kid, chateau, effets, appris, cheval
     elif cfg.get("soldats_ordre") or len(deplier(soldats_de(cfg))) > 1:
         # plusieurs unites, la 1re d'abord, completee par les suivantes : forteresses (la plus rapide d'abord) ou tours (ordre choisi ;
         # un soldat a niveaux compte pour tous ses niveaux, le plus haut d'abord)
-        vagues, _, manques, utilisees = combat.remplir_cotes_complets(
+        vagues, stock, manques, utilisees = combat.remplir_cotes_complets(
             stock, cfg.get("soldats_ordre") or deplier(soldats_de(cfg)), combat.COTES[cfg["cotes"]], niv, nb_remplies, bonus_f, bonus_a,
             NB_ECHELLES if cfg.get("echelles") else 0, ID_ECHELLE)
         vagues += [vide() for _ in range(nb_vagues - nb_remplies)]
@@ -1009,12 +1018,23 @@ def construire_attaque(cfg, adi, pos, tour, kid, chateau, effets, appris, cheval
             raise PlusDeSoldats("Plus aucun soldat offensif en stock dans le royaume %s." % kid)
         soldat_affiche = "+".join(str(u) for u in utilisees)
     else:
-        vagues, _, manques = combat.remplir_cotes(
+        vagues, stock, manques = combat.remplir_cotes(
             stock, cfg.get("soldat", ID_SOLDAT), combat.COTES[cfg["cotes"]], niv, nb_remplies,
             NB_ECHELLES if cfg.get("echelles") else 0, ID_ECHELLE, bonus_f, bonus_a)
         vagues += [vide() for _ in range(nb_vagues - nb_remplies)]
         if not any(vg[c]["U"] for vg in vagues for c in "LRM"):
             raise PlusDeSoldats("Plus aucun soldat de l'unite %d en stock dans le royaume %s." % (cfg.get("soldat", ID_SOLDAT), kid))
+    # cour (30/11) : remplie au maximum, avec les soldats qui restent une fois les vagues pleines (jamais pris aux vagues)
+    dans_cour = []
+    if cour and cfg.get("remplir_cour"):
+        if niveau_joueur:
+            places = combat.places_cour_commandant(cmd, effets, zone, niveau_joueur, niv)
+            ordre = deplier(cfg.get("soldats_ordre") or soldats_de(cfg)) + [w for v in vagues for c in ("M", "L", "R") for w, _ in v[c]["U"]]
+            dans_cour = combat.remplir_cour(stock, ordre, places)
+            if not dans_cour:
+                manques.append("cour vide : plus aucun des soldats choisis en stock une fois les vagues pleines")
+        else:
+            manques.append("cour pas remplie : le jeu n'a pas encore donne ton niveau")
     opt = option_cheval(cfg, distance)
     champs = champs_pour_cheval(opt, appris)
     cheval_inconnu = champs is None
@@ -1024,12 +1044,14 @@ def construire_attaque(cfg, adi, pos, tour, kid, chateau, effets, appris, cheval
         champs = {}
     cra = T.construire_cra(chateau[0], chateau[1], tx, ty, kid, cmd["ID"], 0, 0, 0)
     cra["A"] = [combat.vers_paquet(v) for v in vagues]
+    cra["RW"] = dans_cour + [[-1, 0]] * (combat.CASES_COUR - len(dans_cour))
     cra.update({k: champs[k] for k in CHAMPS_CHEVAL if k in champs})
     infos = {"pos": pos, "kid": kid, "lid": cmd["ID"], "nom": cmd.get("N", ""), "niveau": niv, "niveau_brut": niv_brut, "victoires": victoires,
              "distance": distance, "cheval": opt, "cheval_inconnu": cheval_inconnu, "soldat": soldat_affiche,
              "vagues_remplies": nb_remplies,
              "mode": "P (preselections)" if cfg.get("mode") == "presets" else "R %s" % cfg.get("cotes"), "vagues": nb_vagues, "vagues_en_plus": extra, "manques": manques,
-             "plafond_flanc": combat.soldats_flanc(niv, bonus_f), "plafond_front": combat.soldats_centre(niv, bonus_a)}
+             "plafond_flanc": combat.soldats_flanc(niv, bonus_f), "plafond_front": combat.soldats_centre(niv, bonus_a),
+             "cour": sum(q for _, q in dans_cour)}
     return cra, infos
 
 
@@ -1158,6 +1180,11 @@ class ModuleTours:
         self._crans = {}           # royaume -> [[zones de la couronne 0], [couronne 1], ...]
         self.refus_commandant = {}  # commandant -> cibles refusees de suite pour lui (2 = il n'est sans doute pas au chateau)
         self.deja_signale_pris = {}   # commandant -> deja signale "deja utilise" (code 256) : message une seule fois
+        self.niveau_joueur = None  # niveau + niveau legendaire du joueur (jaa, puis messages gxp) : places de la cour (30/11)
+        self._niveau_demande = float("-inf")
+        self._ecoute_niveau = False
+        self.sans_cour = set()     # commandants dont le jeu a refuse la cour remplie (ce lancement) : ils partent sans cour
+        self.cour_refusee = False  # cour refusee pour COUR_REFUSEE_MAX commandants : cour vide pour tout ce lancement
         self.echelles = {}         # royaume -> echelles en bois dans le chateau de depart (lu dans adi / sbp)
         self.achat_pause = {}      # royaume -> instant avant lequel on ne retente pas d'acheter des echelles
         self.refus_suite = []      # commandants des refus consecutifs (tous commandants confondus)
@@ -1312,6 +1339,11 @@ class ModuleTours:
         """Pour le tableau de bord (bot_etat.json) : {royaume: [attaques, cibles differentes]}."""
         return {str(k): [n, len(c)] for k, (n, c) in sorted(self.par_royaume.items())}
 
+    def _resultat_combat(self, cle, sa):
+        """Message cat de l'armee arrivee sur la cible `cle` (SA = la cible apres le combat). Les forteresses comptent les
+        victoires (30/11) ; rien pour les tours."""
+        return None
+
     async def _vider(self):
         """Vide les messages recus, apres avoir lu ceux qui annoncent le retour d'un commandant (cat)."""
         self.partage.signe_de_vie()                 # chaque demande au jeu prouve que le bot travaille
@@ -1347,6 +1379,7 @@ class ModuleTours:
             return
         pos, arrivee = self.en_route.pop(cle)
         self.libre_a[pos] = arrivee + tt + 1
+        self._resultat_combat(cle, sa)
         self._sauver_etat()
         self._noter("   commandant %d : arrive sur la tour %s (%d,%d), retour en %d s -> libre dans %s"
                     % (pos, ROYAUMES.get(cle[0], "?"), sa[1], sa[2], tt, duree(self.libre_a[pos] - self.horloge())))
@@ -1632,6 +1665,7 @@ class ModuleTours:
                 if isinstance(adi2, dict) and isinstance((adi2.get("gui") or {}).get("I"), list):
                     adi = adi2
                     self.echelles[kid] = combat.inventaire_depuis_adi(adi["gui"]["I"]).get(ID_ECHELLE, 0)
+        await self._assurer_niveau()
         try:
             cra, info = self._construire(adi, pos, tour, kid, (cx, cy))
         except CibleEnAttente as e:
@@ -1681,9 +1715,9 @@ class ModuleTours:
             self.royaume_du_commandant[pos] = kid
             self.en_route[cle] = (pos, self.horloge() + tt)
             self.engagees[cle] = self.horloge() + tt + self.ATTENTE_APRES_ATTAQUE
-            self._noter("ATTAQUE %d : commandant %d (%s) -> %s niv %s, dist %.1f, mode %s, soldat %s, cheval %s, %s, trajet %s s"
+            self._noter("ATTAQUE %d : commandant %d (%s) -> %s niv %s, dist %.1f, mode %s, soldat %s, cheval %s, %s%s, trajet %s s"
                         % (self.nb_attaques, pos, info["nom"], nom, info["niveau"], info["distance"], info["mode"], info["soldat"], info["cheval"],
-                           texte_vagues(info), tt))
+                           texte_vagues(info), ", %d soldat(s) dans la cour" % info["cour"] if info.get("cour") else "", tt))
             self.refus_commandant.pop(pos, None)
             self.deja_signale_pris.pop(pos, None)
             self.refus_suite = []
@@ -1694,6 +1728,8 @@ class ModuleTours:
                     pass
             self._sauver_etat()
             return True
+        if rep and rep[1] == CODE_TROP_DE_SOLDATS and self._cour_refusee_par(pos, info):
+            return await self.attaquer(pos, tour, kid)      # aussitot, sans cour (les vagues, elles, sont acceptees d'habitude)
         if rep and rep[1] == CODE_COMMANDANT_PRIS:
             # 16/11 : le jeu dit que CE commandant est deja utilise (parti a la main, depuis un autre appareil...) : la cible n'y
             # est pour rien. Avant, elle etait laissee de cote 30 min et le commandant retente aussitot ailleurs.
@@ -1932,7 +1968,62 @@ class ModuleTours:
         """Paquet cra du commandant `pos` sur la cible (voir construire_attaque) ; les forteresses surchargent cette methode."""
         return construire_attaque(self.cfg, adi, pos, tour, kid, chateau, self.effets, self.appris,
                                   cheval_inconnu_ok=self.simulation, presets=self.presets, fiches_outils=self.fiches_outils,
-                                  unites=getattr(self, "unites", None))
+                                  unites=getattr(self, "unites", None), niveau_joueur=self.niveau_joueur,
+                                  cour=not self.cour_refusee and pos not in self.sans_cour)
+
+    # ---------------------------------------------------------------- cour : niveau du joueur (30/11)
+    def _cour_voulue(self):
+        return bool(self.cfg.get("remplir_cour")) and not self.cour_refusee
+
+    def _ecouter_niveau(self, msg):
+        """Messages gxp (experience) : niveau + niveau legendaire a jour, meme pendant le passage d'un autre module."""
+        try:
+            cmd, code, payload = msg[0], msg[1], msg[2]
+        except (TypeError, IndexError):
+            return
+        if cmd == "gxp" and code == 0 and isinstance(payload, str):
+            d = T.json_ou_none(payload)
+            if isinstance(d, dict) and isinstance(d.get("LVL"), int) and not isinstance(d.get("LVL"), bool):
+                ll = d.get("LL")
+                self.niveau_joueur = d["LVL"] + (ll if isinstance(ll, int) and not isinstance(ll, bool) else 0)
+
+    async def _assurer_niveau(self):
+        """Cour remplie : niveau + niveau legendaire du joueur, demande au jeu (jca -> jaa : gca.O.L et LL, comme le jeu au
+        lancement) s'il n'est pas encore connu, puis tenu a jour par les messages gxp. Renvoie le niveau ou None."""
+        if not self._cour_voulue():
+            return self.niveau_joueur
+        if not self._ecoute_niveau and isinstance(getattr(self.jeu, "ecouteurs", None), list):
+            self.jeu.ecouteurs.append(self._ecouter_niveau)
+            self._ecoute_niveau = True
+        if self.niveau_joueur is not None or self.horloge() - self._niveau_demande < NIVEAU_REESSAI:
+            return self.niveau_joueur
+        self._niveau_demande = self.horloge()
+        try:
+            await self._vider()
+            await self.jeu.envoyer("jca", {"CID": -1, "KID": 0})
+            rep = await self.jeu.attendre("jaa", 15)
+        except T.ErreurCDP:
+            return None
+        d = T.json_ou_none(rep[2]) if rep and rep[1] == 0 else None
+        o = ((d or {}).get("gca") or {}).get("O") if isinstance(d, dict) and "gui" in d else None   # gui : la reponse est la notre
+        if isinstance(o, dict) and isinstance(o.get("L"), int) and not isinstance(o.get("L"), bool):
+            ll = o.get("LL")
+            self.niveau_joueur = o["L"] + (ll if isinstance(ll, int) and not isinstance(ll, bool) else 0)
+        return self.niveau_joueur
+
+    def _cour_refusee_par(self, pos, info):
+        """Le jeu refuse l'attaque (trop de soldats) alors que la cour etait remplie : ce commandant repart sans cour (et, au bout
+        de COUR_REFUSEE_MAX commandants, plus de cour du tout pour ce lancement). True si un nouvel essai sans cour a un sens."""
+        if not info.get("cour") or pos in self.sans_cour:
+            return False
+        self.sans_cour.add(pos)
+        if len(self.sans_cour) >= COUR_REFUSEE_MAX and not self.cour_refusee:
+            self.cour_refusee = True
+            self._noter("   le jeu refuse la cour remplie pour %d commandants : cour laissee vide pour tout ce lancement."
+                        % len(self.sans_cour))
+        else:
+            self._noter("   commandant %d : le jeu refuse %d soldats dans la cour ; il repart sans cour." % (pos, info["cour"]))
+        return True
 
     async def _confirmer(self, cra, info, tour):
         self.sortie("")
@@ -2264,6 +2355,12 @@ async def lanceur_demarrer(jeu, cfg, ressources, args, partage, sortie=print, li
     module.unites = ressources.get("unites")
     if royaumes_en_presets(cfg) and not presets:
         raise ArretModule("Mode preselections : les preselections du compte ne sont pas chargees.")
+    if cfg.get("remplir_cour"):
+        niv = await module._assurer_niveau()
+        sortie("")
+        sortie("COUR : remplie au maximum a chaque attaque (soldats qui restent une fois les vagues pleines)%s."
+               % (" ; ton niveau : %d (niveau + niveau legendaire)" % niv if niv else " ; ton niveau n'est pas encore connu : "
+                  "la cour sera remplie des que le jeu l'aura donne"))
     return module
 
 

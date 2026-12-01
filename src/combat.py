@@ -223,6 +223,42 @@ def bonus_commandant(commandant, effets, zone=ZONE_TOUR, type_effet=EFFET_FLANC,
     return int(min(total, plafond))
 
 
+# Cour (ligne etoile du jeu, "RW" du paquet cra ; 30/11 : partage par les evenements et les tours)
+CASES_COUR = 8             # cases de la cour
+EFFET_COUR_BONUS = 179     # attackUnitAmountReinforcementBonus : soldats en plus dans la cour (nombre)
+EFFET_COUR_BOOST = 180     # attackUnitAmountReinforcementBoost : soldats en plus dans la cour (%)
+
+
+def places_cour(niveau_joueur, niveau_cible, bonus=0, boost=0):
+    """Soldats au plus dans la cour (ligne etoile). Formule du jeu (ggs.dll, CombatConst.getMaxUnitsInReinforcementWave, lue le
+    15/11) : arrondi((20 x racine(niveau du joueur) + 50 + 20 x niveau de la cible + bonus) x (1 + boost %)), ou le niveau du
+    joueur = niveau + niveau legendaire. Verifie : joueur 70 + 950, camp 101, sans bonus -> 2709 (capture du 15/11)."""
+    return int(round((20 * math.sqrt(niveau_joueur) + 50 + 20 * niveau_cible + bonus) * max(0.0, 1 + boost / 100.0)))
+
+
+def places_cour_commandant(commandant, effets, zone, niveau_joueur, niveau_cible):
+    """Places de la cour pour ce commandant (bonus 179 / 180 de son equipement pour cette zone)."""
+    bonus = bonus_commandant(commandant, effets, zone, EFFET_COUR_BONUS, plafond=10 ** 6) if effets else 0
+    boost = bonus_commandant(commandant, effets, zone, EFFET_COUR_BOOST, plafond=10 ** 6) if effets else 0
+    return places_cour(niveau_joueur, niveau_cible, bonus, boost)
+
+
+def remplir_cour(stock, ordre, places, cases=CASES_COUR):
+    """Cour remplie au maximum : `places` soldats au plus, pris dans `stock` (deja diminue des vagues) en suivant `ordre`, une
+    unite par case (8 cases). Diminue `stock` ; renvoie [[unite, nombre], ...]."""
+    res = []
+    for u in ordre:
+        reste = places - sum(q for _, q in res)
+        if reste <= 0 or len(res) >= cases:
+            break
+        q = min(reste, stock.get(u, 0))
+        if q <= 0 or any(w == u for w, _ in res):
+            continue
+        stock[u] -= q
+        res.append([u, q])
+    return res
+
+
 def vagues_supplementaires(commandant, effets, zone=ZONE_TOUR):
     """Nombre de vagues en plus (effet 156 de l'equipement) pour ce commandant."""
     return int(bonus_commandant(commandant, effets, zone, EFFET_VAGUES, plafond=99))

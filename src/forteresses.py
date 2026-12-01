@@ -15,11 +15,15 @@ avec son minuteur personnel (secondes avant qu'elle soit attaquable ; 0 = attaqu
 sont fixes : la 1re lecture parcourt la carte jusqu'a la distance maximale (zones du CERCLE seulement, les plus proches du
 chateau d'abord, par petits morceaux entre deux attaques : les attaques commencent pendant la lecture ; une seule fois, memorisee
 dans captures/carte_forteresses.json), ensuite seules les zones qui contiennent une forteresse sont relues (toutes les 5 minutes).
+Distance maximale agrandie (30/11) : la carte deja lue est gardee (minuteurs relus d'abord, en quelques secondes) et seule la
+bande nouvelle est lue (ex. de 250 a 350 cases : environ la moitie des zones).
 Avant chaque envoi, le bot demande `abi` au jeu (stock, niveau, minuteur) et laisse de cote une forteresse que le jeu dit pas
 encore attaquable. La plus proche d'abord, tous royaumes confondus.
 Reservation de commandants : si un commandant est aussi dans la liste du module tours, l'assistant propose de le garder pour les
-forteresses pendant N secondes avant qu'elles soient attaquables (un par forteresse, au plus M a la fois). Elle ne sert que
-lorsque les deux modules tournent dans la meme session : lanceur commun, outils\\lancer_bot.bat (src/bot.py).
+forteresses pendant N secondes avant qu'elles soient attaquables (un par forteresse, au plus M a la fois). Pendant une lecture
+complete de la carte (1re lecture, distance agrandie, lecture ratee), tous les commandants communs revenus sont gardes (au plus
+M) : une forteresse trouvee pendant la lecture est attaquee tout de suite (30/11). Elle ne sert que lorsque les deux modules
+tournent dans la meme session : lanceur commun, outils\\lancer_bot.bat (src/bot.py).
 Options : --simulation, --max-attaques N, --duree 3h, --reconfigurer, --apprendre-cheval C|F, --avec-bonus, --oui.
 """
 import argparse
@@ -104,7 +108,8 @@ def lignes_reserve(cfg, communs, active=False):
     liste = ";".join(str(p) for p in communs)
     l = ["", "RESERVATION DES COMMANDANTS :", "  - commandants communs avec %s : %s" % ("les autres modules lances" if active else "le module tours", liste)]
     if r.get("secondes", 0) > 0:
-        l.append("  - reservation : gardes %d s avant qu'une forteresse soit attaquable, %d au maximum" % (r["secondes"], r["max"]))
+        l.append("  - reservation : gardes %d s avant qu'une forteresse soit attaquable, %d au maximum ; pendant une lecture complete "
+                 "de la carte, tous les communs revenus sont gardes (%d au maximum)" % (r["secondes"], r["max"], r["max"]))
         if active:
             l.append("  - ACTIVE : les autres modules ne prendront pas un commandant garde.")
         else:
@@ -125,6 +130,11 @@ def reserve_valide(r):
     return all(isinstance(v, int) and not isinstance(v, bool) for v in (s, m)) and 0 <= s <= RESERVE_MAX_SECONDES and m >= 1
 
 
+def duree_lecture(n):
+    """Secondes estimees pour lire n zones de la carte (PAR_LOT a la fois)."""
+    return math.ceil(n / PAR_LOT) * (T.PAUSE_ENTRE_GAA + 0.35)
+
+
 def estimation_premiere_lecture(distance_max, x=None, y=None):
     """(nombre de zones de 13x13 cases, secondes) pour lire toute la carte jusqu'a distance_max cases du chateau.
     Avec la position du chateau : zones du cercle seulement (celles que le bot lit vraiment)."""
@@ -132,7 +142,7 @@ def estimation_premiere_lecture(distance_max, x=None, y=None):
         n = math.ceil((2 * distance_max + 1) / 13) ** 2
     else:
         n = len(zones_cercle(x, y, distance_max))
-    return n, math.ceil(n / PAR_LOT) * (T.PAUSE_ENTRE_GAA + 0.35)
+    return n, duree_lecture(n)
 
 
 def questions_royaume(lire, sortie, kid, ancien=None):
@@ -213,7 +223,8 @@ def question_reserve(lire, sortie, communs, ancienne):
     sortie("    ils seraient alors absents au moment d'attaquer.")
     sortie("    Avec la reservation, quand une forteresse devient attaquable dans moins de N secondes, le module tours ne")
     sortie("    prend plus ces commandants (un par forteresse attaquable, au plus M a la fois). Un commandant qui revient")
-    sortie("    est garde tout de suite. Les autres commandants du module tours ne sont pas touches.")
+    sortie("    est garde tout de suite. Les autres commandants du module tours ne sont pas touches. Pendant une lecture")
+    sortie("    complete de la carte (1re lecture, distance agrandie), tous les communs revenus sont gardes (au plus M).")
     sortie("    Activer la reservation ? (O/N)")
     actif = demander(lire, sortie, "    > ", analyser_oui_non, None if anc is None else anc["secondes"] > 0)
     if not actif:
@@ -368,6 +379,16 @@ def distance_zone(carre, x, y):
     return math.hypot(max(carre[0] - x, 0, x - carre[2]), max(carre[1] - y, 0, y - carre[3]))
 
 
+def distance_zone_loin(carre, x, y):
+    """Distance (cases) entre le chateau (x, y) et la case de la zone la plus eloignee de lui."""
+    return math.hypot(max(abs(carre[0] - x), abs(carre[2] - x)), max(abs(carre[1] - y), abs(carre[3] - y)))
+
+
+def chevauche(a, b):
+    """True si les zones a et b (x1, y1, x2, y2, bornes incluses) ont au moins une case en commun."""
+    return a[0] <= b[2] and b[0] <= a[2] and a[1] <= b[3] and b[1] <= a[3]
+
+
 def zones_cercle(x, y, distance_max):
     """Zones de 13x13 cases qui touchent le CERCLE de rayon distance_max autour du chateau (les coins du carre ne peuvent
     contenir aucune forteresse a portee : environ 20 % de zones en moins), la plus proche du chateau d'abord."""
@@ -392,6 +413,9 @@ class ModuleForteresses(tours.ModuleTours):
         self.unites = unites if unites is not None else {}
         self.communs = list(communs or [])      # commandants de ce module qui sont aussi dans la liste d'un autre module
         self._gardes_vus = ()                   # derniers commandants gardes (pour n'afficher que les changements)
+        self.gagnees = {}                       # royaume -> forteresses gagnees (message cat : delai apres le combat ; 01/12)
+        self.perdues = {}                       # royaume -> attaques perdues (forteresse toujours attaquable apres le combat)
+        self._gardes_lecture = False            # ... et s'ils l'etaient pour la lecture de la carte
         self.fichier_carte = FICHIER_CARTE if fichier_carte is CARTE_DEFAUT else fichier_carte
         self.carte = {}              # royaume -> {(x, y): niveau} : positions connues (elles ne bougent pas)
         self.lu_jusqua = {}          # royaume -> distance (cases) jusqu'a laquelle la carte a ete lue en entier
@@ -460,9 +484,13 @@ class ModuleForteresses(tours.ModuleTours):
             try:
                 src = self.sources[kid]
                 b = d.get(self.cle_carte(kid, src)) or d.get(str(kid))      # ancien fichier : une carte par royaume
-                if b and b["chateau"] == [src["x"], src["y"]] and b["rayon"] >= self._reglages(kid)["distance_max"]:
+                if not b or b["chateau"] != [src["x"], src["y"]]:
+                    continue
+                if b["rayon"] >= self._reglages(kid)["distance_max"] or (LECTURE_PAR_MORCEAUX and int(b["rayon"]) > 0):
+                    # carte plus petite que la distance choisie (distance agrandie, 30/11) : gardee jusqu'a son rayon, et seule
+                    # la bande nouvelle sera lue (releve -> _demarrer_lecture(kid, depuis=rayon))
                     self.carte[kid] = {(int(x), int(y)): int(n) for x, y, n in b["forteresses"]}
-                    self.lu_jusqua[kid] = b["rayon"]
+                    self.lu_jusqua[kid] = int(b["rayon"])
                     self.manquantes[kid] = {tuple(int(v) for v in z): 0 for z in b.get("manquantes", []) if len(z) == 4}
             except (KeyError, TypeError, ValueError, AttributeError):
                 continue
@@ -605,7 +633,17 @@ class ModuleForteresses(tours.ModuleTours):
                 continue                                # 1re lecture deja en cours (par morceaux)
             complet = kid not in self.carte or self.lu_jusqua.get(kid, 0) < dmax
             if complet:
-                self._demarrer_lecture(kid)             # lue par morceaux entre deux attaques : les attaques commencent tout de suite
+                depuis = self.lu_jusqua.get(kid, 0) if kid in self.carte else 0
+                self._demarrer_lecture(kid, depuis)      # lue par morceaux entre deux attaques : les attaques commencent tout de suite
+                if depuis and LECTURE_PAR_MORCEAUX:
+                    # distance agrandie : les forteresses deja connues (jusqu'a `depuis` cases) restent attaquables ; leurs
+                    # minuteurs sont relus d'abord (quelques secondes, prioritaire), la bande nouvelle ensuite
+                    bande = set(self._lecture[kid]["liste"])
+                    connues = self.carte.get(kid, {})
+                    zones = [(kid, c) for c in zones_cercle(src["x"], src["y"], dmax)
+                             if c not in bande and any(dans_carre(c, x, y) for (x, y) in connues)]
+                    self._a_relire += zones
+                    self._releve_initiale = self._releve_initiale or bool(zones)
                 continue
             if LECTURE_PAR_MORCEAUX and self.releve_t is None:
                 # demarrage avec les positions memorisees : les minuteurs sont relus a cote (par lots, quelques secondes),
@@ -677,25 +715,60 @@ class ModuleForteresses(tours.ModuleTours):
         actifs = set(self._royaumes_actifs())
         return sum(1 for k, f in self.fort.items() if k[0] in actifs and self.engagees.get(k, 0) <= t and f["dispo"] - t <= secondes)
 
+    def _resultat_combat(self, cle, sa):
+        """Armee arrivee sur la forteresse : SA = la forteresse apres le combat (message cat). Gagnee : le jeu lui donne un delai
+        (~1 jour pour les autres joueurs ; pour celui qui l'a prise, 4 jours, lus ensuite sur la carte) ; perdue : pas de delai,
+        elle reste attaquable. Prise par un joueur entre-temps (proprietaire) : pas compte. -> True, False, None (inconnu)."""
+        if not (isinstance(sa, list) and len(sa) >= 6 and sa[0] == 11 and sa[3] == -1):
+            return None
+        kid, x, y = cle
+        minu = sa[5] if isinstance(sa[5], (int, float)) and not isinstance(sa[5], bool) else 0
+        nom = "forteresse %s (%d,%d)" % (ROYAUMES.get(kid, "?"), x, y)
+        if minu > 0:
+            self.gagnees[kid] = self.gagnees.get(kid, 0) + 1
+            f = self.fort.get(cle)
+            if f is not None:
+                f["dispo"] = max(f["dispo"], self.horloge() + minu)
+            self._noter("   %s : GAGNEE (delai de %s pour les autres joueurs ; pour toi environ 4 jours)." % (nom, duree(minu)))
+            return True
+        self.perdues[kid] = self.perdues.get(kid, 0) + 1
+        self._noter("   %s : PERDUE (toujours attaquable apres le combat)." % nom)
+        return False
+
+    def attaques_par_royaume(self):
+        """Tableau de bord : {royaume: [attaques envoyees, forteresses differentes, gagnees, perdues, en route]} (01/12)."""
+        return {str(k): [n, len(c), self.gagnees.get(k, 0), self.perdues.get(k, 0), sum(1 for e in self.en_route if e[0] == k)]
+                for k, (n, c) in sorted(self.par_royaume.items())}
+
     def commandants_reserves(self):
         """Commandants communs que l'AUTRE module n'a pas le droit de prendre maintenant : un par forteresse attaquable bientot,
         au plus `max`, parmi les commandants communs deja revenus (un commandant qui revient est garde des son retour).
+        Pendant une lecture complete de la carte (1re lecture, distance agrandie, lecture ratee), les forteresses des zones pas
+        encore lues sont inconnues : TOUS les communs revenus sont gardes (au plus `max`), pour attaquer tout de suite une
+        forteresse trouvee pendant la lecture ; les autres modules prennent leurs autres commandants (30/11). Pas pendant la
+        relecture des minuteurs toutes les 5 minutes (minuteurs connus : la reservation normale suffit).
         Publie dans le partage de la session (partage.reservations["FORTERESSES"]) par le lanceur commun."""
         if not self.reserve_active():
             return set()
         secondes, maximum = self._reglage_reserve()
         t = self.horloge()
-        dues = self.forteresses_dues()
+        lecture = self._lecture_en_cours()
+        dues = maximum if lecture else self.forteresses_dues()
         dispo = [p for p in self.communs if p not in self.absents and self.libre_a.get(p, 0) <= t]
         gardes = set(dispo[:min(maximum, dues)])
         vus = tuple(sorted(gardes))
-        if vus != self._gardes_vus:
-            if vus:
+        if vus != self._gardes_vus or (vus and lecture != self._gardes_lecture):
+            if vus and lecture:
+                self._noter("   reservation : commandant(s) %s gardes pour les forteresses pendant la lecture de la carte (%d %% lus) : "
+                            "les autres modules prennent leurs autres commandants." % (";".join(str(p) for p in vus),
+                                                                                       self.avancement_lecture() or 0))
+            elif vus:
                 self._noter("   reservation : commandant(s) %s gardes pour les forteresses (%d attaquable(s) dans moins de %s)."
                             % (";".join(str(p) for p in vus), dues, duree(secondes)))
             else:
-                self._noter("   reservation levee : les autres modules peuvent de nouveau utiliser ces commandants.")
-            self._gardes_vus = vus
+                self._noter("   reservation levee%s : les autres modules peuvent de nouveau utiliser ces commandants."
+                            % (" (lecture de la carte terminee)" if self._gardes_lecture and not lecture else ""))
+        self._gardes_vus, self._gardes_lecture = vus, lecture
         return gardes
 
     def _lecture_complete_a_refaire(self):
@@ -704,18 +777,31 @@ class ModuleForteresses(tours.ModuleTours):
                 and (k not in self.carte or self.lu_jusqua.get(k, 0) < self._reglages(k)["distance_max"])]
 
     # ---------------------------------------------------------------- 1re lecture de la carte, par morceaux
-    def _demarrer_lecture(self, kid):
+    def _demarrer_lecture(self, kid, depuis=0):
         """Prepare la lecture complete du royaume : zones du cercle, la plus proche du chateau d'abord. La lecture elle-meme se
-        fait par morceaux (_lire_morceau), entre deux attaques : les forteresses trouvees sont attaquables tout de suite."""
+        fait par morceaux (_lire_morceau), entre deux attaques : les forteresses trouvees sont attaquables tout de suite.
+        depuis > 0 (distance agrandie, 30/11) : la carte est deja lue jusqu'a `depuis` cases ; seules les zones qui depassent ce
+        cercle (bande nouvelle) sont lues, plus celles qui recouvrent une zone sans reponse de l'ancienne lecture."""
         src, dmax = self.sources[kid], self._reglages(kid)["distance_max"]
-        zs = zones_cercle(src["x"], src["y"], dmax)
-        n, sec = estimation_premiere_lecture(dmax, src["x"], src["y"])
+        tout = zones_cercle(src["x"], src["y"], dmax)
+        zs = tout
+        if depuis > 0:
+            anciennes = list(self.manquantes.get(kid, {}))
+            zs = [c for c in tout if distance_zone_loin(c, src["x"], src["y"]) > depuis or any(chevauche(c, z) for z in anciennes)]
+        sec = duree_lecture(len(zs))
         self._lecture[kid] = {"zones": [(c, 0) for c in zs], "total": len(zs), "vues": {}, "echecs": [], "raisons": {},
-                              "debut": self.horloge(), "faites": 0, "prochain": 0.25}
+                              "debut": self.horloge(), "faites": 0, "prochain": 0.25, "depuis": depuis, "liste": list(zs)}
         self.abandonnees.setdefault(kid, set()).clear()
-        self._noter("Lecture de la carte du royaume %d (%s) jusqu'a %d cases : %d zones (cercle), environ %s, une seule fois. "
-                    "Les plus proches d'abord, par petits morceaux : les attaques commencent pendant la lecture."
-                    % (kid, ROYAUMES[kid], dmax, len(zs), duree(sec)))
+        if depuis > 0:
+            n = sum(1 for (x, y) in self.carte.get(kid, {}) if math.hypot(x - src["x"], y - src["y"]) <= depuis)
+            self._noter("Distance agrandie dans le royaume %d (%s) : carte deja lue jusqu'a %d cases (%d forteresse(s), toujours "
+                        "attaquables) ; lecture de la bande de %d a %d cases seulement : %d zones au lieu de %d, environ %s. "
+                        "Les plus proches d'abord, par petits morceaux : les attaques continuent pendant la lecture."
+                        % (kid, ROYAUMES[kid], depuis, n, depuis, dmax, len(zs), len(tout), duree(sec)))
+        else:
+            self._noter("Lecture de la carte du royaume %d (%s) jusqu'a %d cases : %d zones (cercle), environ %s, une seule fois. "
+                        "Les plus proches d'abord, par petits morceaux : les attaques commencent pendant la lecture."
+                        % (kid, ROYAUMES[kid], dmax, len(zs), duree(sec)))
 
     def _lecture_en_cours(self):
         """True s'il reste des zones a lire dans un royaume actif (1re lecture par morceaux)."""
@@ -763,8 +849,9 @@ class ModuleForteresses(tours.ModuleTours):
                         self.fort[(kid, x, y)] = {"niveau": niv, "dispo": lu + minu}
             part = (st["faites"] + len(st["echecs"])) / st["total"] if st["total"] else 1
             if st["total"] >= 40 and part >= st["prochain"] and st["zones"]:
-                self._noter("   ... %d %% de la carte du royaume %d (%s) lue, %d forteresse(s) trouvee(s)."
-                            % (round(100 * part), kid, ROYAUMES[kid], len(st["vues"])))
+                quoi = "de la bande de %d a %d cases" % (st["depuis"], dmax) if st.get("depuis") else "de la carte"
+                self._noter("   ... %d %% %s du royaume %d (%s) lue, %d forteresse(s) trouvee(s)."
+                            % (round(100 * part), quoi, kid, ROYAUMES[kid], len(st["vues"])))
                 while st["prochain"] <= part:
                     st["prochain"] += 0.25
             if not st["zones"]:
@@ -775,27 +862,44 @@ class ModuleForteresses(tours.ModuleTours):
         src, dmax = self.sources[kid], self._reglages(kid)["distance_max"]
         nom = "royaume %d (%s)" % (kid, ROYAUMES[kid])
         echecs, nb, vues = st["echecs"], st["total"], st["vues"]
+        depuis = st.get("depuis", 0)
+        grille = set(zones_cercle(src["x"], src["y"], dmax))
+        lues = set(st["liste"]) if "liste" in st else grille
         for z in echecs[:3]:
             self._noter("   zone x %d a %d, y %d a %d sans reponse apres %d essais : %s"
                         % (z[0], z[2], z[1], z[3], ESSAIS_ZONE, st["raisons"].get(z, "?")))
         if echecs:
             self._noter("   %s : %d zone(s) sur %d sans reponse du jeu." % (nom, len(echecs), nb))
-        self.carte[kid] = dict(vues)
+        if depuis:
+            # bande seule (distance agrandie) : les positions deja connues hors des zones lues sont gardees
+            carte = {p: n for p, n in self.carte.get(kid, {}).items() if not any(dans_carre(z, p[0], p[1]) for z in lues)}
+            carte.update(vues)
+            self.carte[kid] = carte
+        else:
+            self.carte[kid] = dict(vues)
         for k in [k for k in self.fort if k[0] == kid and (k[1], k[2]) not in vues
+                  and (not depuis or any(dans_carre(z, k[1], k[2]) for z in lues))
                   and not any(dans_carre(z, k[1], k[2]) for z in echecs)]:
             del self.fort[k]                       # plus rien a cette position (ancienne lecture)
         rates = self.manquantes.setdefault(kid, {})
         if len(echecs) <= max(3, nb // 20):
             self.lu_jusqua[kid] = dmax                # carte (presque) complete : memorisee, les zones ratees seront retentees
+            gardees = {z: v for z, v in rates.items() if z in grille and z not in lues}   # zones pas relues ici (bande seule)
             rates.clear()
+            rates.update(gardees)
             rates.update({z: 0 for z in echecs})
             self._sauver_carte()
         else:
-            self._noter("   %s : trop de zones sans reponse (%d sur %d) : la carte sera relue en entier dans %s."
-                        % (nom, len(echecs), nb, duree(REFRAICHIR)))
-        proches = sum(1 for (x, y) in vues if math.hypot(x - src["x"], y - src["y"]) <= dmax)
-        self._noter("   %s : lecture de la carte terminee, %d forteresse(s) trouvee(s) (dont %d a moins de %d cases) en %s."
-                    % (nom, len(vues), proches, dmax, duree(self.horloge() - st["debut"])))
+            self._noter("   %s : trop de zones sans reponse (%d sur %d) : %s sera relue dans %s."
+                        % (nom, len(echecs), nb, "la bande" if depuis else "la carte", duree(REFRAICHIR)))
+        proches = sum(1 for (x, y) in self.carte[kid] if math.hypot(x - src["x"], y - src["y"]) <= dmax)
+        if depuis:
+            self._noter("   %s : lecture de la bande de %d a %d cases terminee, %d forteresse(s) trouvee(s) dans la bande ; %d en "
+                        "tout a moins de %d cases, en %s." % (nom, depuis, dmax, len(vues), proches, dmax,
+                                                               duree(self.horloge() - st["debut"])))
+        else:
+            self._noter("   %s : lecture de la carte terminee, %d forteresse(s) trouvee(s) (dont %d a moins de %d cases) en %s."
+                        % (nom, len(vues), proches, dmax, duree(self.horloge() - st["debut"])))
         self.releve_t = self.horloge()               # prochaine relecture des minuteurs dans REFRAICHIR secondes
 
     async def finir_lecture(self):
@@ -834,11 +938,15 @@ class ModuleForteresses(tours.ModuleTours):
         if not self._a_relire and self._releve_initiale:
             self._releve_initiale = False
             for kid in self._royaumes_carte():
+                n = sum(1 for k in self.fort if k[0] == kid)
+                dispo = sum(1 for k, f in self.fort.items() if k[0] == kid and f["dispo"] <= self.horloge() + 1)
                 if kid not in self._lecture:
-                    n = sum(1 for k in self.fort if k[0] == kid)
-                    dispo = sum(1 for k, f in self.fort.items() if k[0] == kid and f["dispo"] <= self.horloge() + 1)
                     self._noter("   minuteurs relus : royaume %d (%s), %d forteresse(s) dans la distance maximale, %d attaquable(s) "
                                 "maintenant." % (kid, ROYAUMES[kid], n, dispo))
+                elif self._lecture[kid].get("depuis"):
+                    self._noter("   minuteurs relus : royaume %d (%s), %d forteresse(s) deja connue(s) jusqu'a %d cases, %d "
+                                "attaquable(s) maintenant ; la lecture de la bande continue."
+                                % (kid, ROYAUMES[kid], n, self._lecture[kid]["depuis"], dispo))
 
     def _zone_relue(self, kid, c, fs):
         rates = self.manquantes.setdefault(kid, {})
@@ -948,8 +1056,16 @@ class ModuleForteresses(tours.ModuleTours):
         for kid in self._royaumes_carte():
             dmax = self._reglages(kid)["distance_max"]
             if kid in self._lecture:
-                self.sortie("  - royaume %d (%s) : lecture de la carte jusqu'a %d cases en cours (%d zones) : les forteresses "
-                            "trouvees sont attaquees pendant la lecture." % (kid, ROYAUMES[kid], dmax, self._lecture[kid]["total"]))
+                st = self._lecture[kid]
+                if st.get("depuis"):
+                    src = self.sources[kid]
+                    n = sum(1 for (x, y) in self.carte.get(kid, {}) if math.hypot(x - src["x"], y - src["y"]) <= st["depuis"])
+                    self.sortie("  - royaume %d (%s) : carte deja lue jusqu'a %d cases (%d forteresse(s), minuteurs relus d'abord) ; "
+                                "lecture de la bande de %d a %d cases en cours (%d zones) : les forteresses trouvees sont "
+                                "attaquees pendant la lecture." % (kid, ROYAUMES[kid], st["depuis"], n, st["depuis"], dmax, st["total"]))
+                else:
+                    self.sortie("  - royaume %d (%s) : lecture de la carte jusqu'a %d cases en cours (%d zones) : les forteresses "
+                                "trouvees sont attaquees pendant la lecture." % (kid, ROYAUMES[kid], dmax, st["total"]))
                 continue
             if any(k == kid for k, _ in self._a_relire):
                 src = self.sources[kid]

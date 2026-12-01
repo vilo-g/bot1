@@ -29,11 +29,15 @@ lanceur_ressources(cfg, sortie), async lanceur_demarrer(jeu, cfg, ressources, ar
 cycle() (renvoie les secondes a attendre), nb_attaques, cfg["commandants"] ; puis l'ajouter a la liste MODULES ci-dessous.
 
 Options : --modules, --simulation, --max-attaques N (au total), --duree 3h, --reconfigurer, --oui, --avec-bonus, --pseudo,
---sans-ecran-allume (par defaut, l'ecran et le PC restent allumes pendant que le bot travaille).
+--sans-ecran-allume (par defaut, l'ecran et le PC restent allumes pendant que le bot travaille),
+--relancer-apres-coupure (case de l'interface) : apres une coupure de la connexion internet (wifi...), le bot attend qu'elle
+revienne puis se reconnecte et relance les memes modules, dans la meme session (pieces et rubis comptes ensemble). Jamais apres
+un arret demande (interface, Ctrl+C), ni quand le jeu ferme la connexion alors qu'internet marche (joueur qui se connecte).
 Arret : Ctrl+C (deconnexion propre du compte).
 """
 import argparse
 import asyncio
+import collections
 import json
 import os
 import sys
@@ -58,13 +62,23 @@ MODULES = [tours, forteresses, achats, defense, transferts, recrutement, materia
 # montee = "Tours lev max" (monter une tour au niveau max) : module a part, seul ou avec les autres.
 # Un module avec LANCEUR_PARENT (aucun pour l'instant) ne serait pas propose au choix : il demarrerait avec son parent.
 RUBRIQUE = "lanceur"
-VERIF_SESSION = 30                      # secondes max entre deux verifications que la connexion est vivante
+VERIF_SESSION = 10                      # secondes max entre deux verifications que la connexion est vivante (30/11 : 30 -> 10 s,
+                                        # pour voir vite une coupure de connexion)
 PRIORITE_DEFAUT = 50                    # module sans LANCEUR_PRIORITE (plus petit = plus prioritaire)
 URGENCE_SANS_EFFET = 30                 # un module appele en urgence qui n'attaque pas : urgence ignoree pendant 30 s
 PAUSE_MAX_ARRET = 2                     # avec l'interface : arret demande vu en 2 s au plus
 FICHIER_CONSOLE = os.path.join(tours.DOSSIER_CAPTURES, "journal_bot.txt")    # tout ce que le lanceur affiche (lu par l'interface)
 FICHIER_ETAT = os.path.join(tours.DOSSIER_CAPTURES, "bot_etat.json")         # en marche ? modules, attaques (lu par l'interface)
 FICHIER_ARRET = os.path.join(tours.DOSSIER_CAPTURES, "arret_demande")        # cree par l'interface : arret propre
+
+# Relance apres une coupure de la connexion internet (30/11, case de l'interface)
+HOTES_TEST = (("1.1.1.1", 443), ("8.8.8.8", 53), ("9.9.9.9", 443))   # internet marche si l'un d'eux repond (connexion TCP seule)
+DELAI_TEST = 3                          # s : sans reponse d'aucun d'eux dans ce delai, pas d'internet
+VEILLE_RESEAU = 5                       # s entre deux tests d'internet pendant que le bot travaille (coupures courtes)
+FENETRE_COUPURE = 120                   # s : internet coupe dans les 2 min avant la fermeture du jeu = coupure de connexion
+RESEAU_STABLE = 20                      # s de connexion revenue (sans nouvelle coupure) avant de relancer
+RELANCES_MAX = 6                        # relances automatiques au plus en 1 h (wifi qui clignote : pas de boucle sans fin)
+PAUSE_ATTENTE = 2                       # s entre deux tests d'internet pendant la coupure
 
 
 # ============================================================================== choix des modules
@@ -170,6 +184,7 @@ class Entree:
         self.priorite, self.rang = priorite, rang       # plus petite priorite = passe en premier ; rang = ordre choisi
         self.prochain = 0.0
         self.arrete = None          # raison de l'arret de ce module
+        self.arrete_t = None        # heure de cet arret (relance apres une coupure : un module arrete avant n'est pas relance)
         self.urgence_ignoree_jusqua = float("-inf")
         self.lents = 0              # reponses trop lentes de Chrome de suite (voir ordonnancer)
 
@@ -236,7 +251,9 @@ async def passage_surveille(e, vivante=None, sortie=print, arret=None, garde=Non
 async def ordonnancer(entrees, horloge=time.time, dormir=asyncio.sleep, vivante=None, duree_max=None, max_attaques=None,
                       sortie=print, arret=None, battement=None):
     """Fait tourner les modules chacun a son tour jusqu'a Ctrl+C, la duree demandee, le nombre d'attaques demande,
-    ou l'arret de tous les modules. Un module qui s'arrete (plus de soldat, refus du serveur...) n'arrete pas les autres."""
+    ou l'arret de tous les modules. Un module qui s'arrete (plus de soldat, refus du serveur...) n'arrete pas les autres.
+    Renvoie la raison de la fin : "arret", "duree", "max_attaques" ou "plus_de_module" (connexion coupee : ArretModule
+    "SESSION COUPEE ...")."""
     fin = horloge() + duree_max if duree_max else None
     if fin is not None:
         sortie("Duree demandee : %s (arret et deconnexion vers %s)."
@@ -248,7 +265,7 @@ async def ordonnancer(entrees, horloge=time.time, dormir=asyncio.sleep, vivante=
             battement(entrees)
         if arret is not None and arret():
             sortie("Arret demande depuis l'interface : arret et deconnexion du compte. Les armees deja parties reviennent seules.")
-            return
+            return "arret"
         if vivante is not None and t - derniere_verif >= VERIF_SESSION:
             if not await vivante():
                 raise ArretModule("SESSION COUPEE : le serveur a ferme la connexion (le joueur s'est probablement connecte). "
@@ -257,15 +274,15 @@ async def ordonnancer(entrees, horloge=time.time, dormir=asyncio.sleep, vivante=
         if fin is not None and t >= fin:
             sortie("Duree demandee atteinte (%s) : arret et deconnexion du compte. Les armees deja parties reviennent seules."
                    % duree(duree_max))
-            return
+            return "duree"
         total = sum(e.module.nb_attaques for e in entrees)
         if max_attaques and total >= max_attaques:
             sortie("Nombre d'attaques demande atteint (%d, tous modules confondus) : arret." % max_attaques)
-            return
+            return "max_attaques"
         actives = [e for e in entrees if e.arrete is None]
         if not actives:
             sortie("Plus aucun module en marche : arret.")
-            return
+            return "plus_de_module"
         # modules a faire passer maintenant : leur heure est venue, ou ils ont une urgence ; le plus prioritaire d'abord
         prets = [x for x in actives if x.prochain <= t or x.urgent(t)]
         # 16/11 : le module Khan est prioritaire et ne doit pas etre gene. Quand il a quelque chose a faire bientot (attaque du
@@ -301,7 +318,7 @@ async def ordonnancer(entrees, horloge=time.time, dormir=asyncio.sleep, vivante=
             if e.lents >= LENTS_MAX:
                 texte = ("Chrome n'a pas repondu a temps %d fois de suite (page du jeu bloquee ?). Recharge la page du jeu "
                          "ou relance le bot." % e.lents)
-                e.arrete = texte
+                e.arrete, e.arrete_t = texte, horloge()
                 sortie("")
                 sortie("[%s] ARRET DE CE MODULE : %s" % (e.etiquette, texte))
                 continue
@@ -318,7 +335,7 @@ async def ordonnancer(entrees, horloge=time.time, dormir=asyncio.sleep, vivante=
                 texte = str(ex)
             else:
                 texte = "ERREUR INATTENDUE (%s: %s) - envoie ces lignes pour correction :" % (type(ex).__name__, ex)
-            e.arrete = texte
+            e.arrete, e.arrete_t = texte, horloge()
             sortie("")
             sortie("[%s] ARRET DE CE MODULE : %s" % (e.etiquette, texte))
             if not isinstance(ex, ArretModule):
@@ -346,6 +363,8 @@ def lire_args(argv=None):
     p.add_argument("--avec-bonus", action="store_true", help="applique le bonus de flanc/front du commandant (non verifie)")
     p.add_argument("--pseudo")
     p.add_argument("--sans-ecran-allume", action="store_true", help="laisser Windows mettre l'ecran en veille / verrouiller la session")
+    p.add_argument("--relancer-apres-coupure", action="store_true",
+                   help="apres une coupure de la connexion internet, attendre qu'elle revienne puis relancer (meme session)")
     p.add_argument("--config-ok", action="store_true", help="(interface) reprendre les configurations enregistrees sans les redemander")
     return p.parse_args(argv)
 
@@ -494,6 +513,165 @@ def battement_etat(modules, debut, horloge=time.time, fichier=None, tous_les=3, 
     return battre
 
 
+# ============================================================================== coupure de la connexion internet (30/11)
+async def _essai_tcp(hote, port, delai):
+    try:
+        _, w = await asyncio.wait_for(asyncio.open_connection(hote, port), delai)
+    except (OSError, asyncio.TimeoutError):
+        return False
+    try:
+        w.close()
+    except Exception:
+        pass
+    return True
+
+
+async def internet_ok(delai=DELAI_TEST, hotes=HOTES_TEST):
+    """True si l'un des serveurs de test repond (simple connexion TCP, rien n'est envoye) : internet marche."""
+    res = await asyncio.gather(*[_essai_tcp(h, port, delai) for h, port in hotes], return_exceptions=True)
+    return any(r is True for r in res)
+
+
+class VeilleurReseau:
+    """Teste internet toutes les VEILLE_RESEAU s pendant que le bot travaille et garde l'heure des tests rates : une coupure
+    courte (wifi coupe quelques secondes) est encore connue quand le bot voit, un peu plus tard, la connexion du jeu fermee."""
+
+    def __init__(self, test=None, horloge=time.time, dormir=asyncio.sleep, tous_les=None):
+        self.test, self.horloge, self.dormir = test or internet_ok, horloge, dormir
+        self.tous_les = VEILLE_RESEAU if tous_les is None else tous_les
+        self.pannes = collections.deque(maxlen=500)
+        self.tache = None
+
+    async def _boucle(self):
+        while True:
+            try:
+                if not await self.test():
+                    self.pannes.append(self.horloge())
+            except Exception:
+                pass
+            await self.dormir(self.tous_les)
+
+    def demarrer(self):
+        self.tache = asyncio.ensure_future(self._boucle())
+        return self
+
+    def arreter(self):
+        if self.tache is not None:
+            self.tache.cancel()
+            self.tache = None
+
+    def panne_entre(self, a, b):
+        """Heure du dernier test rate entre a et b, ou None."""
+        return next((t for t in reversed(self.pannes) if a <= t <= b), None)
+
+
+async def lire_fermeture(jeu):
+    """Ce que la page a note sur la fermeture du socket du jeu (outils/test_envoi.py) : {"f": {"t", "code", "propre", "enLigne"}
+    ou None, "h": heure de la derniere perte du reseau vue par Chrome (ms) ou None, "l": Chrome en ligne maintenant}."""
+    try:
+        r = await asyncio.wait_for(jeu._eval(
+            "JSON.stringify({f: globalThis.__ggeFerme || null, h: globalThis.__ggeHorsLigne || null, l: navigator.onLine})"), 5)
+        d = json.loads(r.get("result", {}).get("value") or "{}")
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def _heure(t):
+    return time.strftime("%H:%M:%S", time.localtime(t))
+
+
+async def diagnostiquer_coupure(jeu, veilleur=None, test=None, horloge=time.time, lire=None):
+    """Connexion du jeu fermee : coupure de la connexion internet, ou fermeture par le jeu alors qu'internet marche (joueur qui
+    se connecte au compte, serveur) ? -> {"reseau": bool, "raisons": [textes], "code": code de fermeture ou None, "t": heure}.
+    Coupure de connexion si : pas d'internet maintenant, ou Chrome hors ligne a la fermeture, ou Chrome / le test d'internet ont vu
+    le reseau coupe dans les FENETRE_COUPURE s avant la fermeture (le wifi peut etre deja revenu quand le bot s'en rend compte)."""
+    test, lire = test or internet_ok, lire or lire_fermeture
+    t = horloge()
+    info = await lire(jeu)
+    f = info.get("f") if isinstance(info.get("f"), dict) else {}
+    t_ferme = f["t"] / 1000.0 if isinstance(f.get("t"), (int, float)) and abs(f["t"] / 1000.0 - t) < 3600 else t
+    raisons = []
+    if not await test():
+        raisons.append("pas d'internet en ce moment")
+    if f.get("enLigne") is False or info.get("l") is False:
+        raisons.append("Chrome hors ligne")
+    h = info.get("h")
+    if isinstance(h, (int, float)) and t_ferme - FENETRE_COUPURE <= h / 1000.0 <= t + 5:
+        raisons.append("Chrome a perdu le reseau a %s" % _heure(h / 1000.0))
+    p = veilleur.panne_entre(t_ferme - FENETRE_COUPURE, t + 5) if veilleur is not None else None
+    if p is not None:
+        raisons.append("internet coupe a %s" % _heure(p))
+    return {"reseau": bool(raisons), "raisons": raisons, "code": f.get("code"), "t": t_ferme}
+
+
+async def attendre_reseau(sortie=print, arret=None, test=None, horloge=time.time, dormir=asyncio.sleep, battement=None,
+                          fin=None, stable=None):
+    """Apres une coupure : attend que la connexion internet revienne et tienne `stable` s. -> True (relancer) ; False si l'arret
+    est demande (interface) ou si la duree demandee est atteinte pendant la coupure."""
+    test = test or internet_ok
+    stable = RESEAU_STABLE if stable is None else stable
+    debut = dernier_msg = horloge()
+    revenue = None
+    while True:
+        if arret is not None and arret():
+            sortie("Arret demande depuis l'interface pendant la coupure : pas de relance.")
+            return False
+        if fin is not None and horloge() >= fin:
+            sortie("Duree demandee atteinte pendant la coupure : pas de relance.")
+            return False
+        ok = await test()
+        t = horloge()
+        if ok:
+            if revenue is None:
+                revenue = t
+                sortie("   connexion internet revenue (%s) : relance dans %d s si elle tient." % (_heure(t), stable))
+            elif t - revenue >= stable:
+                return True
+        elif revenue is not None:
+            revenue = None
+            sortie("   connexion de nouveau coupee (%s) : j'attends encore." % _heure(t))
+        if t - dernier_msg >= 300:
+            dernier_msg = t
+            sortie("   toujours pas de connexion internet (coupure depuis %s)." % duree(t - debut))
+        if battement is not None:
+            battement()
+        await dormir(PAUSE_ATTENTE)
+
+
+COMPTEURS = ("nb_attaques", "nb_achats", "nb_fabrications", "nb_recrutements", "nb_transferts", "nb_detectees", "nb_abris",
+             "victoires_gagnees", "tablettes_gagnees", "medailles_gagnees", "declenchements", "arrivees", "utilises", "par_royaume",
+             "gagnees", "perdues")
+
+
+def reprendre_compteurs(anciennes, entrees):
+    """Relance apres une coupure : les compteurs de chaque module (attaques, achats, victoires, tablettes, passe-temps...)
+    continuent ceux d'avant la coupure, comme si le bot ne s'etait pas arrete (limites d'attaques comprises)."""
+    avant = {e.nom: e.module for e in anciennes}
+    for e in entrees:
+        m0 = avant.get(e.nom)
+        if m0 is None:
+            continue
+        for nom in COMPTEURS:
+            if not (hasattr(m0, nom) and hasattr(e.module, nom)):
+                continue
+            a, b = getattr(m0, nom), getattr(e.module, nom)
+            if isinstance(a, int) and isinstance(b, int) and not isinstance(a, bool):
+                setattr(e.module, nom, a + b)
+            elif isinstance(a, dict) and isinstance(b, dict):
+                for k, v in a.items():
+                    w = b.get(k)
+                    if isinstance(v, int) and (w is None or isinstance(w, int)):
+                        b[k] = v + (w or 0)
+                    elif isinstance(v, list) and len(v) == 2 and isinstance(v[1], set):      # par_royaume : [attaques, cibles]
+                        w = w if isinstance(w, list) and len(w) == 2 else [0, set()]
+                        b[k] = [v[0] + w[0], v[1] | w[1]]
+
+
+def est_coupure(texte):
+    return str(texte).startswith("SESSION COUPEE")
+
+
 async def principal(args):
     from session import SessionBot
     import connexion_bot
@@ -502,12 +680,21 @@ async def principal(args):
         return await asyncio.to_thread(input, invite)
 
     sortie = ecrire_console
+    relancer = bool(getattr(args, "relancer_apres_coupure", False))
+
+    def arret():
+        return os.path.exists(FICHIER_ARRET)
     try:
         os.remove(FICHIER_ARRET)                     # une ancienne demande d'arret ne compte pas
     except OSError:
         pass
     debut = time.time()
+    fin_voulue = debut + args.duree if args.duree else None
     eveille = None
+    compteur = None
+    coupures = []                                    # heures des coupures suivies d'une relance
+    anciennes = []                                   # modules de la connexion precedente (leurs compteurs continuent)
+    modules = []
     try:
         prets = await preparer(args, sortie=sortie)
         modules = [m.LANCEUR_NOM for m, _, _ in prets]
@@ -517,35 +704,126 @@ async def principal(args):
             sortie("Ecran : reglages normaux de Windows (veille et verrouillage possibles : le jeu peut se deconnecter).")
         else:
             eveille = eveil.GarderEveille(sortie).__enter__()  # ecran et PC allumes (sinon le verrouillage coupe le jeu)
-        async with SessionBot(sortie=sortie,
-                              demander_identifiants=lambda: connexion_bot.demander_identifiants_ecran(args.pseudo)) as jeu:
-            async def vivante():
-                return await connexion_bot._vivante(jeu)
-            compteur = None
-            if not args.simulation:
-                import sessions
-                compteur = sessions.Compteur(debut, str(tours.lire_config().get("pseudo") or ""))
-                if isinstance(getattr(jeu, "ecouteurs", None), list):
-                    jeu.ecouteurs.append(compteur.ecouter)     # pieces et rubis du compte a chaque changement (gcu)
+        if relancer:
+            sortie("Relance automatique apres une coupure de connexion : activee (case de l'interface).")
+        compteur_premier = [True]                    # verification du test d'internet a la 1re connexion seulement
+
+        async def une_connexion(a_lancer):
+            """Une connexion au compte et les modules jusqu'a la fin -> None (fin : on s'arrete) ou le diagnostic d'une coupure
+            de la connexion internet a relancer."""
+            nonlocal compteur, anciennes, relancer
+            veilleur = None
+            entrees = []
+            async with SessionBot(sortie=sortie,
+                                  demander_identifiants=lambda: connexion_bot.demander_identifiants_ecran(args.pseudo)) as jeu:
+                async def vivante():
+                    return await connexion_bot._vivante(jeu)
+                if not args.simulation:
+                    import sessions
+                    if compteur is None:                      # une seule session, meme apres une relance
+                        compteur = sessions.Compteur(debut, str(tours.lire_config().get("pseudo") or ""))
+                    if isinstance(getattr(jeu, "ecouteurs", None), list):
+                        jeu.ecouteurs.append(compteur.ecouter)     # pieces et rubis du compte a chaque changement (gcu)
+                    try:
+                        await jeu.envoyer("gcu", {})              # valeurs du compte (apres une coupure : gains pendant la coupure)
+                    except Exception:
+                        pass
+                if relancer and not coupures and compteur_premier[0]:
+                    compteur_premier[0] = False
+                    if not await internet_ok():               # le jeu marche mais les serveurs de test ne repondent pas
+                        relancer = False
+                        sortie("ATTENTION : le test de la connexion internet ne marche pas sur ce PC (serveurs de test injoignables) : "
+                               "relance automatique apres une coupure desactivee pour ce lancement.")
+                if relancer:
+                    veilleur = VeilleurReseau().demarrer()
+                coupee = None
                 try:
-                    await jeu.envoyer("gcu", {})              # valeurs de depart de la session
-                except Exception:
-                    pass
+                    entrees = await demarrer(jeu, a_lancer, args, sortie, lire_async)
+                    if anciennes:
+                        reprendre_compteurs(anciennes, entrees)
+                    battre = battement_etat(modules, debut, compteur=compteur)
+                    if entrees:
+                        entrees[0].module.partage.signe_de_vie = lambda: battre(entrees)   # aussi pendant un long passage
+                    reste = None
+                    if fin_voulue is not None:
+                        reste = fin_voulue - time.time()
+                        if reste <= 0:
+                            sortie("Duree demandee atteinte : arret et deconnexion du compte.")
+                            return None
+                    raison = await ordonnancer(entrees, vivante=vivante, duree_max=reste, max_attaques=args.max_attaques,
+                                               sortie=sortie, arret=arret, battement=battre)
+                    if raison != "plus_de_module" or arret() or await vivante():
+                        return None
+                    coupee = "SESSION COUPEE : plus aucun module en marche et la connexion au jeu est fermee."
+                except ArretModule as e:
+                    if not est_coupure(e) or arret():
+                        sortie("\n" + str(e))
+                        return None
+                    coupee = str(e)
+                except tours.T.ErreurCDP as e:
+                    if not relancer or arret():
+                        raise
+                    coupee = "ERREUR : %s" % e
+                finally:
+                    if veilleur is not None:
+                        veilleur.arreter()
+                    anciennes = entrees or anciennes
+                diag = await diagnostiquer_coupure(jeu, veilleur)
+                if not diag["reseau"]:
+                    sortie("\n" + coupee + ("" if coupee.startswith("ERREUR") else
+                                            " (internet marche : pas une coupure de connexion, pas de relance)" if relancer else ""))
+                    return None
+                quoi = "COUPURE DE LA CONNEXION INTERNET a %s (%s%s)" % (
+                    _heure(diag["t"]), ", ".join(diag["raisons"]), ", code %s" % diag["code"] if diag["code"] is not None else "")
+                if not relancer:
+                    sortie("\nSESSION COUPEE : %s. Relance automatique desactivee (case sur le tableau de bord de l'interface) : le bot "
+                           "s'arrete." % quoi)
+                    return None
+                sortie("\n%s : les modules s'arretent ; le bot se relance tout seul des que la connexion revient (meme session, "
+                       "pieces et rubis comptes ensemble)." % quoi)
+                return diag
+
+        a_lancer = prets
+        while True:
             try:
-                entrees = await demarrer(jeu, prets, args, sortie, lire_async)
-                battre = battement_etat(modules, debut, compteur=compteur)
-                if entrees:
-                    entrees[0].module.partage.signe_de_vie = lambda: battre(entrees)   # aussi pendant un long passage d'un module
-                await ordonnancer(entrees, vivante=vivante, duree_max=args.duree, max_attaques=args.max_attaques, sortie=sortie,
-                                  arret=lambda: os.path.exists(FICHIER_ARRET), battement=battre)
-            except ArretModule as e:
-                sortie("\n" + str(e))
-            finally:
+                coupure = await une_connexion(a_lancer)
+            except tours.T.ErreurCDP as e:
+                if not (relancer and coupures) or arret() or await internet_ok():
+                    raise
+                sortie("La reconnexion n'a pas abouti (%s) : internet est de nouveau coupe, j'attends qu'il revienne." % e)
+                coupure = {"t": time.time()}
+            if coupure is None:
+                break
+            t = time.time()
+            if len([x for x in coupures if t - x < 3600]) >= RELANCES_MAX:
+                sortie("%d coupures de connexion en moins d'une heure : la connexion est trop instable, le bot s'arrete "
+                       "(relance-le quand elle sera revenue)." % RELANCES_MAX)
+                break
+            t_coupure = coupure["t"]
+
+            def battre_coupure():
                 if compteur is not None:
-                    compteur.sauver(fin=True)
-                    s = compteur.session
-                    sortie("SESSION : %s, +%s pieces, +%s rubis." % (tours.duree(s["fin"] - s["debut"]),
-                                                                     f"{s['pieces']:,}".replace(",", " "), s["rubis"]))
+                    compteur.sauver()
+                ecrire_etat({"etat": "coupure", "pid": os.getpid(), "modules": modules, "debut": debut, "maj": time.time(),
+                             "coupure": t_coupure})
+            battre_coupure()
+            if not await attendre_reseau(sortie, arret, battement=battre_coupure, fin=fin_voulue):
+                break
+            coupures.append(time.time())
+            # modules a relancer : ceux qui tournaient ; pas ceux arretes bien avant la coupure (niveau vise, plus de soldats...)
+            garder = {e.nom for e in anciennes if e.arrete is None or (e.arrete_t or 0) >= t_coupure - FENETRE_COUPURE}
+            for e in anciennes:
+                if e.nom not in garder:
+                    sortie("   module %s arrete avant la coupure (%s) : pas relance." % (e.nom, e.arrete))
+            if anciennes:
+                a_lancer = [x for x in prets if x[0].LANCEUR_NOM in garder]
+            if not a_lancer:
+                sortie("Aucun module a relancer : arret.")
+                break
+            sortie("")
+            sortie("RELANCE APRES LA COUPURE DE CONNEXION (coupure de %s, relance %d) : reconnexion au compte..."
+                   % (duree(time.time() - t_coupure), len(coupures)))
+            ecrire_etat({"etat": "connexion", "pid": os.getpid(), "modules": modules, "debut": debut, "maj": time.time()})
     except ArretModule as e:
         sortie("\n" + str(e))
     except tours.T.ErreurCDP as e:
@@ -557,6 +835,12 @@ async def principal(args):
         for ligne in texte_erreur(e):
             sortie("   " + ligne)
     finally:
+        if compteur is not None:
+            compteur.sauver(fin=True)
+            s = compteur.session
+            sortie("SESSION : %s, +%s pieces, +%s rubis%s." % (
+                tours.duree(s["fin"] - s["debut"]), f"{s['pieces']:,}".replace(",", " "), s["rubis"],
+                " (%d coupure(s) de connexion, relance automatique)" % len(coupures) if coupures else ""))
         if eveille is not None:
             eveille.__exit__(None, None, None)
         ecrire_etat({"etat": "arrete", "pid": os.getpid(), "maj": time.time()})
