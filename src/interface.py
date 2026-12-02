@@ -52,7 +52,7 @@ DOSSIER_IMAGES = os.path.join(ICI, "images")
 NOMS_UNITES = {215: "Vierge à bouclier", 2069: "Guerrier à arc court relique", 2029: "Guerrier à hache relique",
                6: "Frondeur vétéran", 35: "Lanceur de kunai renégat",
                10: "Horreur mortelle vétéran", 9: "Horreur démoniaque vétéran"}     # noms avec accents pour la page
-VERSION = "2026-11-30-cour1"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
+VERSION = "2026-12-02-dir1"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
 ETAT_PERIME = 30            # secondes : sans nouvelle du bot depuis plus longtemps, on le considere arrete
 JOURNAUX = {"bot": lambda: bot.FICHIER_CONSOLE, "tours": lambda: tours.FICHIER_JOURNAL,
             "forteresses": lambda: forteresses.FICHIER_JOURNAL}
@@ -206,6 +206,56 @@ def normaliser_tours(data, ancienne=None):
     return cfg
 
 
+NOMS_QUARTS = {"hg": "haut gauche", "hd": "haut droite", "bg": "bas gauche", "bd": "bas droite"}
+
+
+def _distances_par_direction(src, nom, erreurs, b):
+    """02/12 : "par_direction" (oui/non) et "distances" {"hg","hd","bg","bd"} (1 a 500 cases). Les distances sont gardees
+    meme option decochee (on les retrouve en la recochant) ; obligatoires seulement si l'option est cochee."""
+    pd = src.get("par_direction", False)
+    if not isinstance(pd, bool):
+        erreurs.append("%s, distance par direction : oui ou non." % nom)
+        return
+    qs = src.get("distances")
+    if pd:
+        q = {}
+        for k in forteresses.QUARTS:
+            v = _entier(qs.get(k) if isinstance(qs, dict) else None, "%s, distance %s" % (nom, NOMS_QUARTS[k]), 1,
+                        forteresses.DISTANCE_MAX_REGLAGE, erreurs)
+            if v is not None:
+                q[k] = v
+        b["par_direction"] = True
+        if len(q) == 4:
+            b["distances"] = q
+    elif forteresses.distances_valides(qs):
+        b["distances"] = {k: qs[k] for k in forteresses.QUARTS}
+
+
+def cartes_forteresses(fichier=None):
+    """02/12, pour le reglage « distance par direction » : par royaume, la carte memorisee la plus recente (chateau de depart,
+    portee lue, positions et niveaux des forteresses ; rien d'autre n'est dans le fichier). Lue sur ce PC seulement."""
+    try:
+        with open(fichier or forteresses.FICHIER_CARTE, encoding="utf-8") as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    res = {}
+    if not isinstance(d, dict):
+        return res
+    for cle, b in d.items():
+        try:
+            kid = int(str(cle).split(":")[0])
+            ch = [int(b["chateau"][0]), int(b["chateau"][1])]
+            fs = [[int(x), int(y), int(n)] for x, y, n in b["forteresses"]]
+            lue = forteresses.en_portee(b.get("portee")) or forteresses.en_portee(b.get("rayon")) or (0, 0, 0, 0)
+        except (KeyError, TypeError, ValueError, IndexError):
+            continue
+        maj = b.get("maj") if isinstance(b.get("maj"), (int, float)) else 0
+        if kid in forteresses.ROYAUMES_FORTERESSES and (str(kid) not in res or maj > res[str(kid)]["maj"]):
+            res[str(kid)] = {"chateau": ch, "portee": list(lue), "forteresses": fs, "maj": maj}
+    return res
+
+
 def normaliser_forteresses(data, ancienne=None, autres=None):
     """Reglages du module forteresses -> rubrique "forteresses", ou ErreurSaisie. `autres` : commandants du module tours."""
     ancienne = ancienne if isinstance(ancienne, dict) else {}
@@ -222,6 +272,7 @@ def normaliser_forteresses(data, ancienne=None, autres=None):
         d = _entier(src.get("distance_max"), "%s, distance maximale" % nom, 1, 500, erreurs)
         if d is not None:
             b["distance_max"] = d
+        _distances_par_direction(src, nom, erreurs, b)
         v = _entier(src.get("vagues_remplies"), "%s, vagues à remplir" % nom, 1, 4, erreurs)
         if v is not None:
             b["vagues_remplies"] = v
@@ -1107,6 +1158,8 @@ class Gestionnaire(BaseHTTPRequestHandler):
             return self._json(200, tout_etat())
         if u.path == "/api/maj":
             return self._json(200, etat_maj(forcer=parse_qs(u.query).get("forcer") == ["1"]))
+        if u.path == "/api/carte-forteresses":
+            return self._json(200, cartes_forteresses())
         if u.path == "/api/journal":
             q = parse_qs(u.query)
             source = (q.get("source") or ["bot"])[0]

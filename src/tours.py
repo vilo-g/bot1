@@ -903,6 +903,18 @@ def lignes_presets(cfg, presets):
 
 
 # ============================================================================== construction de l'attaque
+def bilan_commandant(lord):
+    """(identifiant, victoires, defaites) d'un commandant (champs ID, W, D des fiches gli / adi / cat) ; None si illisible.
+    Le jeu compte +1 victoire ou +1 defaite a chaque VRAI combat : compares au retour (message cat), ils disent si l'armee
+    a combattu ou si elle est arrivee sur une cible deja battue par un autre joueur (aucun combat ; 01/12)."""
+    if not isinstance(lord, dict):
+        return None
+    v = [lord.get(k) for k in ("ID", "W", "D")]
+    if not all(isinstance(x, int) and not isinstance(x, bool) for x in v):
+        return None
+    return tuple(v)
+
+
 def positions_commandants(adi):
     """Commandants dans l'ordre d'affichage du jeu (champ VIS, puis identifiant) : le 1er est le numero 1."""
     return sorted(adi.get("gli", {}).get("C", []), key=lambda c: (c.get("VIS", 10 ** 6), c.get("ID", 0)))
@@ -1047,6 +1059,7 @@ def construire_attaque(cfg, adi, pos, tour, kid, chateau, effets, appris, cheval
     cra["RW"] = dans_cour + [[-1, 0]] * (combat.CASES_COUR - len(dans_cour))
     cra.update({k: champs[k] for k in CHAMPS_CHEVAL if k in champs})
     infos = {"pos": pos, "kid": kid, "lid": cmd["ID"], "nom": cmd.get("N", ""), "niveau": niv, "niveau_brut": niv_brut, "victoires": victoires,
+             "bilan": bilan_commandant(cmd),
              "distance": distance, "cheval": opt, "cheval_inconnu": cheval_inconnu, "soldat": soldat_affiche,
              "vagues_remplies": nb_remplies,
              "mode": "P (preselections)" if cfg.get("mode") == "presets" else "R %s" % cfg.get("cotes"), "vagues": nb_vagues, "vagues_en_plus": extra, "manques": manques,
@@ -1165,6 +1178,7 @@ class ModuleTours:
         self.engagees = {}      # (royaume, x, y) -> instant jusqu'auquel on ne retouche pas la tour
         self.absents = set()       # numeros absents de la liste du jeu
         self.en_route = {}         # (royaume, x, y) de la tour -> (numero de commandant, instant d'arrivee prevu)
+        self.bilans = {}           # (royaume, x, y) -> (identifiant, victoires, defaites) du commandant au depart (combat ou pas, 01/12)
         self.sans_stock = {}       # royaume -> instant jusqu'auquel on le laisse de cote (plus de soldat dans son chateau)
         self.refus_cibles = {}     # (royaume, x, y) -> nombre de fois ou le serveur a ignore une attaque sur cette cible
         self.sans_info = {}        # (royaume, x, y) -> demandes d'infos (adi/abi) restees sans reponse de suite
@@ -1218,6 +1232,10 @@ class ModuleTours:
             for kid, x, y, v in d.get("engagees") or []:
                 if float(v) > t:
                     self.engagees[(int(kid), int(x), int(y))] = float(v)
+            for kid, x, y, lid, w, dd in d.get("bilans") or []:
+                cle = (int(kid), int(x), int(y))
+                if cle in self.en_route:
+                    self.bilans[cle] = (int(lid), int(w), int(dd))
         except (OSError, ValueError, TypeError, KeyError):
             return
         if partis or self.engagees:
@@ -1231,6 +1249,7 @@ class ModuleTours:
         d = {"sauve": t,
              "libre_a": {str(p): v for p, v in self.libre_a.items() if v > t and p in self.cfg.get("commandants", [])},
              "en_route": [[k[0], k[1], k[2], pos, arr] for k, (pos, arr) in self.en_route.items()],
+             "bilans": [[k[0], k[1], k[2]] + list(v) for k, v in self.bilans.items() if k in self.en_route],
              "engagees": [[k[0], k[1], k[2], v] for k, v in self.engagees.items() if v > t]}
         try:
             os.makedirs(os.path.dirname(self.fichier_etat), exist_ok=True)
@@ -1277,6 +1296,7 @@ class ModuleTours:
                 continue                                      # toujours en route (vers sa cible) : rien a changer
             annulees = []
             for k in cibles:
+                self.bilans.pop(k, None)
                 if self.en_route.pop(k)[1] > t:               # pas arrivee : attaque annulee, la cible redevient libre
                     self.engagees.pop(k, None)
                     annulees.append(k)
@@ -1339,9 +1359,9 @@ class ModuleTours:
         """Pour le tableau de bord (bot_etat.json) : {royaume: [attaques, cibles differentes]}."""
         return {str(k): [n, len(c)] for k, (n, c) in sorted(self.par_royaume.items())}
 
-    def _resultat_combat(self, cle, sa):
-        """Message cat de l'armee arrivee sur la cible `cle` (SA = la cible apres le combat). Les forteresses comptent les
-        victoires (30/11) ; rien pour les tours."""
+    def _resultat_combat(self, cle, sa, avant=None, apres=None):
+        """Message cat de l'armee arrivee sur la cible `cle` (SA = la cible apres le combat ; avant / apres = bilan_commandant
+        au depart et a l'arrivee). Les forteresses comptent les vrais combats (01/12) ; rien pour les tours."""
         return None
 
     async def _vider(self):
@@ -1379,7 +1399,7 @@ class ModuleTours:
             return
         pos, arrivee = self.en_route.pop(cle)
         self.libre_a[pos] = arrivee + tt + 1
-        self._resultat_combat(cle, sa)
+        self._resultat_combat(cle, sa, self.bilans.pop(cle, None), bilan_commandant(((d.get("A") or {}).get("UM") or {}).get("L")))
         self._sauver_etat()
         self._noter("   commandant %d : arrive sur la tour %s (%d,%d), retour en %d s -> libre dans %s"
                     % (pos, ROYAUMES.get(cle[0], "?"), sa[1], sa[2], tt, duree(self.libre_a[pos] - self.horloge())))
@@ -1714,6 +1734,10 @@ class ModuleTours:
             self.libre_a[pos] = self.horloge() + 2 * tt + 15
             self.royaume_du_commandant[pos] = kid
             self.en_route[cle] = (pos, self.horloge() + tt)
+            if info.get("bilan"):
+                self.bilans[cle] = info["bilan"]
+            else:
+                self.bilans.pop(cle, None)
             self.engagees[cle] = self.horloge() + tt + self.ATTENTE_APRES_ATTAQUE
             self._noter("ATTAQUE %d : commandant %d (%s) -> %s niv %s, dist %.1f, mode %s, soldat %s, cheval %s, %s%s, trajet %s s"
                         % (self.nb_attaques, pos, info["nom"], nom, info["niveau"], info["distance"], info["mode"], info["soldat"], info["cheval"],
@@ -2069,6 +2093,7 @@ class ModuleTours:
         await self._absorber()
         t = self.horloge()
         self.en_route = {k: v for k, v in self.en_route.items() if v[1] > t - 3600}
+        self.bilans = {k: v for k, v in self.bilans.items() if k in self.en_route}
         self._verifier_stock()
         libres = self._libres()
         if not libres:
