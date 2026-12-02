@@ -1,11 +1,9 @@
 {
-  "version": 15,
-  "date": "30/11/2026",
+  "version": 16,
+  "date": "02/12/2026",
   "nouveautes": [
-    "Relance automatique après une coupure de connexion (wifi, internet) : case sur la page d'accueil, cochée par défaut. Le bot attend que la connexion revienne, se reconnecte et relance les mêmes modules dans la même session (pièces, rubis et compteurs d'attaques continuent). Jamais après un arrêt par toi, ni quand un joueur se connecte au compte.",
-    "Forteresses : pendant une lecture complète de la carte, les commandants communs avec les tours sont tous gardés pour les forteresses (si la réservation est activée) ; une forteresse trouvée pendant la lecture est attaquée tout de suite.",
-    "Forteresses : quand tu agrandis la distance maximale, la carte déjà lue est gardée et seule la bande nouvelle est lue (environ la moitié des zones de 250 à 350 cases) ; les forteresses déjà connues restent attaquables.",
-    "Tours (fieffés) : nouvelle case « Remplir la cour au maximum à chaque attaque » sur la page Tours, comme pour les événements ; seulement avec les soldats qui restent une fois les vagues pleines. Vaut aussi pour Tours lev max.",
-    "Tableau de bord : pour les forteresses, chaque royaume affiche les forteresses gagnées sur le nombre d'attaques envoyées, avec les attaques perdues et celles en route."
+    "Forteresses : le tableau de bord compte maintenant seulement les vrais combats gagnés, ceux qui rapportent des rubis. Une arrivée sur une forteresse qu'un autre joueur venait de battre (aucun combat, pas de rubis) est comptée à part, en « sans combat ». Le bot le sait en comparant les victoires et défaites du commandant au départ et à l'arrivée.",
+    "Forteresses : à la fin de la lecture de la carte, le journal dit pour chaque royaume combien de forteresses du rayon tu as déjà battues ces derniers jours (délai de plus de 24 h) et combien sont attaquables maintenant.",
+    "Forteresses : option « Distance par direction », royaume par royaume. Une distance maximale pour chacun des 4 quarts autour du château, réglée en faisant glisser les arcs sur un dessin qui montre les forteresses déjà lues. Le tableau de bord affiche le taux de réussite (combats avec rubis) par quart."
   ]
 }

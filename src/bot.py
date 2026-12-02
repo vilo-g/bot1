@@ -641,7 +641,7 @@ async def attendre_reseau(sortie=print, arret=None, test=None, horloge=time.time
 
 COMPTEURS = ("nb_attaques", "nb_achats", "nb_fabrications", "nb_recrutements", "nb_transferts", "nb_detectees", "nb_abris",
              "victoires_gagnees", "tablettes_gagnees", "medailles_gagnees", "declenchements", "arrivees", "utilises", "par_royaume",
-             "gagnees", "perdues")
+             "gagnees", "perdues", "sans_combat", "quarts")
 
 
 def reprendre_compteurs(anciennes, entrees):

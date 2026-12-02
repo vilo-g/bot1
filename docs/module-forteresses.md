@@ -26,6 +26,7 @@ partir du 2e :
 | 2b | (R) côtés | un ou plusieurs parmi flanc gauche `L`, centre `M`, flanc droit `R` (comme les tours) | `cotes` |
 | 3 | Cheval | `C` pièces, `F` plumes, `CF` pièces puis plumes à partir d'une distance | `cheval`, `distance_plumes` |
 | 4 | Distance maximale | cases, du château de départ à la forteresse (les plus éloignées sont ignorées) | `distance_max` |
+| — | Distance par direction (interface seulement, 02/12) | une distance pour chacun des 4 quarts autour du château ; voir plus bas | `par_direction`, `distances` |
 | 5 | Nombre de vagues à remplir | `1`, `2`, `3` (les suivantes partent vides) ou `4` (toutes, avec les vagues en plus du commandant) ; absent = toutes | `vagues_remplies` |
 
 Pas de question sur les échelles (jamais utilisées : `echelles` = `false`), ni sur le soldat (`soldat` = `"rapide"`), ni sur une API.
@@ -61,6 +62,12 @@ jeu : 19 forteresses vues, minuteurs qui diminuent d'une lecture à l'autre).
   départ ; le bot affiche l'estimation, la progression (25 %, 50 %, 75 %) et « lecture de la carte terminee ». Les
   **positions** des forteresses ne changent jamais : elles sont mémorisées dans `captures/carte_forteresses.json`
   (positions et niveau seulement ; pas de noms de joueurs), avec le château de départ et la distance lue.
+- **Bilan du rayon** (02/12) : à la fin d'une lecture complète (et de la première relecture des minuteurs quand la carte
+  est reprise du fichier), une ligne dans la console et le journal, par royaume :
+  `royaume 3 (feu) : 300 forteresse(s) dans la distance maximale (350 cases) : 3 deja battue(s) par toi ces derniers jours
+  (delai de plus de 24 h), 285 attaquable(s) maintenant`. Plus de 24 h de délai sur la carte = ton délai personnel après
+  ta victoire (le délai laissé par la victoire d'un autre joueur ne dépasse pas 1 jour). Une forteresse battue par toi dont
+  il reste moins de 24 h n'est pas comptée : rien de plus n'est gardé en mémoire.
 - **Ensuite** : seules les zones qui contiennent une forteresse connue sont relues, **par petits morceaux de 3 zones**
   (environ 2 s, pour ne jamais bloquer les tours : un commandant qui revient repart tout de suite), au plus toutes les 5 minutes et seulement
   quand un commandant est libre (de l'ordre de 1 à 20 demandes au lieu de plusieurs centaines).
@@ -79,6 +86,41 @@ jeu : 19 forteresses vues, minuteurs qui diminuent d'une lecture à l'autre).
   (connexion en difficulté) ; le message le dit.
 - Seules les forteresses sans propriétaire (`-1`) et dont la distance au château (en ligne droite) est au plus la distance
   maximale **du royaume** sont retenues. La plus proche d'abord, tous royaumes confondus.
+
+## Distance par direction (02/12)
+
+Option de l'interface, **royaume par royaume** (par exemple cochée au feu, décochée aux sables). La carte est coupée en
+4 quarts par une ligne verticale et une ligne horizontale qui passent par le château de départ : haut gauche, haut droite,
+bas gauche, bas droite. Haut = nord de la carte du jeu (y plus petit que celui du château ; une forteresse exactement sur une
+ligne compte dans le quart de droite ou du bas). Chaque quart a sa distance maximale : par exemple 300 cases en haut à
+gauche, où tu arrives souvent le premier, mais 200 en bas où d'autres joueurs passent avant toi.
+
+```json
+"3": { "...": "...", "distance_max": 350, "par_direction": true,
+       "distances": { "hg": 400, "hd": 300, "bg": 250, "bd": 200 } }
+```
+
+- **Décochée** (ou absente) : les 4 distances valent `distance_max`, c'est le cercle habituel, exactement comme avant. Les
+  4 distances restent enregistrées et reviennent quand on recoche.
+- **Réglage** : dans le bloc du royaume, un dessin avec le château au centre, les 2 lignes, un arc par quart et les
+  forteresses déjà lues (points en couleur = dans la distance choisie). On **appuie dans un quart et on fait glisser** :
+  l'arc suit (de 10 à 500 cases, par pas de 5). On peut aussi écrire les 4 distances. Chaque quart affiche le nombre de
+  forteresses connues dedans, un avertissement si la carte n'a pas encore été lue aussi loin (« le reste sera lu au
+  lancement ») et son taux de réussite de la session en cours.
+- **Lecture de la carte** : seulement les zones qui touchent la forme (un quart de cercle par quart), la plus proche du
+  château d'abord. Moins de zones que le cercle de la plus grande distance (ex. 860 au lieu de 1 760 pour 300 / 150 / 80 /
+  220 cases). Le fichier `carte_forteresses.json` retient les 4 distances lues (`portee`). Si **un seul quart** est
+  agrandi, seule la nouvelle bande de ce quart est lue (les zones qui contiennent des cases nouvellement à portée) ; un
+  quart réduit garde ce qui était déjà lu plus loin. Console : `Lecture de la carte du royaume 3 (feu) jusqu'a (haut gauche
+  300, haut droite 250, bas gauche 200, bas droite 200) cases : N zones (4 directions)`.
+- **Cibles** : une forteresse est attaquable si elle est à moins de la distance de **son** quart. Le reste ne change pas
+  (la plus proche d'abord, tous royaumes confondus).
+- **Taux de réussite par quart** (tableau de bord, toutes les forteresses, option cochée ou non) : sous chaque royaume,
+  `avec rubis par quart : ↖ 14/30 (47 %) ↗ 6/25 (24 %) ↙ 12/28 (43 %) ↘ 4/20 (20 %)` = combats gagnés (rubis) sur
+  attaques envoyées dans ce quart. Il aide à choisir les distances : là où le taux est bas, d'autres joueurs arrivent avant
+  toi. Les chiffres sont ceux de la session (repris après une relance pour coupure de connexion).
+- Le dessin lit les positions dans `captures/carte_forteresses.json` sur ce PC (château, distances lues, positions et
+  niveaux ; rien d'autre).
 
 ## Avant l'envoi : `abi`
 
@@ -118,14 +160,28 @@ Quand rien n'est attaquable, le message donne le temps avant la prochaine forter
 se réveille à la seconde où la prochaine forteresse devient attaquable (au plus 60 s d'attente d'un coup), et relit les
 minuteurs toutes les 5 minutes, par morceaux de 3 zones.
 
-## Gagnées / perdues (tableau de bord, 01/12)
+## Combats gagnés (rubis), perdus, sans combat (tableau de bord, 01/12)
 
-Quand une armée arrive sur une forteresse, le jeu envoie le message `cat` avec la forteresse **après** le combat (`SA`).
-Gagnée : la forteresse reçoit un délai d'environ 1 jour pour les autres joueurs (pour toi, elle n'est de nouveau attaquable
-qu'après 4 jours : c'est ce minuteur que le bot lit ensuite sur la carte) ; perdue : pas de délai, elle reste attaquable.
-Prise par un joueur entre-temps : pas comptée. Console : `forteresse sables (512,300) : GAGNEE (delai de 23 h 56 min pour
-les autres joueurs ; pour toi environ 4 jours)` ou `... : PERDUE`. Le tableau de bord affiche par royaume : `Sables : 23 gagnées sur 25 attaques (1 perdue,
-1 en route) · 22 forteresses`. Les compteurs continuent après une relance automatique (coupure de connexion).
+Quand une armée arrive sur une forteresse, le jeu envoie le message `cat` avec la forteresse **après** l'arrivée (`SA`) et le
+commandant (`UM.L`, avec ses victoires `W` et ses défaites `D`). Le jeu ajoute 1 victoire ou 1 défaite au commandant à
+chaque **vrai** combat. Le bot note ces deux nombres au départ (réponse `adi`) et les compare à l'arrivée :
+
+- **combat gagné** (+1 victoire) : c'est l'attaque qui rapporte des rubis. La forteresse reçoit ton délai personnel (le
+  minuteur lu dans le message est alors de 120 h) ;
+- **combat perdu** (+1 défaite) : la forteresse reste attaquable ;
+- **sans combat** (rien ne change) : un autre joueur l'a battue juste avant ton arrivée. Aucun combat, aucun rubis ; le
+  minuteur lu est le délai laissé par sa victoire (un peu moins de 24 h, par exemple 23 h 52).
+
+Si les victoires du commandant ne sont pas connues (armée partie avant une relance du bot), le minuteur tranche : plus d'un
+jour = combat gagné par toi, moins d'un jour = sans combat, 0 = combat perdu. Prise par un joueur entre-temps
+(propriétaire) : pas comptée.
+
+Console : `forteresse feu (512,300) : COMBAT GAGNE, rubis gagnes (de nouveau attaquable pour toi dans 120 h 00 min).`,
+`... : COMBAT PERDU (toujours attaquable).` ou `... : PAS DE COMBAT, deja battue par un autre joueur juste avant ton arrivee
+(pas de rubis ; de nouveau attaquable dans 23 h 52 min).`
+
+Le tableau de bord affiche par royaume : `Feu : 3 avec rubis sur 14 attaques (9 sans combat, 2 en route) · 13 forteresses`.
+Les compteurs continuent après une relance automatique (coupure de connexion).
 
 ## Commandants, un seul compte
 
