@@ -203,6 +203,7 @@ class Jeu:
         self.contexte = None     # id du contexte JavaScript qui contient le socket
         self.recus = []          # [(commande, code, payload_texte)]
         self.ecouteurs = []      # fonctions(message) appelees pour chaque message recu (ex. module defense : attaques annoncees)
+        self.effets_boostes = None   # (heure, [effets]) : dernier message bie du jeu = effets globaux deja boostes (achetes)
 
     async def _eval(self, expression):
         p = {"expression": expression, "returnByValue": True}
@@ -284,6 +285,10 @@ class Jeu:
             m = RE_MSG.match(texte)
             if m:
                 msg = (m.group(1), int(m.group(3)), m.group(4) or "")
+                if msg[0] == "bie" and msg[1] == 0:    # 03/12 : garde meme si un module vide les messages (connexion, achat a la main...)
+                    d = json_ou_none(msg[2])
+                    if isinstance(d, dict) and isinstance(d.get("GE"), list):
+                        self.effets_boostes = (time.time(), d["GE"])
                 for f in self.ecouteurs:
                     try:
                         f(msg)
