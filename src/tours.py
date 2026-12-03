@@ -87,6 +87,9 @@ SANS_INFO_PAUSES = (60, 300, 900, 1800)   # cible dont le jeu ne donne pas les i
 # Deplacement accelere (option "deplacement_accelere" du module tours) : effet global +50 % de vitesse, 2500 rubis, une fois par
 # jour (il s'arrete a 8h30). usg -> {"SGE": [effets achetables]} ; achat agb {"GEID": 2} -> code 440 + prix (CC2T) -> confirmation
 # agb {"cmdID": "agb", "GEID": 2, "CC2T": prix} -> code 0 (capture du 11/11)
+# Deja achete (03/12) : le jeu envoie bie {"GE": [effets boostes]} (connexion, achat a la main ou par le bot, 8h29 : GE vide) ;
+# et la demande de prix agb {"GEID": 2} repond code 1 quand il est deja actif (journaux du 28/11 au 03/12 : achat a la main).
+# Dans les deux cas : plus rien a faire jusqu'a 8h30 (ni prix redemande toutes les 5 min).
 EFFET_DEPLACEMENT = 2
 PRIX_DEPLACEMENT_MAX = 2500
 VERIF_DEPLACEMENT = 300           # verification toutes les 5 min tant qu'il n'est pas achete
@@ -1171,6 +1174,7 @@ class ModuleTours:
         self.royaume_du_commandant = {}   # commandant -> royaume de sa derniere attaque (ses soldats y reviennent)
         self.deplacement_verif = float("-inf")
         self.deplacement_absent_note = False
+        self.deplacement_deja_note = None      # journee pour laquelle "deja actif aujourd'hui" est deja ecrit
         self.fichier_effets = os.path.join(DOSSIER_CAPTURES, "effets.json")
         self.zones_ratees = 0      # relectures de la carte ratees de suite (avant une attaque)
         self.unites = None         # fiches des unites (items.json) : complement des preselections par la plus forte attaque
@@ -1836,14 +1840,43 @@ class ModuleTours:
         except (OSError, ValueError, TypeError):
             return {}
 
+    def _deplacement_fait(self, jour, cle, raison=None):
+        """Deplacement accelere actif pour cette journee : note dans effets.json, plus de verification avant 8h30."""
+        effets = self._effets()
+        if effets.get(cle) != jour:
+            effets[cle] = jour
+            try:
+                os.makedirs(os.path.dirname(self.fichier_effets), exist_ok=True)
+                with open(self.fichier_effets, "w", encoding="utf-8") as f:
+                    json.dump(effets, f)
+            except OSError:
+                pass
+        self.deplacement_absent_note = False
+        self.deplacement_verif = self._prochain_reset() + 30           # plus de verification avant 8h30
+        if raison and self.deplacement_deja_note != jour:
+            self.deplacement_deja_note = jour
+            self._noter("   deplacement accelere deja actif aujourd'hui (%s) : je ne m'en occupe plus avant %dh%02d."
+                        % (raison, RESET_DEPLACEMENT[0], RESET_DEPLACEMENT[1]))
+
+    def _journee_de(self, t):
+        h, m = RESET_DEPLACEMENT
+        return time.strftime("%Y-%m-%d", time.localtime(t - (h * 3600 + m * 60)))
+
     async def _deplacement_accelere(self):
-        """Option : achete le deplacement accelere (+50 %) une fois par journee, des que le jeu le propose."""
+        """Option : achete le deplacement accelere (+50 %) une fois par journee, des que le jeu le propose. Verifie d'abord
+        s'il est deja actif (achete par le bot, ou a la main : message bie du jeu, ou prix refuse code 1) : alors plus rien
+        jusqu'a 8h30 (03/12)."""
         if not self.cfg.get("deplacement_accelere") or self.horloge() < self.deplacement_verif:
             return
         self.deplacement_verif = self.horloge() + VERIF_DEPLACEMENT
         jour, cle = self._journee(), str(getattr(self.partage, "compte", "") or "compte")
         if self._effets().get(cle) == jour:
-            self.deplacement_verif = self._prochain_reset() + 30   # deja achete : plus rien a faire avant 8h30
+            self._deplacement_fait(jour, cle, "achete par le bot")    # deja achete : plus rien a faire avant 8h30
+            return
+        boostes = getattr(self.jeu, "effets_boostes", None)          # (heure, [effets]) du dernier message bie
+        if (isinstance(boostes, tuple) and EFFET_DEPLACEMENT in boostes[1]
+                and self._journee_de(min(boostes[0], self.horloge())) == jour):
+            self._deplacement_fait(jour, cle, "le jeu l'indique")
             return
         if self.partage.urgence_prioritaire(self.NOM_MODULE):
             self.deplacement_verif = self.horloge() + 30
@@ -1867,6 +1900,9 @@ class ModuleTours:
             rep = await self.jeu.attendre("agb", 8)
             d = T.json_ou_none(rep[2]) if rep else None
             prix = d.get("CC2T") if isinstance(d, dict) else None
+            if rep and rep[1] == 1:                    # deja actif (achete a la main) : le jeu refuse de redonner le prix
+                self._deplacement_fait(jour, cle, "achete a la main ? le jeu refuse de donner le prix, code 1")
+                return
             if not rep or rep[1] != 440 or not isinstance(prix, int):
                 self._noter("   deplacement accelere : le jeu ne donne pas le prix (%s) ; nouvel essai dans %d min."
                             % ("code %s" % rep[1] if rep else "pas de reponse", VERIF_DEPLACEMENT // 60))
@@ -1886,16 +1922,8 @@ class ModuleTours:
             rep = await self.jeu.attendre("agb", 8)
             await self._absorber()
             if rep and rep[1] == 0:
-                effets = self._effets()
-                effets[cle] = jour
-                try:
-                    os.makedirs(os.path.dirname(self.fichier_effets), exist_ok=True)
-                    with open(self.fichier_effets, "w", encoding="utf-8") as f:
-                        json.dump(effets, f)
-                except OSError:
-                    pass
-                self.deplacement_absent_note = False
-                self.deplacement_verif = self._prochain_reset() + 30           # plus de verification avant 8h30
+                self._deplacement_fait(jour, cle)
+                self.deplacement_deja_note = jour
                 self._noter("DEPLACEMENT ACCELERE achete (+50 %% de vitesse, %d rubis ; rubis restants : %s). Prochain achat apres %dh%02d."
                             % (prix, getattr(self.partage, "rubis", "?"), RESET_DEPLACEMENT[0], RESET_DEPLACEMENT[1]))
             else:

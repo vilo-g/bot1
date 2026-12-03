@@ -1,9 +1,7 @@
 {
-  "version": 16,
-  "date": "02/12/2026",
+  "version": 17,
+  "date": "03/12/2026",
   "nouveautes": [
-    "Forteresses : le tableau de bord compte maintenant seulement les vrais combats gagnés, ceux qui rapportent des rubis. Une arrivée sur une forteresse qu'un autre joueur venait de battre (aucun combat, pas de rubis) est comptée à part, en « sans combat ». Le bot le sait en comparant les victoires et défaites du commandant au départ et à l'arrivée.",
-    "Forteresses : à la fin de la lecture de la carte, le journal dit pour chaque royaume combien de forteresses du rayon tu as déjà battues ces derniers jours (délai de plus de 24 h) et combien sont attaquables maintenant.",
-    "Forteresses : option « Distance par direction », royaume par royaume. Une distance maximale pour chacun des 4 quarts autour du château, réglée en faisant glisser les arcs sur un dessin qui montre les forteresses déjà lues. Le tableau de bord affiche le taux de réussite (combats avec rubis) par quart."
+    "Tours : déplacement accéléré. Au lancement, le bot vérifie s'il est déjà actif aujourd'hui (acheté par le bot ou à la main). Si oui, il ne s'en occupe plus jusqu'à 8 h 30, au lieu de redemander le prix toutes les 5 minutes ; sinon, il l'achète dès qu'il est proposé."
   ]
 }

@@ -135,6 +135,25 @@ paye en pieces) ; **plumes = `HBW -1, PTT 1`** (le serveur repond `HBW 1009`). L
 d'une attaque lancee a la main avec l'option voulue (`captures/chevaux.json`) et n'envoie rien tant qu'ils sont inconnus.
 Trajets observes pour des tours proches : 147 s en plumes, 212 s en pieces (cheval 1007).
 
+## Déplacement accéléré (option)
+
+Option `deplacement_accelere` (interface, module tours) : le bot achète le déplacement accéléré du jeu (+50 % de vitesse,
+2 500 rubis) une fois par journée de jeu. La journée commence à 8 h 30 (heure du PC), quand l'effet se termine.
+
+- **Au lancement, puis toutes les 5 minutes tant qu'il n'est pas acheté**, le bot vérifie d'abord s'il est **déjà
+  actif** (03/12) :
+  - acheté par le bot aujourd'hui (`captures/effets.json`) ;
+  - ou le jeu l'a dit : message `bie {"GE": [2]}`, envoyé à la connexion, après un achat à la main ou par le bot (et vide
+    à 8 h 29) ;
+  - ou le jeu refuse de donner le prix (`agb` code 1), ce qui arrive quand il a déjà été acheté à la main.
+
+  Dans ces trois cas, une seule ligne dans le journal (`deplacement accelere deja actif aujourd'hui (...) : je ne m'en
+  occupe plus avant 8h30`), puis plus aucune demande avant 8 h 30.
+- Sinon, dès qu'il est proposé (`usg`), il l'achète tout de suite : `agb {"GEID": 2}` pour le prix, puis la confirmation.
+  Jamais au-dessus de 2 500 rubis, ni sans assez de rubis.
+- Avant le 03/12, un achat fait à la main après le lancement faisait redemander le prix toutes les 5 minutes (`le jeu ne
+  donne pas le prix (code 1)`).
+
 ## Boucle
 
 Lecture de la carte par couronnes (`gaa`, voir plus bas) → tours libres (`type 2`, sans propriétaire, minuteur ≤ 0) triées par distance → un commandant libre
