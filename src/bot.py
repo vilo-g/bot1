@@ -87,6 +87,7 @@ MODULES_PENDANT_PAUSE = ("khan",)       # continue pendant la pause (Khan a l'he
                                         # defend lui-meme), sauf une attaque qui apparait au dernier moment (reprend_la_main)
 REGARD_PAUSE = 1.0                      # s au plus entre deux regards (clics du joueur, attaques lancees a la main)
 LISTE_COMMANDANTS_VALIDE = 600          # s : liste des commandants du jeu (gli) relue au plus toutes les 10 min
+SOUTIEN_DEFAUT = 12 * 3600              # soutien envoye a la main dont le jeu n'a pas donne le stationnement : 12 h
 NOMS_TYPES_CIBLES = {2: "tour", 11: "forteresse", 21: "camp", 34: "camp"}
 NOMS_EN_PAUSE = {"defense": "la defense", "khan": "le Khan"}
 
@@ -295,7 +296,10 @@ class PauseJoueur:
         decorations, recrutement du joueur allaient dans le dernier chateau ouvert par le bot), et de nouveau apres un
         passage de la defense ou du Khan qui en a ouvert un autre ;
       - une attaque lancee a la main (pendant la pause ou non) est reconnue : son commandant n'est plus pris par le bot
-        jusqu'a son retour (une reservation des forteresses passe a un autre commandant), et sa cible est laissee au joueur."""
+        jusqu'a son retour (une reservation des forteresses passe a un autre commandant), et sa cible est laissee au joueur ;
+      - un soutien envoye a la main aussi : son commandant n'est plus pris par le bot jusqu'a ce que le joueur le rappelle
+        (ou la fin du stationnement choisi dans le jeu). Le bot ne rappelle JAMAIS un soutien qu'il n'a pas envoye lui-meme
+        (la defense et le Khan ne rappellent que les mouvements de leurs propres envois)."""
 
     def __init__(self, jeu, partage, sortie=print, horloge=time.time, delai=PAUSE_JOUEUR, permis=MODULES_PENDANT_PAUSE):
         self.jeu, self.partage, self.sortie, self.horloge, self.duree = jeu, partage, sortie, horloge, delai
@@ -306,6 +310,7 @@ class PauseJoueur:
         self.lids = {}                   # identifiant d'un commandant dans le jeu -> son numero (ordre de la liste du jeu)
         self.lids_lus = float("-inf")
         self.manuels = {}                # (royaume, x, y) -> numero du commandant envoye a la main (son retour : message cat)
+        self.soutiens = {}               # mouvement (MID) d'un soutien envoye a la main -> numero de son commandant (rappel)
         self.rouverts = 0                # chateau du jeu rouvert pendant cette pause (dit une seule fois)
         partage.pause_joueur = self.en_pause
         partage.fin_pause = lambda: self.fin_prevue() if self.active else None
@@ -426,11 +431,15 @@ class PauseJoueur:
         return self.lids.get(lid)
 
     async def traiter_envois(self, entrees):
-        """Attaques lancees a la main (Jeu.envois_joueur) : commandant pris jusqu'a son retour, cible laissee au joueur."""
+        """Attaques lancees a la main (Jeu.envois_joueur) : commandant pris jusqu'a son retour, cible laissee au joueur.
+        Soutiens et rappels faits a la main : voir _soutien."""
         envois = list(self.jeu.envois_joueur)
         del self.jeu.envois_joueur[:]
         for env in envois:
             t = self.horloge()
+            if env.get("genre") in ("soutien", "rappel"):
+                await self._soutien(env, t)
+                continue
             tt = env.get("tt") or 0
             cible = "%s %s (%s,%s)" % (NOMS_TYPES_CIBLES.get(env.get("type"), "cible"), tours.ROYAUMES.get(env.get("kid"), "?"),
                                        env.get("x"), env.get("y"))
@@ -460,6 +469,42 @@ class PauseJoueur:
                         f(env)
                     except Exception:
                         pass
+
+    async def _soutien(self, env, t):
+        """Soutien envoye a la main : le commandant reste pris jusqu'a la fin du stationnement choisi dans le jeu (aller +
+        stationnement + retour), ou jusqu'a son retour si le joueur le rappelle avant. Le bot ne le rappelle jamais."""
+        if env.get("genre") == "rappel":
+            num = self.soutiens.pop(env.get("mid"), None)
+            if num is None:
+                return                                     # rappel d'un autre soutien (envoye par le bot, ou avant le lancement)
+            tt = env.get("tt") or 0
+            self.partage.libre_a[num] = t + tt + 2
+            self.sortie("   commandant %d (soutien envoye a la main) : rappele, de nouveau libre dans %s." % (num, duree(tt + 2)))
+            return
+        tt, twd = env.get("tt") or 0, env.get("twd") or 0
+        sta = twd or SOUTIEN_DEFAUT                       # stationnement inconnu : 12 h (les heures gratuites du jeu)
+        cible = "chateau %s (%s,%s)" % (tours.ROYAUMES.get(env.get("kid"), "?"), env.get("x"), env.get("y"))
+        num = await self._numero(env.get("lid"))
+        if num is None:
+            self.sortie("SOUTIEN ENVOYE A LA MAIN -> %s : commandant introuvable dans la liste du jeu (le bot le verra pris s'il "
+                        "essaie de l'envoyer). Le bot ne rappelle jamais un soutien envoye a la main." % cible)
+            return
+        avant = self._gardes()
+        fin = env.get("t", t) + 2 * tt + sta + 15        # aller + stationnement + retour (plus tot si tu le rappelles)
+        self.partage.libre_a[num] = max(self.partage.libre_a.get(num, 0), fin)
+        if env.get("mid") is not None:
+            self.soutiens[env["mid"]] = num
+        utilise = any(num in cs for cs in getattr(self.partage, "commandants", {}).values())
+        self.sortie("SOUTIEN ENVOYE A LA MAIN : commandant %d -> %s, trajet %s%s. Le bot ne le rappelle jamais%s." % (
+            num, cible, duree(tt), ", stationnement %s" % duree(twd) if twd else "",
+            " et ne le prend plus jusqu'a son retour (quand tu le rappelles%s)" % (
+                ", ou fin du stationnement dans %s%s" % (duree(max(0, fin - t)), "" if twd else " au plus tard")) if utilise
+            else " (commandant pas utilise par le bot)"))
+        if num in avant:
+            apres = self._gardes()
+            self.sortie("   il etait garde pour les forteresses : %s" % (
+                "commandant(s) %s garde(s) a sa place." % ";".join(str(p) for p in sorted(apres - avant)) if apres - avant
+                else "un autre commandant sera garde a sa place des qu'il y en aura un de libre."))
 
     def _retour(self, payload):
         """Message cat (armee arrivee) d'une attaque lancee a la main : le commandant est libre a la fin de son vrai retour."""
