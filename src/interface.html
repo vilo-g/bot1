@@ -141,6 +141,11 @@ input.faux{border-color:var(--err)}
 .quart-carte small.taux{color:var(--text)}
 .directions .note{color:var(--muted);font-size:12px;margin:0}
 .legende-dir{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
+.carte-dir{position:relative}
+.zoom-dir{position:absolute;top:8px;right:8px;display:flex;gap:4px;align-items:center}
+.zoom-btn{width:28px;height:28px;border-radius:7px;border:1px solid var(--line2);background:var(--panel3);color:var(--text);font-size:16px;line-height:1;cursor:pointer;padding:0}
+.zoom-btn:hover{border-color:var(--accent)}
+.zoom-txt{font-size:11px;color:var(--muted);margin-left:2px;background:var(--panel2);padding:3px 7px;border-radius:6px}
 .legende-dir .leg{display:inline-flex;align-items:center;gap:6px;color:var(--text)}
 .legende-dir .leg i{width:9px;height:9px;border-radius:50%;display:inline-block;flex:none}
 .presets{display:grid;grid-template-columns:repeat(4,90px);gap:8px}
@@ -870,7 +875,7 @@ function choixCotes(valeur, choisir){
   return el("div",{style:"display:flex;gap:10px;align-items:center;flex-wrap:wrap"}, boite, aide);
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
-const VERSION = "2026-12-04-battues1";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2026-12-04-zoom1";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
 const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null};      // formulaires en cours
 const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false};
@@ -1142,6 +1147,9 @@ let cartesFort = null;                 // positions déjà lues (carte_forteress
 const tauxDirections = new Map();      // royaume -> mise à jour des taux de réussite (appelée avec l'état du bot)
 const pointsDirections = new Map();    // royaume -> mise à jour des points (04/12 : délais de plus de 24 h, relus par le bot)
 const DELAI_LONG = 86400 + 600;        // plus de 24 h de délai sur la carte = forteresse battue par toi ces derniers jours
+const COULEURS_BATTUES = {1:"#ff6a00", 2:"#3ddc6f", 3:"#ff4fd8"};   // sables : orange vif ; glace : vert ; feu : rose
+const zoomDirections = new Map();      // royaume -> zoom choisi (cases du château au bord du dessin), gardé entre deux dessins
+const ZOOM_MIN = 80, ZOOM_MAX = 600;
 function rafraichirCartesFort(){       // 04/12 : la carte suit les relectures des zones (toutes les 5 min quand le bot tourne)
   if(!document.querySelector(".directions")) return;
   fetch("/api/carte-forteresses").then(r => r.json()).then(d => {
@@ -1166,9 +1174,9 @@ function svgEl(tag, attrs={}){
   return e;
 }
 function quartDe(dx, dy){ return (dy < 0 ? "h" : "b") + (dx < 0 ? "g" : "d"); }   // même règle que le bot (château compté en bas à droite)
-function pointArc(r, a){ const t = a * Math.PI / 180; return [DIR_CENTRE + r * DIR_ECHELLE * Math.cos(t), DIR_CENTRE + r * DIR_ECHELLE * Math.sin(t)]; }
-function cheminQuart(q, r, ferme){
-  const [a0, a1] = ANGLES_QUARTS[q], [x0, y0] = pointArc(r, a0), [x1, y1] = pointArc(r, a1), R = r * DIR_ECHELLE;
+function pointArc(r, a, e = DIR_ECHELLE){ const t = a * Math.PI / 180; return [DIR_CENTRE + r * e * Math.cos(t), DIR_CENTRE + r * e * Math.sin(t)]; }
+function cheminQuart(q, r, ferme, e = DIR_ECHELLE){
+  const [a0, a1] = ANGLES_QUARTS[q], [x0, y0] = pointArc(r, a0, e), [x1, y1] = pointArc(r, a1, e), R = r * e;
   return (ferme ? "M" + DIR_CENTRE + "," + DIR_CENTRE + " L" : "M") + x0.toFixed(1) + "," + y0.toFixed(1)
     + " A" + R.toFixed(1) + "," + R.toFixed(1) + " 0 0 1 " + x1.toFixed(1) + "," + y1.toFixed(1) + (ferme ? " Z" : "");
 }
@@ -1184,10 +1192,18 @@ function panneauDirections(k, b, majResume){
   chargerCartesFort();
   const carte = cartesFort && cartesFort[k], src = carte && carte.chateau;
   const lue = carte && carte.portee && Math.max(...carte.portee) > 0 ? carte.portee : null;
+  const battue = COULEURS_BATTUES[k] || "var(--battue)";
+  let vue = zoomDirections.get(k) || DIR_VUE;              // 04/12 : zoom (cases du château au bord du dessin)
+  const E = () => (DIR_TAILLE / 2 - 10) / vue;
   const svg = svgEl("svg",{viewBox:"0 0 " + DIR_TAILLE + " " + DIR_TAILLE, role:"img", "aria-label":"Distance maximale de chaque quart autour du château"});
-  for(let r = 100; r <= 500; r += 100){
-    svg.append(svgEl("circle",{cx:DIR_CENTRE, cy:DIR_CENTRE, r:r * DIR_ECHELLE, fill:"none", style:"stroke:var(--line2);stroke-dasharray:2 5"}));
-    const t = svgEl("text",{x:DIR_CENTRE + 4, y:DIR_CENTRE - r * DIR_ECHELLE - 3, "font-size":10, style:"fill:var(--dim)"}); t.textContent = r; svg.append(t);
+  const grille = svgEl("g"); svg.append(grille);
+  function dessinerGrille(){
+    grille.replaceChildren();
+    const pas = vue <= 150 ? 25 : vue <= 300 ? 50 : 100;
+    for(let r = pas; r * E() <= DIR_TAILLE * 0.7; r += pas){
+      grille.append(svgEl("circle",{cx:DIR_CENTRE, cy:DIR_CENTRE, r:r * E(), fill:"none", style:"stroke:var(--line2);stroke-dasharray:2 5"}));
+      if(r * E() < DIR_CENTRE - 6){ const t = svgEl("text",{x:DIR_CENTRE + 4, y:DIR_CENTRE - r * E() - 3, "font-size":10, style:"fill:var(--dim)"}); t.textContent = r; grille.append(t); }
+    }
   }
   const secteurs = {}, arcs = {}, poignees = {}, etiquettes = {};
   for(const q of QUARTS){ secteurs[q] = svgEl("path",{style:"fill:" + COULEURS[k] + ";fill-opacity:.13"}); svg.append(secteurs[q]); }
@@ -1195,15 +1211,16 @@ function panneauDirections(k, b, majResume){
              svgEl("line",{x1:DIR_CENTRE, y1:0, x2:DIR_CENTRE, y2:DIR_TAILLE, style:"stroke:var(--muted);stroke-opacity:.55"}));
   const groupe = svgEl("g"); svg.append(groupe);
   let points = [];
+  function positionner(){ const e = E(); for(const p of points){ p.c.setAttribute("cx", (DIR_CENTRE + p.dx * e).toFixed(1)); p.c.setAttribute("cy", (DIR_CENTRE + p.dy * e).toFixed(1)); } }
   function placerPoints(ct){             // ct : carte du royaume (positions + longs délais)
     const ch = ct && ct.chateau;
     const fins = new Map((ct && ct.longues || []).map(([x, y, f]) => [x + "," + y, f]));
     groupe.replaceChildren();
     points = ch ? ct.forteresses.map(([x, y]) => {
-      const dx = x - ch[0], dy = y - ch[1];
-      const c = svgEl("circle",{cx:(DIR_CENTRE + dx * DIR_ECHELLE).toFixed(1), cy:(DIR_CENTRE + dy * DIR_ECHELLE).toFixed(1), r:2.4});
-      groupe.append(c); return {q:quartDe(dx, dy), d:Math.hypot(dx, dy), c, fin:fins.get(x + "," + y) || 0};
+      const dx = x - ch[0], dy = y - ch[1], c = svgEl("circle",{r:2.4});
+      groupe.append(c); return {q:quartDe(dx, dy), d:Math.hypot(dx, dy), dx, dy, c, fin:fins.get(x + "," + y) || 0};
     }) : [];
+    positionner();
   }
   placerPoints(carte);
   for(const q of QUARTS){
@@ -1222,17 +1239,18 @@ function panneauDirections(k, b, majResume){
       el("label",{}, champs[q], "cases"), nombres[q], alertes[q], taux[q]);
   }
   function maj(){
-    const n = {hg:0, hd:0, bg:0, bd:0}, nl = {hg:0, hd:0, bg:0, bd:0}, maintenant = Date.now() / 1000;
+    const n = {hg:0, hd:0, bg:0, bd:0}, nl = {hg:0, hd:0, bg:0, bd:0}, maintenant = Date.now() / 1000, e = E();
     for(const p of points){ const dedans = p.d <= b.distances[p.q], longue = p.fin - maintenant > DELAI_LONG;
       if(dedans){ n[p.q]++; if(longue) nl[p.q]++; }
-      p.c.style.cssText = longue ? "fill:var(--battue)" + (dedans ? "" : ";fill-opacity:.4")
+      p.c.style.cssText = longue ? "fill:" + battue + (dedans ? "" : ";fill-opacity:.4")
         : dedans ? "fill:" + COULEURS[k] : "fill:var(--dim);fill-opacity:.55";
-      p.c.setAttribute("r", longue && dedans ? 3.6 : 2.4); }
+      p.c.classList.toggle("battue", longue);
+      p.c.setAttribute("r", (longue && dedans ? 3.6 : 2.4) * Math.min(1.6, Math.max(1, Math.sqrt(DIR_VUE / vue)))); }
     for(const [i, q] of QUARTS.entries()){
       const r = b.distances[q], am = (ANGLES_QUARTS[q][0] + ANGLES_QUARTS[q][1]) / 2;
-      secteurs[q].setAttribute("d", cheminQuart(q, r, true)); arcs[q].setAttribute("d", cheminQuart(q, r, false));
-      const [hx, hy] = pointArc(r, am); poignees[q].setAttribute("cx", hx.toFixed(1)); poignees[q].setAttribute("cy", hy.toFixed(1));
-      let [lx, ly] = pointArc(r + 20 / DIR_ECHELLE, am); lx = Math.min(DIR_TAILLE - 18, Math.max(18, lx)); ly = Math.min(DIR_TAILLE - 10, Math.max(10, ly));
+      secteurs[q].setAttribute("d", cheminQuart(q, r, true, e)); arcs[q].setAttribute("d", cheminQuart(q, r, false, e));
+      const [hx, hy] = pointArc(r, am, e); poignees[q].setAttribute("cx", hx.toFixed(1)); poignees[q].setAttribute("cy", hy.toFixed(1));
+      let [lx, ly] = pointArc(r + 20 / e, am, e); lx = Math.min(DIR_TAILLE - 18, Math.max(18, lx)); ly = Math.min(DIR_TAILLE - 10, Math.max(10, ly));
       etiquettes[q].setAttribute("x", lx.toFixed(1)); etiquettes[q].setAttribute("y", ly.toFixed(1)); etiquettes[q].textContent = r;
       if(document.activeElement !== champs[q]) champs[q].value = r;
       nombres[q].textContent = src ? n[q] + " forteresse" + (n[q] > 1 ? "s" : "") + " connue" + (n[q] > 1 ? "s" : "") + " dans ce quart"
@@ -1244,9 +1262,21 @@ function panneauDirections(k, b, majResume){
   function majTaux(){ for(const q of QUARTS) taux[q].textContent = texteTaux(k, q); }
   tauxDirections.set(k, majTaux);
   pointsDirections.set(k, ct => { if(src && ct.chateau && ct.chateau[0] === src[0] && ct.chateau[1] === src[1]){ placerPoints(ct); maj(); } });
+  // zoom : molette sur le dessin, ou boutons + / − / ↺ (le château reste au centre)
+  const echelleTxt = el("span",{class:"zoom-txt"});
+  function zoomer(f){
+    const v = f === 0 ? DIR_VUE : Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(vue * f)));
+    if(v === vue) return;
+    vue = v; zoomDirections.set(k, vue); dessinerGrille(); positionner(); maj(); majZoom();
+  }
+  function majZoom(){ echelleTxt.textContent = vue + " cases"; }
+  svg.addEventListener("wheel", ev => { ev.preventDefault(); zoomer(ev.deltaY > 0 ? 1.25 : 0.8); }, {passive:false});
+  const boutonZoom = (t, titre, f) => el("button",{type:"button", class:"zoom-btn", title:titre, "aria-label":titre, onclick:() => zoomer(f)}, t);
+  const zoom = el("div",{class:"zoom-dir"}, boutonZoom("+", "Zoomer", 0.8), boutonZoom("\u2212", "Dézoomer", 1.25), boutonZoom("\u21ba", "Vue de départ", 0), echelleTxt);
+  dessinerGrille(); majZoom();
   let glisse = null;
-  const versCases = ev => { const p = svg.getBoundingClientRect();
-    return [((ev.clientX - p.left) * DIR_TAILLE / p.width - DIR_CENTRE) / DIR_ECHELLE, ((ev.clientY - p.top) * DIR_TAILLE / p.height - DIR_CENTRE) / DIR_ECHELLE]; };
+  const versCases = ev => { const p = svg.getBoundingClientRect(), e = E();
+    return [((ev.clientX - p.left) * DIR_TAILLE / p.width - DIR_CENTRE) / e, ((ev.clientY - p.top) * DIR_TAILLE / p.height - DIR_CENTRE) / e]; };
   const poser = ev => { const [dx, dy] = versCases(ev), r = Math.min(500, Math.max(10, Math.round(Math.hypot(dx, dy) / 5) * 5));
     if(b.distances[glisse] !== r){ b.distances[glisse] = r; maj(); changer("forteresses", false); } };
   svg.addEventListener("pointerdown", ev => { const [dx, dy] = versCases(ev); glisse = quartDe(dx, dy);
@@ -1257,12 +1287,12 @@ function panneauDirections(k, b, majResume){
   maj(); majTaux();
   const note = !src ? "La carte de ce royaume n'a pas encore été lue : les forteresses apparaîtront ici après le premier lancement."
     : "Points : forteresses déjà vues sur la carte" + (lue ? " (lue jusqu'à " + (new Set(lue).size === 1 ? lue[0] + " cases" : Math.min(...lue) + " à " + Math.max(...lue) + " cases") + ")" : "")
-      + " ; en couleur, celles qui sont dans la distance choisie.";
+      + " ; en couleur, celles qui sont dans la distance choisie. Molette ou boutons + / − pour zoomer.";
   const pastille = (c, t) => el("span",{class:"leg"}, el("i",{style:"background:" + c}), t);
   const legende = src ? el("p",{class:"note legende-dir"}, pastille(COULEURS[k], "dans la distance"),
-    pastille("var(--battue)", "battue par toi : encore plus de 24 h de délai"), pastille("var(--dim)", "hors distance"),
+    pastille(battue, "battue par toi : encore plus de 24 h de délai"), pastille("var(--dim)", "hors distance"),
     el("span",{}, "Mis à jour à chaque relecture des zones (toutes les 5 min quand le bot tourne).")) : null;
-  return el("div",{class:"directions"}, svg, el("div",{class:"cote"},
+  return el("div",{class:"directions"}, el("div",{class:"carte-dir"}, svg, zoom), el("div",{class:"cote"},
     el("p",{class:"note"}, "Appuie dans un quart et fais glisser pour régler sa distance (ou écris-la). Haut = nord de la carte du jeu."),
     el("div",{class:"quarts-reglages"}, ...QUARTS.map(q => cartes[q])), el("p",{class:"note"}, note), legende));
 }
