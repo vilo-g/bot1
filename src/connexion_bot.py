@@ -97,6 +97,8 @@ async def _vivante(jeu, essais=3, pause=5):
         except asyncio.TimeoutError:
             if n + 1 < essais:
                 await asyncio.sleep(pause)
+        except T.ConnexionChromePerdue:
+            raise                                     # 04/12 : connexion a Chrome perdue -> reconnexion de tout le bot
         except Exception:
             return False
     return False

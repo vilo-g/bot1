@@ -37,6 +37,13 @@ deux `.bat` en même temps : le deuxième couperait la session du premier.
    connexion alors qu'internet marche (joueur qui se connecte, maintenance) ; au plus 6 relances par heure.
    Comment le bot reconnaît une coupure : Chrome hors ligne, ou internet testé toutes les 5 s (simple connexion à
    1.1.1.1, 8.8.8.8 ou 9.9.9.9) coupé dans les 2 min avant la fermeture du jeu, ou pas d'internet au moment où il la voit.
+7. **Connexion du bot à Chrome perdue** (04/12 : PC mis en veille, changement de wifi, Chrome fermé ou planté) : la
+   liaison entre le bot et Chrome se ferme d'un coup. Ce n'est plus compté comme une « erreur inattendue » du module qui
+   parlait à Chrome à ce moment-là : tout le bot se reconnecte comme pour une coupure (attente d'internet si besoin, Chrome
+   rouvert) et **tous** les modules sont relancés. Console : `CONNEXION A CHROME PERDUE a ...` quand internet marche, sinon
+   `COUPURE DE LA CONNEXION INTERNET`. Avant, le 04/12 : tours, forteresses et matériaux s'étaient arrêtés sur
+   `ConnectionClosedError` à 06:53, le PC est resté muet 9 minutes (veille ?), la coupure n'a été vue qu'à 07:02, et
+   ces trois modules, arrêtés « bien avant la coupure », n'ont pas été relancés.
 
 Plus aucune confirmation : dès que le bot est lancé, les modules attaquent tout seuls (`--confirmer` pour redemander **OUI** avant la première attaque de chaque module, pour une vérification).
 
