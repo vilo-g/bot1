@@ -6,7 +6,11 @@ membre de l'alliance EN PROTECTION le plus proche (sur le meme monde), puis revi
 Reglages (interface, page Defense ; config.json rubrique "defense") :
   - seuil : a partir de combien de soldats dans l'attaque (estimation du jeu quand l'attaque apparait) le bot reagit ;
   - porte : option de secours payee en rubis - ouvrir la porte du chateau (les soldats ne sont pas tues) si l'attaque arrive
-    dans moins de `secondes_porte` secondes (defaut 30) et que les soldats n'ont pas pu partir.
+    dans moins de `secondes_porte` secondes (defaut 30) et que les soldats n'ont pas pu partir ;
+  - reprise / reprise_secondes (04/12) : quand le joueur joue dans la fenetre du jeu (pause du lanceur), le module attend
+    comme les autres (le joueur defend lui-meme, ou envoie ses soldats) ; mais une attaque qui APPARAIT pendant ce temps et
+    arrive dans moins de `reprise_secondes` (defaut 60) est defendue par le bot : il reprend la main pour ce chateau
+    (soldats a l'abri, porte si l'option est cochee et que l'envoi n'a pas pu se faire), le reste attend la fin de la pause.
 Fonctionnement :
   - le jeu annonce chaque attaque qui part vers un de tes chateaux (message gam : chateau vise, attaquant, duree du trajet,
     nombre de soldats estime). Le bot decide a l'apparition de l'attaque ;
@@ -62,6 +66,18 @@ DELAI_ARRIVEE = 2                   # secondes apres le retour d'une armee avant
 RETOUR_ESTIME = 0.5                 # armee partie (cra) : retour estime = arrivee sur la cible + 50 % du trajet aller
                                     # (le retour reel, souvent 3 fois plus court, est donne par le message cat)
 REESSAI_PROCHE = 3                  # a moins d'1 min de l'attaque : envoi rate reessaye toutes les 3 s (20 s sinon)
+REPRISE_SECONDES = 60               # 04/12 : le joueur joue ; une attaque qui apparait a moins de 60 s est defendue par le bot
+REPRISE_MIN, REPRISE_MAX = 10, 600
+
+
+def reprise_active(cfg):
+    """Reprendre la main pendant que le joueur joue, pour une attaque qui apparait au dernier moment (oui par defaut)."""
+    return cfg.get("reprise", True) is not False
+
+
+def reprise_secondes(cfg):
+    v = cfg.get("reprise_secondes", REPRISE_SECONDES)
+    return v if isinstance(v, int) and not isinstance(v, bool) and REPRISE_MIN <= v <= REPRISE_MAX else REPRISE_SECONDES
 
 
 def retour_rappel(d):
@@ -91,6 +107,10 @@ def config_valide(cfg):
         cr = cfg.get("commandants_royaumes") or {}
         mp = cfg.get("min_par_type", MIN_PAR_TYPE)
         if not (isinstance(mp, int) and not isinstance(mp, bool) and 1 <= mp <= SEUIL_MAX):
+            return False
+        rs = cfg.get("reprise_secondes", REPRISE_SECONDES)
+        if not isinstance(cfg.get("reprise", True), bool) or not (isinstance(rs, int) and not isinstance(rs, bool)
+                                                                  and REPRISE_MIN <= rs <= REPRISE_MAX):
             return False
         return (isinstance(s, int) and not isinstance(s, bool) and 1 <= s <= SEUIL_MAX and isinstance(p, bool)
                 and isinstance(sp, int) and not isinstance(sp, bool) and 5 <= sp <= 600 and isinstance(cr, dict)
@@ -124,6 +144,11 @@ def resume_config(cfg):
                       "n'ont pas pu partir" % (PRIX_PORTE_MAX, cfg.get("secondes_porte", SECONDES_PORTE)))
     else:
         lignes.append("ouverture de la porte : non")
+    if reprise_active(cfg):
+        lignes.append("quand tu joues dans la fenetre du jeu : la defense attend, sauf une attaque qui apparait a moins de %s "
+                      "(le bot la defend)" % duree(reprise_secondes(cfg)))
+    else:
+        lignes.append("quand tu joues dans la fenetre du jeu : la defense attend (aucune reprise de la main)")
     return lignes
 
 
@@ -215,6 +240,7 @@ class ModuleDefense:
         self.recus = []            # messages gam, mrm, cra, cat pas encore lus
         self._copies = set()       # sans ecouteur (tests) : cra/cat deja lus dans la boite du jeu (laisses aux autres modules)
         self.bloques_avant = set()
+        self.reprises = set()      # 04/12 : chateaux repris en main pendant que le joueur jouait (attaque apparue au dernier moment)
         if isinstance(getattr(jeu, "ecouteurs", None), list):
             jeu.ecouteurs.append(self._ecouter)   # voit les attaques meme pendant le passage d'un autre module
 
@@ -329,14 +355,27 @@ class ModuleDefense:
         defendue = gs is None or gs >= self.cfg["seuil"]
         sa = mv["sa"]
         attaquant = noms.get(sa[4]) if len(sa) > 4 else None
+        joueur = self._a_la_main()                       # 04/12 : le joueur joue dans la fenetre du jeu
+        reprise = joueur and defendue and reprise_active(self.cfg) and arrivee - t <= reprise_secondes(self.cfg)
         self.attaques[mv["mid"]] = {"cid": cid, "kid": self.chateaux[cid]["kid"], "arrivee": arrivee, "gs": gs,
-                                    "defendue": defendue, "vue": t, "tardive": arrivee - t <= self.cfg.get("secondes_porte", SECONDES_PORTE)}
+                                    "defendue": defendue, "vue": t, "tardive": arrivee - t <= self.cfg.get("secondes_porte", SECONDES_PORTE),
+                                    "joueur": joueur, "reprise": reprise}
+        if reprise:
+            self.reprises.add(cid)
         self.nb_detectees += 1
         qui = "%s%s" % (attaquant or "un joueur", " (%s %d,%d)" % (sa[10], sa[1], sa[2]) if len(sa) > 10 else "")
+        if not defendue:
+            suite = "Moins de %d soldats : rien a faire." % self.cfg["seuil"]
+        elif reprise:
+            suite = ("Tu joues, mais elle arrive dans moins de %s : le bot REPREND LA MAIN pour ce chateau et met les soldats "
+                     "a l'abri." % duree(reprise_secondes(self.cfg)))
+        elif joueur:
+            suite = ("Tu joues dans la fenetre du jeu : le bot n'y touche pas tant que tu as la main (il la defendra a la "
+                     "reprise des modules si elle n'est pas encore arrivee).")
+        else:
+            suite = "Mise a l'abri des soldats."
         self._noter("ATTAQUE DETECTEE sur %s par %s : %s soldat(s) estime(s), arrivee dans %s. %s"
-                    % (self._nom_chateau(cid), qui, gs if gs is not None else "?", duree(arrivee - t),
-                       "Mise a l'abri des soldats." if defendue else
-                       "Moins de %d soldats : rien a faire." % self.cfg["seuil"]))
+                    % (self._nom_chateau(cid), qui, gs if gs is not None else "?", duree(arrivee - t), suite))
 
     # ------------------------------------------------------------------ priorite sur les autres modules
     def _actives(self, t):
@@ -354,10 +393,38 @@ class ModuleDefense:
         Pendant l'attente du retour d'une armee : pas d'urgence (les autres royaumes continuent) jusqu'a 2 s de l'envoi."""
         self._absorber()
         t = self.horloge()
+        geres = self._geres()
         for cid, liste in self._par_chateau(t).items():
-            if cid not in self.couverts and self._decision(cid, liste, t + 2)[0]:
+            if geres(cid) and cid not in self.couverts and self._decision(cid, liste, t + 2)[0]:
                 return True
-        return any(self._rappel_du(cid, t) for cid in self.envois)
+        return any(geres(cid) and self._rappel_du(cid, t) for cid in self.envois)
+
+    # ------------------------------------------------------------------ le joueur joue dans la fenetre du jeu (04/12)
+    def _a_la_main(self):
+        """Le joueur joue dans la fenetre du jeu (pause du lanceur) : la defense attend, comme les autres modules."""
+        f = getattr(self.partage, "en_pause", None)
+        return bool(f(self.NOM_MODULE)) if f is not None else False
+
+    def _geres(self):
+        """-> fonction cid -> le bot peut-il agir sur ce chateau maintenant ? Le joueur a la main : seulement les chateaux
+        repris en main (attaque apparue a moins de reprise_secondes)."""
+        if not self._a_la_main():
+            return lambda cid: True
+        reprises = set(self.reprises)
+        return lambda cid: cid in reprises
+
+    def reprend_la_main(self):
+        """Lanceur, pendant que le joueur joue : True si le bot doit quand meme passer (attaque apparue au dernier moment :
+        envoi, porte ou rappel des soldats sur ce chateau)."""
+        self._absorber()
+        return bool(self.reprises)
+
+    def texte_pause(self):
+        """Ce que fait la defense pendant que le joueur joue (ligne PAUSE du lanceur)."""
+        if reprise_active(self.cfg):
+            return ("la defense attend aussi, sauf une attaque qui apparait a moins de %s : le bot la defend"
+                    % duree(reprise_secondes(self.cfg)))
+        return "la defense attend aussi"
 
     def _decision(self, cid, liste, t):
         """Envoyer les soldats de ce chateau maintenant ? -> (oui/non, commandant a prendre d'abord, attente) ;
@@ -423,10 +490,12 @@ class ModuleDefense:
         self._absorber()
         t = self.horloge()
         par_chateau = self._par_chateau(t)
-        for cid, liste in par_chateau.items():           # porte deja ouverte jusqu'apres l'attaque : rien a faire, pas de pause
+        geres = self._geres()                            # 04/12 : le joueur joue -> seulement les chateaux repris en main
+        agir = {cid: liste for cid, liste in par_chateau.items() if geres(cid)}
+        for cid, liste in agir.items():                  # porte deja ouverte jusqu'apres l'attaque : rien a faire, pas de pause
             (self.couverts.add if await self._porte_couvre(cid, liste) else self.couverts.discard)(cid)
         self._maj_pauses(t)
-        for cid, liste in par_chateau.items():
+        for cid, liste in agir.items():
             premiere = min(a["arrivee"] for a in liste)
             if cid in self.couverts:
                 continue
@@ -443,9 +512,10 @@ class ModuleDefense:
                     self._noter("   %s : envoi des soldats pas termine a %d s de l'attaque." % (self._nom_chateau(cid), max(0, reste)))
                 await self._ouvrir_porte(cid)
         for cid in list(self.envois):
-            if self._rappel_du(cid, self.horloge()):
+            if geres(cid) and self._rappel_du(cid, self.horloge()):
                 await self._rappeler(cid)
         t = self.horloge()
+        self.reprises = {c for c in self.reprises if c in self.envois or any(a["cid"] == c for a in self._actives(t))}
         for mid in [m for m, a in self.attaques.items() if a["arrivee"] + MARGE_RAPPEL + 60 < t]:
             del self.attaques[mid]
         for cid in [c for c in self.echecs if c not in par_chateau]:

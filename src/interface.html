@@ -466,7 +466,7 @@ body.sans-defilement{overflow:hidden}
           <div class="champ" style="margin-top:14px">Pendant que le bot travaille
             <label class="interrupteur" style="margin-top:6px"><input type="checkbox" id="l-ecran" checked><i></i>Garder l'écran allumé (pas de veille ni de verrouillage, sinon le jeu se déconnecte)</label>
             <label class="interrupteur" style="margin-top:6px"><input type="checkbox" id="l-relance" checked><i></i>Relancer le bot tout seul après une coupure de connexion (wifi, internet), dans la même session ; jamais après un arrêt par toi ni quand un joueur se connecte au compte</label>
-            <label class="interrupteur" style="margin-top:6px"><input type="checkbox" id="l-pause" checked><i></i>Pause quand je joue dans la fenêtre du jeu : dès mon premier clic, les modules s'arrêtent (la défense et le Khan continuent) et reprennent 1 min après mon dernier clic</label></div>
+            <label class="interrupteur" style="margin-top:6px"><input type="checkbox" id="l-pause" checked><i></i>Pause quand je joue dans la fenêtre du jeu : dès mon premier clic, les modules s'arrêtent (le Khan continue ; la défense attend aussi, sauf une attaque qui apparaît au dernier moment : page Défense) et reprennent 1 min après mon dernier clic</label></div>
           <div style="display:flex;gap:10px;margin-top:18px;align-items:center;flex-wrap:wrap">
             <button class="bouton principal" id="b-demarrer"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>Démarrer</button>
             <button class="bouton danger" id="b-arreter"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>Arrêter proprement</button>
@@ -733,6 +733,18 @@ body.sans-defilement{overflow:hidden}
             <label class="champ">Secondes avant l'arrivée de l'attaque<input type="number" id="d-sec" min="5" max="600"></label>
           </div>
         </div>
+        <div class="carte">
+          <h2>Quand tu joues dans la fenêtre du jeu</h2>
+          <p class="aide">Pendant que tu joues (pause du bot, case de la page d'accueil), la défense attend comme les autres modules :
+            c'est toi qui décides (te défendre, envoyer tes soldats ailleurs…). Elle reprend son travail 1 min après ton dernier clic.
+            Avec l'option ci-dessous, une attaque qui <b>apparaît</b> pendant que tu joues et qui arrive dans moins de ce nombre de
+            secondes est défendue par le bot : il reprend la main pour ce château, met tous ses soldats à l'abri, et ouvre la porte
+            si l'envoi n'a pas pu se faire (option « Porte de secours » ci-dessus). Les attaques apparues plus tôt restent à toi.</p>
+          <div class="grille g3">
+            <div class="champ">Activer<label class="interrupteur" style="margin-top:6px"><input type="checkbox" id="d-reprise"><i></i>Reprendre la main au dernier moment</label></div>
+            <label class="champ">Attaque qui apparaît à moins de (secondes)<input type="number" id="d-reprise-sec" min="10" max="600"></label>
+          </div>
+        </div>
         <div class="barre"><div class="msg" id="d-msg">Aucune modification.</div>
           <button class="bouton" id="d-annuler">Annuler</button><button class="bouton principal" id="d-enregistrer">Enregistrer</button></div>
         <ul class="erreurs" id="d-erreurs"></ul>
@@ -856,7 +868,7 @@ function choixCotes(valeur, choisir){
   return el("div",{style:"display:flex;gap:10px;align-items:center;flex-wrap:wrap"}, boite, aide);
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
-const VERSION = "2026-12-04-pause1";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2026-12-04-pause2";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
 const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null};      // formulaires en cours
 const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false};
@@ -1442,12 +1454,13 @@ $("#a-enregistrer").addEventListener("click", async () => {
 /* ------------------------------------------------------------------ module defense */
 function etatDefense(c){ c = c || {}; const cr = {}; for(const k of [0,1,2,3]) cr[k] = (c.commandants_royaumes||{})[k] != null ? String(c.commandants_royaumes[k]) : "";
   return {seuil: c.seuil != null ? String(c.seuil) : "", porte: !!c.porte, secondes_porte: String(c.secondes_porte || 30), cmds: cr,
-          min_par_type: String(c.min_par_type || 100)}; }
+          min_par_type: String(c.min_par_type || 100), reprise: c.reprise !== false, reprise_secondes: String(c.reprise_secondes || 60)}; }
 function erreursDefense(d){
   const err = [], s = +d.seuil, sp = +d.secondes_porte;
   if(!/^\d+$/.test(String(d.seuil).trim()) || s < 1) err.push("Indique à partir de combien de soldats dans l'attaque le bot réagit (1 ou plus).");
   if(!/^\d+$/.test(String(d.secondes_porte).trim()) || sp < 5 || sp > 600) err.push("Porte : entre 5 et 600 secondes avant l'arrivée.");
   if(!/^\d+$/.test(String(d.min_par_type).trim()) || +d.min_par_type < 1) err.push("Indique à partir de combien de soldats un type est envoyé (1 ou plus).");
+  if(!/^\d+$/.test(String(d.reprise_secondes).trim()) || +d.reprise_secondes < 10 || +d.reprise_secondes > 600) err.push("Reprise de la main : entre 10 et 600 secondes.");
   for(const k of [0,1,2,3]){ const v = String(d.cmds[k]||"").trim(); if(v && (!/^\d+$/.test(v) || +v < 1 || +v > 99)) err.push("Commandant du " + NOMS[k] + " : un numéro entre 1 et 99 (ou vide)."); }
   return err;
 }
@@ -1457,6 +1470,8 @@ function dessinerDefense(){
   if(document.activeElement !== $("#d-sec")) $("#d-sec").value = d.secondes_porte;
   if(document.activeElement !== $("#d-min")) $("#d-min").value = d.min_par_type;
   $("#d-porte").checked = d.porte; $("#d-sec").disabled = !d.porte;
+  if(document.activeElement !== $("#d-reprise-sec")) $("#d-reprise-sec").value = d.reprise_secondes;
+  $("#d-reprise").checked = d.reprise; $("#d-reprise-sec").disabled = !d.reprise;
   const zc = $("#d-cmds");
   if(!zc.children.length) for(const k of [0,1,2,3]){
     const i = el("input",{type:"number", min:"1", max:"99", placeholder:"au choix du bot", id:"d-cmd-"+k});
@@ -1472,6 +1487,8 @@ $("#d-seuil").addEventListener("input", e => { etat.defense.seuil = e.target.val
 $("#d-min").addEventListener("input", e => { etat.defense.min_par_type = e.target.value.trim(); changer("defense", false); });
 $("#d-sec").addEventListener("input", e => { etat.defense.secondes_porte = e.target.value.trim(); changer("defense", false); });
 $("#d-porte").addEventListener("change", e => { etat.defense.porte = e.target.checked; changer("defense"); });
+$("#d-reprise").addEventListener("change", e => { etat.defense.reprise = e.target.checked; changer("defense"); });
+$("#d-reprise-sec").addEventListener("input", e => { etat.defense.reprise_secondes = e.target.value.trim(); changer("defense", false); });
 $("#d-annuler").addEventListener("click", () => { etat.defense = etatDefense(serveur.config.defense); sale.defense = false; dessinerDefense(); marquer("defense"); pastilles(); $("#d-erreurs").replaceChildren(); });
 $("#d-enregistrer").addEventListener("click", async () => {
   const liste = $("#d-erreurs"); liste.replaceChildren();
@@ -1479,7 +1496,8 @@ $("#d-enregistrer").addEventListener("click", async () => {
   if(err.length){ marquer("defense", "Pas enregistré : corrige les points ci-dessous.", "err"); liste.replaceChildren(...err.map(x => el("li",{}, x))); return; }
   try{
     const cr = {}; for(const k of [0,1,2,3]) if(String(d.cmds[k]||"").trim()) cr[k] = +d.cmds[k];
-    const r = await api("/api/config/defense", {seuil: +d.seuil, porte: d.porte, secondes_porte: +d.secondes_porte, commandants_royaumes: cr, min_par_type: +d.min_par_type});
+    const r = await api("/api/config/defense", {seuil: +d.seuil, porte: d.porte, secondes_porte: +d.secondes_porte, commandants_royaumes: cr, min_par_type: +d.min_par_type,
+                                                 reprise: d.reprise, reprise_secondes: +d.reprise_secondes});
     serveur.config.defense = r.config; sale.defense = false; marquer("defense", "Enregistré dans config.json.", "ok"); pastilles(); dessinerModules();
   }catch(ex){
     marquer("defense", "Pas enregistré : corrige les points ci-dessous.", "err");
@@ -2412,9 +2430,12 @@ function dessinerEtat(){
   const enPause = marche && typeof b.pause === "number";       // le joueur joue dans la fenêtre du jeu (04/12)
   const libelle = enPause ? "En pause : tu joues" : marche ? "Le bot travaille" : coupure ? "Coupure de connexion" : attente ? (b.etat === "connexion" ? "Connexion au compte…" : "Démarrage…") : "Bot arrêté";
   $("#etat-titre").textContent = b.arret_demande && (marche || attente) ? "Arrêt en cours…" : libelle;
-  const continuent = [["defense", "la défense"], ["khan", "le Khan"]].filter(([n]) => (b.modules || []).includes(n)).map(([, t]) => t);
+  const dcfg = (serveur.config || {}).defense || {}, mods = b.modules || [];
+  const pendant = [mods.includes("khan") ? "le Khan continue" : null,
+    mods.includes("defense") ? (dcfg.reprise !== false ? "la défense reprend la main seulement pour une attaque qui apparaît à moins de "
+      + (dcfg.reprise_secondes || 60) + " s" : "la défense attend aussi") : null].filter(Boolean);
   $("#etat-detail").textContent = enPause ? "Tu joues dans la fenêtre du jeu : les modules reprennent 1 min après ton dernier clic (vers "
-      + new Date(b.pause * 1000).toLocaleTimeString("fr-FR") + ")" + (continuent.length ? " ; " + continuent.join(" et ") + (continuent.length > 1 ? " continuent." : " continue.") : ".")
+      + new Date(b.pause * 1000).toLocaleTimeString("fr-FR") + ")" + (pendant.length ? " ; " + pendant.join(" ; ") + "." : ".")
     : marche ? "Depuis " + depuis(b.debut) + " · modules : " + (b.modules||[]).map(n => NOMS_MODULES[n] || n).join(", ")
     : coupure ? "Connexion internet coupée depuis " + depuis(b.coupure || b.maj) + " : le bot se relance tout seul dès qu'elle revient (même session)."
     : attente ? "Connexion en cours (mot de passe dans la fenêtre du bot seulement si la session a expiré)."

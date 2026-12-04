@@ -50,8 +50,17 @@ deux `.bat` en même temps : le deuxième couperait la session du premier.
 
 **Pause.** Dès ton premier clic (ou toucher, touche du clavier, molette) dans la page du jeu de la fenêtre Chrome du bot,
 les modules s'arrêtent **entre deux actions** : le module en cours finit l'action commencée (jamais une attaque à moitié
-préparée : si tu cliques pendant sa préparation, elle n'est pas envoyée) et plus rien ne part. La **défense** et le
-**Khan** continuent (protéger les châteaux, Khan à l'heure). Les modules reprennent **1 min après ton dernier clic**.
+préparée : si tu cliques pendant sa préparation, elle n'est pas envoyée) et plus rien ne part. Le **Khan** continue
+(à l'heure). Les modules reprennent **1 min après ton dernier clic**.
+
+**La défense attend aussi** : c'est toi qui décides (te défendre avec tes soldats, les envoyer ailleurs...). Option de la
+page Défense « Reprendre la main au dernier moment » (cochée par défaut, 60 s, réglable de 10 à 600 s) : une attaque qui
+**apparaît** pendant que tu joues et qui arrive dans moins de ce délai est défendue par le bot, pour ce château seulement :
+tous ses soldats partent à l'abri chez le membre en protection le plus proche, et la porte est ouverte si l'envoi n'a pas
+pu se faire dans les dernières secondes (option « Porte de secours », comme d'habitude) ; les soldats sont rappelés après
+l'attaque, même si tu joues encore. Console : `ATTAQUE DETECTEE ... le bot REPREND LA MAIN pour ce chateau`. Une attaque
+apparue plus tôt reste à toi tant que tu joues (`le bot n'y touche pas tant que tu as la main`) ; 1 min après ton dernier
+clic, la défense reprend son travail normal sur toutes les attaques encore en route.
 Console : `PAUSE : tu joues dans la fenetre du jeu...` puis `REPRISE : ...` ; l'interface affiche « En pause : tu joues »
 avec l'heure de reprise prévue. Seuls les vrais clics comptent (ceux de la connexion faits par le bot sont oubliés au
 démarrage des modules). Case « Pause quand je joue dans la fenêtre du jeu » sur la page d'accueil de l'interface (cochée

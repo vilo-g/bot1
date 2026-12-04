@@ -1119,7 +1119,7 @@ class Partage:
       priorites      : nom du module -> priorite (plus petit = plus prioritaire ; forteresses avant tours)
       urgences       : nom du module -> fonction () -> True si ce module a une attaque a faire tout de suite
       pause_joueur   : fonction () -> True quand le joueur joue dans la fenetre du jeu (lanceur, 04/12) : les modules
-                       s'arretent entre deux actions, sauf ceux de permis_en_pause (defense, Khan)"""
+                       s'arretent entre deux actions, sauf ceux de permis_en_pause (Khan)"""
     def __init__(self):
         self.libre_a = {}
         self.dernier_envoi = float("-inf")
@@ -1136,7 +1136,7 @@ class Partage:
         self.signe_de_vie = lambda: None   # lanceur : met a jour l'etat du bot pendant un long passage (l'interface le voit vivant)
         self.pause_joueur = lambda: False  # lanceur (04/12) : True tant que le joueur joue dans la fenetre du jeu
         self.fin_pause = lambda: None      # lanceur : heure prevue de la reprise (affichee dans l'interface), None hors pause
-        self.permis_en_pause = set()       # NOM_MODULE des modules qui continuent pendant cette pause (defense, Khan)
+        self.permis_en_pause = set()       # NOM_MODULE des modules qui continuent pendant cette pause (Khan)
 
     def en_pause(self, nom=None):
         """Le joueur joue dans la fenetre du jeu (04/12) : le module `nom` s'arrete entre deux actions, sauf s'il fait partie
