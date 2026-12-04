@@ -255,6 +255,16 @@ function(motif) {
       } catch (e) { d = ''; }
       const ml = d.match(/^%xt%lli%1%(-?\\d+)%/);
       if (ml) { globalThis.__ggeLli = ml[1]; if (ml[1] === '0') globalThis.__ggeLogin = true; }
+      try {                                   // 04/12 : demande faite dans la page du jeu refusee par le serveur (journal)
+        const me = d.match(/^%xt%([a-z]{3})%1%(-?\\d+)%/);
+        const dj = me && me[2] !== '0' && globalThis.__ggeDemJeu ? globalThis.__ggeDemJeu[me[1]] : null;
+        if (dj && Date.now() - dj.t < 30000) {
+          delete globalThis.__ggeDemJeu[me[1]];
+          const r = (globalThis.__ggeRefus = globalThis.__ggeRefus || []);
+          r.push({c: me[1], code: +me[2], d: dj.d});
+          if (r.length > 20) r.splice(0, r.length - 20);
+        }
+      } catch (e) {}
       globalThis.__ggeInbox.push(d);
       if (globalThis.__ggeInbox.length > 2000) globalThis.__ggeInbox.splice(0, 1000);
     });
@@ -266,9 +276,13 @@ function(motif) {
           const m = d.match(/^%xt%([^%]+)%/);
           if (m && !/^%xt%[^%]+%(lli|vck|core_)/.test(d)) globalThis.__ggeZone = m[1];
           if (/^%xt%[^%]+%(nch|gdi|gbl|gaa|adi|gbd)%/.test(d)) globalThis.__ggeLogin = true;
-          const mr = d.match(/^%xt%[^%]+%(adi|abi|jca)%1%/);
+          const mr = d.match(/^%xt%[^%]+%(adi|abi|jca|jaa)%1%/);   // jaa : chateau ouvert par ses coordonnees (avant-poste...)
           if (mr && globalThis.__ggeAttendre) globalThis.__ggeAttendre(mr[1] === 'jca' ? 'jaa' : mr[1], 'client');
-          if (mr && mr[1] === 'jca') { globalThis.__ggeJcaClient = d; globalThis.__ggeJcaClientT = Date.now(); }   // chateau affiche
+          if (mr && (mr[1] === 'jca' || mr[1] === 'jaa')) { globalThis.__ggeJcaClient = d; globalThis.__ggeJcaClientT = Date.now(); }   // chateau affiche
+          try {                                 // 04/12 : derniere demande de chaque sorte faite par la page (refus -> journal)
+            const mc = d.match(/^%xt%[^%]+%([a-z]{3})%1%(.*)%$/s);
+            if (mc && mc[1] !== 'pin') (globalThis.__ggeDemJeu = globalThis.__ggeDemJeu || {})[mc[1]] = {t: Date.now(), d: mc[2].slice(0, 160)};
+          } catch (e) {}
           if (/^%xt%[^%]+%cra%1%/.test(d)) {
             const a = (globalThis.__ggeCra = globalThis.__ggeCra || []);
             a.push(d);
@@ -297,7 +311,8 @@ REPONSE_CACHEE = {"adi": "adi", "abi": "abi", "jca": "jaa"}
 DUREE_CRA_JOUEUR = 60      # s : une reponse cra est rapprochee d'une attaque lancee a la main dans le jeu pendant ce delai
 
 JS_RELEVER = ("(()=>{const a=globalThis.__ggeInbox||[];globalThis.__ggeInbox=[];const c=globalThis.__ggeCraJ||[];"
-              "globalThis.__ggeCraJ=[];const g=globalThis.__ggeGeste;return {m:a,c:c,g:g?Date.now()-g:null};})()")
+              "globalThis.__ggeCraJ=[];const r=globalThis.__ggeRefus||[];globalThis.__ggeRefus=[];const g=globalThis.__ggeGeste;"
+              "return {m:a,c:c,r:r,g:g?Date.now()-g:null};})()")
 
 # Rouvre le chateau affiche dans la page du jeu si le bot en a ouvert un autre depuis (reponse cachee au jeu, qui l'affiche
 # deja). Aucun chateau choisi dans la page depuis que le bot l'ecoute : chateau principal (celui de la connexion).
@@ -328,6 +343,7 @@ class Jeu:
         self.suivre_joueur = False   # lanceur : reconnaitre les attaques lancees a la main (envois_joueur)
         self.envois_joueur = []      # attaques lancees a la main : {"t","lid","kid","x","y","type","tt"} (lues par le lanceur)
         self._cra_client = []        # (heure, lid, kid, x, y) : demandes cra du jeu pas encore rapprochees d'une reponse
+        self.refus_jeu = []          # 04/12 : demandes faites dans la page du jeu refusees par le serveur {"c","code","d"} (journal)
         self.nb_jca = 0              # change a chaque chateau ouvert par le bot ou rouvert pour le joueur : un module qui croit
                                      # "son" chateau encore ouvert (achats) le rouvre si ce nombre a change
 
@@ -418,6 +434,9 @@ class Jeu:
         if isinstance(v, dict):
             textes = v.get("m") or []
             self._noter_geste(v.get("g"))
+            for x in v.get("r") or []:
+                if isinstance(x, dict) and len(self.refus_jeu) < 50:
+                    self.refus_jeu.append(x)
             if self.suivre_joueur:
                 t = time.time()
                 for c in v.get("c") or []:
@@ -494,7 +513,7 @@ class Jeu:
         if not isinstance(v, dict) or not isinstance(v.get("m"), str):
             return None
         self.nb_jca += 1
-        m = re.match(r"^%xt%[^%]*%jca%1%(.*)%$", v["m"], re.S)
+        m = re.match(r"^%xt%[^%]*%(?:jca|jaa)%1%(.*)%$", v["m"], re.S)
         d = json_ou_none(m.group(1)) if m else None
         rep = await self.attendre("jaa", attente)
         return {"kid": d.get("KID") if isinstance(d, dict) else None, "cid": d.get("CID") if isinstance(d, dict) else None,
