@@ -387,11 +387,22 @@ body.sans-defilement{overflow:hidden}
 .chiffre .par-royaume .quarts{padding-left:15px;font-size:11.5px;gap:4px 12px;flex-wrap:wrap;font-variant-numeric:tabular-nums}
 .chiffre .note-fort{display:block;margin-top:6px;font-size:11.5px;font-style:italic}
 @media (min-width:560px){ .chiffre.large{grid-column:span 2} }
-.choix-module{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
-.choix-module label{cursor:pointer;border:1px solid var(--line2);border-radius:12px;padding:14px;background:var(--panel2);display:flex;gap:12px;align-items:flex-start}
-.choix-module label.on{border-color:var(--accent);background:linear-gradient(135deg,var(--accentbg),var(--panel2) 70%)}
-.choix-module input{margin-top:3px;accent-color:var(--accent)}
-.choix-module b{display:block}.choix-module small{color:var(--muted)}
+/* 04/12 : cases des modules compactes (nom + état), ce que fait le module en info-bulle */
+.choix-module{display:grid;grid-template-columns:repeat(auto-fill,minmax(205px,1fr));gap:8px}
+.choix-module label{cursor:pointer;display:flex;align-items:center;gap:10px;min-height:44px;padding:8px 12px;border:1px solid var(--line2);border-radius:10px;background:var(--panel2);transition:border-color .15s,background .15s;user-select:none}
+.choix-module label:hover{border-color:#4d5a74}
+.choix-module label.on{border-color:var(--accent);background:linear-gradient(135deg,var(--accentbg),var(--panel2) 75%)}
+.choix-module input{appearance:none;-webkit-appearance:none;flex:none;width:18px;height:18px;margin:0;border:1.5px solid #4d5a74;border-radius:5px;background:var(--panel);cursor:pointer;display:grid;place-content:center}
+.choix-module input:checked{background:var(--accent);border-color:var(--accent)}
+.choix-module input:checked::after{content:"";width:9px;height:5px;border:solid #1a1206;border-width:0 0 2px 2px;transform:translateY(-1px) rotate(-45deg)}
+.choix-module input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.choix-module .nom{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.choix-module .prio{flex:none;font-size:10.5px;line-height:16px;padding:0 6px;border-radius:20px;color:var(--accent);border:1px solid rgba(227,169,78,.4)}
+.choix-module .etiq{margin-left:auto;flex:none;font-size:11.5px;white-space:nowrap}
+.choix-module .etiq.err{color:#ff8e7e}.choix-module .etiq.gris{color:var(--muted)}
+.choix-module .rond,.legende-mod .rond{margin-left:auto;flex:none;width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 3px var(--okbg)}
+.legende-mod{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12px;color:var(--muted)}.legende-mod .rond{margin:0 2px 0 3px}
+.choix-module label.bloque input{cursor:not-allowed}
 /* journal */
 .journal{background:#0b0e13;display:flex;flex-direction:column;min-height:0;border-left:1px solid var(--line)}
 .journal .tete{padding:14px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
@@ -466,6 +477,7 @@ body.sans-defilement{overflow:hidden}
           <h2>Lancer le bot</h2>
           <p class="aide">Une seule connexion au compte : les modules choisis tournent ensemble. Les forteresses passent toujours avant les tours.</p>
           <div class="choix-module" id="choix-modules"></div>
+          <div class="legende-mod"><span class="rond"></span>réglages OK · survole un module pour voir ce qu'il fait</div>
           <div class="grille g3" style="margin-top:16px">
             <label class="champ">Durée (vide = jusqu'à l'arrêt)<input type="text" id="l-duree" placeholder="ex. 3h, 90m, 2h30"></label>
             <label class="champ">Reprise après mon dernier clic (secondes)<input type="number" id="l-pause-sec" min="10" max="3600" placeholder="60"></label>
@@ -2480,10 +2492,15 @@ function dessinerModules(){
         for(const x of serveur.modules) if((m.incompatibles || []).includes(x.nom) || (x.incompatibles || []).includes(m.nom)) choixModules.delete(x.nom); }
       else choixModules.delete(m.nom);
       dessinerModules(); }});
-    zone.append(el("label",{class: (on ? "on" : "") + (bloc ? " bloque" : ""), title: bloc ? "Pas avec le module " + nomM(bloc.nom) + " : décoche-le d'abord." : ""}, cb, el("div",{}, el("b",{}, nomM(m.nom) + "  "),
-      m.priorite === Math.min(...serveur.modules.map(x=>x.priorite)) ? el("span",{class:"puce or"},"prioritaire") : null, " ",
-      bloc ? el("span",{class:"puce"}, "pas avec " + nomM(bloc.nom)) : el("span",{class:"puce " + (ok ? "ok" : "err")}, ok ? "réglages OK" : "à régler"),
-      el("small",{style:"display:block;margin-top:4px"}, desc[m.nom] || ""))));
+    // 04/12 : case compacte ; ce que fait le module reste en info-bulle (survol)
+    const prio = m.priorite === Math.min(...serveur.modules.map(x=>x.priorite));
+    const bulle = (bloc ? "Pas avec le module " + nomM(bloc.nom) + " : décoche-le d'abord.\n\n" : !ok ? "Réglages à faire dans la page du module.\n\n" : "")
+      + (desc[m.nom] || "") + (prio ? "\nPrioritaire : passe avant les autres modules." : "");
+    zone.append(el("label",{class: (on ? "on" : "") + (bloc ? " bloque" : ""), title: bulle, "data-module": m.nom}, cb,
+      el("span",{class:"nom"}, nomM(m.nom)),
+      prio ? el("span",{class:"prio"}, "prioritaire") : null,
+      bloc ? el("span",{class:"etiq gris"}, "pas avec " + nomM(bloc.nom))
+        : ok ? el("span",{class:"rond", title:"réglages OK"}) : el("span",{class:"etiq err"}, "à régler")));
   }
 }
 function depuis(t){ const s = Math.max(0, Date.now()/1000 - t); return s < 90 ? Math.round(s)+" s" : s < 5400 ? Math.round(s/60)+" min" : (s/3600).toFixed(1)+" h"; }
@@ -2764,7 +2781,10 @@ async function debut(){
   }
   $("#pseudo").textContent = serveur.pseudo ? serveur.pseudo : "compte non renseigné";
   const l = serveur.config.lanceur || {};
-  (l.modules || serveur.modules.map(m => m.nom)).forEach(m => choixModules.add(m));
+  // 04/12 : jamais deux modules incompatibles cochés au départ (ex. tout coché au premier lancement : Tours et Khan)
+  const conflit = (a, b) => { const ma = serveur.modules.find(x => x.nom === a), mb = serveur.modules.find(x => x.nom === b);
+    return !!(ma && mb && ((ma.incompatibles || []).includes(b) || (mb.incompatibles || []).includes(a))); };
+  (l.modules || serveur.modules.map(m => m.nom)).forEach(m => { if(![...choixModules].some(x => conflit(x, m))) choixModules.add(m); });
   $("#l-duree").value = l.duree || ""; $("#l-ecran").checked = l.ecran_allume !== false; $("#l-relance").checked = l.relancer_coupure !== false; $("#l-pause").checked = l.pause_joueur !== false;
   $("#l-pause-sec").value = l.pause_secondes || 60; $("#l-pause-sec").disabled = !$("#l-pause").checked;
   chargerFormulaires(); dessinerModules(); dessinerEtat(); dessinerCompte(); dessinerSessions();
