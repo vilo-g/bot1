@@ -85,7 +85,7 @@ rouvert juste après. À la reprise, les modules rouvrent leurs châteaux eux-m�
 
 **Attaques lancées à la main** (pendant la pause ou non) : le bot reconnaît ton attaque (même commandant et même cible
 qu'une attaque envoyée par la page du jeu, réponse acceptée par le serveur). Console :
-`ATTAQUE LANCEE A LA MAIN : commandant 5 -> tour feu (462,441), trajet 4 min 07 s...`
+`ATTAQUE LANCEE A LA MAIN : commandant 5 -> tour feu (x,y), trajet 4 min 07 s...`
 - le **commandant** est pris jusqu'à son retour (aller + retour, puis le vrai retour lu à l'arrivée) : aucun module ne
   l'envoie entre-temps ; ensuite il est de nouveau utilisable ;
 - s'il était **gardé pour les forteresses** (réservation), un autre commandant commun libre est gardé à sa place, ou le
