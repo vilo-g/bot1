@@ -875,7 +875,7 @@ function choixCotes(valeur, choisir){
   return el("div",{style:"display:flex;gap:10px;align-items:center;flex-wrap:wrap"}, boite, aide);
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
-const VERSION = "2026-12-04-zoom1";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2026-12-04-annuler1";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
 const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null};      // formulaires en cours
 const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false};
@@ -925,8 +925,11 @@ function aller(page){
 document.querySelectorAll("#menu button").forEach(b => b.addEventListener("click", () => aller(b.dataset.page)));
 
 /* ------------------------------------------------------------------ formulaires : valeurs par defaut */
+// 04/12 : copie complète des réglages enregistrés : modifier le formulaire ne doit jamais toucher la configuration
+// enregistrée gardée en mémoire (sinon « Annuler » remettait les valeurs modifiées, ex. distances par direction)
+function copie(v){ return v === undefined ? undefined : JSON.parse(JSON.stringify(v)); }
 function defautTours(){ return {mode:"auto", cotes:"L", echelles:true, cheval:"F", distance_plumes:20, rayon:50, presets:[1,1,1,1], soldats:[216]}; }
-function reglTours(r){ const b = Object.assign(defautTours(), r || {}); if(!(r && Array.isArray(r.soldats) && r.soldats.length)) b.soldats = [(r && r.soldat) || 216]; b.soldats = [...b.soldats]; return b; }
+function reglTours(r){ r = copie(r); const b = Object.assign(defautTours(), r || {}); if(!(r && Array.isArray(r.soldats) && r.soldats.length)) b.soldats = [(r && r.soldat) || 216]; b.soldats = [...b.soldats]; return b; }
 function defautFort(){ return {mode:"auto", cotes:"L", cheval:"F", distance_plumes:100, distance_max:50, vagues_remplies:2, presets:[1,1,1,1], par_direction:false}; }
 function chargerFormulaires(){
   const ct = serveur.config.tours || {}, cf = serveur.config.forteresses || {};
@@ -934,7 +937,7 @@ function chargerFormulaires(){
   for(const k of [0,1,2,3]) etat.tours.reglages[k] = reglTours((ct.reglages||{})[k]);
   etat.forteresses = {commandants: cmdTexte(cf.commandants), royaumes:[...(cf.royaumes||[])], reglages:{},
     reserve: Object.assign({secondes:0, max:1}, cf.reserve || {})};
-  for(const k of [1,2,3]){ const b = Object.assign(defautFort(), (cf.reglages||{})[k] || {}); if(b.distances) b.distances = Object.assign({}, b.distances); etat.forteresses.reglages[k] = b; }
+  for(const k of [1,2,3]) etat.forteresses.reglages[k] = Object.assign(defautFort(), copie((cf.reglages||{})[k]) || {});
   etat.achats = etatAchats(serveur.config.achats);
   etat.defense = etatDefense(serveur.config.defense);
   etat.transferts = etatTransferts(serveur.config.transferts);
@@ -1360,7 +1363,7 @@ document.querySelectorAll("[data-enregistrer]").forEach(b => b.addEventListener(
 document.querySelectorAll("[data-annuler]").forEach(b => b.addEventListener("click", () => {
   const mod = b.dataset.annuler, c = serveur.config[mod] || {}; const s = etat[mod];
   s.commandants = cmdTexte(c.commandants); s.royaumes = [...(c.royaumes||[])];
-  for(const k of Object.keys(s.reglages)) s.reglages[k] = mod === "tours" ? reglTours((c.reglages||{})[k]) : Object.assign(defautFort(), (c.reglages||{})[k] || {});
+  for(const k of Object.keys(s.reglages)) s.reglages[k] = mod === "tours" ? reglTours((c.reglages||{})[k]) : Object.assign(defautFort(), copie((c.reglages||{})[k]) || {});
   if(mod === "forteresses") s.reserve = Object.assign({secondes:0, max:1}, c.reserve || {});
   if(mod === "tours"){ s.achat_echelles = !!c.achat_echelles; s.deplacement_accelere = !!c.deplacement_accelere; s.remplir_cour = !!c.remplir_cour; }
   sale[mod] = false; mod === "tours" ? dessinerTours() : dessinerFort(); marquer(mod); (mod === "tours" ? $("#t-erreurs") : $("#f-erreurs")).replaceChildren();
@@ -1370,7 +1373,7 @@ window.addEventListener("beforeunload", e => { if(sale.tours || sale.forteresses
 /* ------------------------------------------------------------------ tableau de bord */
 /* ------------------------------------------------------------------ module achats */
 function fmtN(n){ return Math.round(+n || 0).toLocaleString("fr-FR").replace(/\u202f|\u00a0/g, " "); }
-function etatAchats(c){
+function etatAchats(c){ c = copie(c);
   c = c || {};
   const e = {seuil: c.seuil || "", royaumes:[...(c.royaumes || [])], parts:{}, engins:{}};
   for(const k of e.royaumes){ e.parts[k] = (c.parts || {})[k] || 0; e.engins[k] = Object.assign({}, (c.engins || {})[k] || {}); }
@@ -1512,7 +1515,7 @@ $("#a-enregistrer").addEventListener("click", async () => {
   }
 });
 /* ------------------------------------------------------------------ module defense */
-function etatDefense(c){ c = c || {}; const cr = {}; for(const k of [0,1,2,3]) cr[k] = (c.commandants_royaumes||{})[k] != null ? String(c.commandants_royaumes[k]) : "";
+function etatDefense(c){ c = copie(c); c = c || {}; const cr = {}; for(const k of [0,1,2,3]) cr[k] = (c.commandants_royaumes||{})[k] != null ? String(c.commandants_royaumes[k]) : "";
   return {seuil: c.seuil != null ? String(c.seuil) : "", porte: !!c.porte, secondes_porte: String(c.secondes_porte || 30), cmds: cr,
           min_par_type: String(c.min_par_type || 100), reprise: c.reprise !== false, reprise_secondes: String(c.reprise_secondes || 60)}; }
 function erreursDefense(d){
@@ -1566,7 +1569,7 @@ $("#d-enregistrer").addEventListener("click", async () => {
 });
 /* ------------------------------------------------------------------ module transferts */
 const PASSES = [["MS5","1 h"],["MS4","30 min"],["MS3","10 min"],["MS2","5 min"],["MS1","1 min"]];
-function etatTransferts(c){ c = c || {}; return {min_envoi: String(c.min_envoi || 10000), accelerer: !!c.accelerer, passes: Array.isArray(c.passes) ? [...c.passes] : ["MS5"]}; }
+function etatTransferts(c){ c = copie(c); c = c || {}; return {min_envoi: String(c.min_envoi || 10000), accelerer: !!c.accelerer, passes: Array.isArray(c.passes) ? [...c.passes] : ["MS5"]}; }
 function erreursTransferts(r){
   const e = (/^\d+$/.test(String(r.min_envoi).trim()) && +r.min_envoi >= 1) ? [] : ["Indique la quantité minimum par envoi (1 ou plus)."];
   if(r.accelerer && !r.passes.length) e.push("Choisis au moins un passe-temps pour accélérer les envois.");
@@ -1597,7 +1600,7 @@ $("#r-enregistrer").addEventListener("click", async () => {
 });
 /* ------------------------------------------------------------------ module recrutement */
 const CLES_RC = [0,1,2,3,"ap1","ap2","ap3"];
-function etatRecrutement(c){ c = c || {};
+function etatRecrutement(c){ c = copie(c); c = c || {};
   const reg = {};
   for(const k of CLES_RC){ const r = (c.reglages || {})[k] || {}; reg[k] = {soldats:(r.soldats || []).map(e => ({...e})), engins:(r.engins || []).map(e => ({...e}))}; }
   return {royaumes:[...(c.royaumes || [])], avant_postes:[...(c.avant_postes || [])], reglages:reg}; }
@@ -1662,7 +1665,7 @@ $("#rc-enregistrer").addEventListener("click", async () => {
 const PARTIES_MAT = [["raffinerie","Raffinerie","Bois et pierre raffinés, à partir du bois et de la pierre du château."],
   ["outilleur","Outilleur","Les 8 composants des engins, à partir du bois/de la pierre raffinés et des ressources des royaumes."],
   ["dragon","Butin du dragon","Tuiles d'écailles de dragon et amulettes métamorphes."]];
-function etatMateriaux(c){ c = c || {}; const r = {};
+function etatMateriaux(c){ c = copie(c); c = c || {}; const r = {};
   for(const [p] of PARTIES_MAT){ const b = c[p] || {}; const cases = (b.cases || []).map(x => x ? {...x} : null);
     while(cases.length < 6) cases.push(null); r[p] = {cases, acheter: !!b.acheter}; }
   return r; }
@@ -1708,7 +1711,7 @@ $("#m-enregistrer").addEventListener("click", async () => {
   }
 });
 /* ------------------------------------------------------------------ evenements : nomades */
-function etatEvenements(c){ return {nomades: etatCamp((c && c.nomades) || {}), khan: etatCamp((c && c.khan) || {}),
+function etatEvenements(c){ c = copie(c); return {nomades: etatCamp((c && c.nomades) || {}), khan: etatCamp((c && c.khan) || {}),
   samourais: etatCamp((c && c.samourais) || {}, "samourais"), corbeaux: etatCorbeaux((c && c.corbeaux) || {}), actif: actifEv(c)}; }
 // 20/11 : samouraïs = même sous-module que les nomades (mêmes réglages), avec ses engins, ses coffres de jetons et son logo
 const actifEv = c => ["corbeaux", "samourais"].includes(c && c.actif) ? c.actif : "nomades";
@@ -1720,7 +1723,7 @@ function logoCamp(g){ const i = (serveur && serveur.evenements) || {}; return g 
 const SOUS_MODULES = [["nomades", "Nomades"], ["corbeaux", "Corbeaux de sang"], ["samourais", "Samouraïs"]];
 const corbeauxRempli = n => !!(n && n.commandants);
 function infoCorbeaux(){ return (((serveur && serveur.evenements) || {}).corbeaux) || {}; }
-function etatCorbeaux(n){
+function etatCorbeaux(n){ n = copie(n);
   const info = infoCorbeaux(), d = info.engins_defaut || {flanc:[], centre:[]};
   const eng = (l, cases) => { const r = (l || []).map(p => [p[0], String(p[1])]); while(r.length < cases) r.push([0, ""]); return r.slice(0, cases); };
   const k = n.bannieres || {types:[], ordre:"forts"}, vmax = info.vagues_max || 3;
@@ -1828,7 +1831,7 @@ function dessinerCorbeaux(){
 // une partie commencée (commandants, coordonnées, ou Khan à déclencher) est envoyée et vérifiée : avant (16/11), le Khan sans
 // commandant était retiré en silence à l'enregistrement, et l'interrupteur « Déclencher le Khan » se décochait
 const campRempli = (n, genre) => !!(n.commandants || (genre !== "khan" && (n.x || n.y)) || (genre === "khan" && n.declencher));
-function etatCamp(n, genre="nomades"){
+function etatCamp(n, genre="nomades"){ n = copie(n);
   const info = infoCamp(genre), d = info.engins_defaut || {flanc:[], centre:[]};
   const eng = (l, cases) => { const r = (l || []).map(p => [p[0], String(p[1])]); while(r.length < cases) r.push([0, ""]); return r.slice(0, cases); };
   const e = n.engins || d, k = n.coffres || {actif:true, types:[], ordre:"forts"};
@@ -1841,7 +1844,7 @@ function etatCamp(n, genre="nomades"){
     en_cours: String(n.en_cours ?? 3), objectif_declenchements: String(n.objectif_declenchements ?? n.objectif_defenses ?? 0), objectif_points: String(n.objectif_points ?? 0),
     defense: etatDefenseKhan(n.defense)};
 }
-function etatDefenseKhan(d){
+function etatDefenseKhan(d){ d = copie(d);
   d = d || {};
   const W = [110, "999"], P = [626, "999"];
   const cases = (l, n, defaut) => { const r = (Array.isArray(l) ? l : defaut).map(c => c && c[0] ? [c[0], String(c[1] ?? "")] : [0, ""]);
@@ -2364,7 +2367,7 @@ $("#" + pre + "-enregistrer").addEventListener("click", async () => {
 const DU = {0:"du vert",1:"des sables",2:"du glacier",3:"du feu"};
 function armeeMontee(kid){ const r = ((((serveur || {}).config || {}).tours || {}).reglages || {})[String(kid)]; return !!(r && r.mode); }
 function nomPasse(c){ const p = ((serveur && serveur.montee && serveur.montee.passes) || []).find(x => x[0] === c); return p ? p[1] : c; }
-function etatMontee(c){ c = c || {};
+function etatMontee(c){ c = copie(c); c = c || {};
   return {kid: Number.isInteger(c.kid) ? c.kid : 3, x: c.x != null ? String(c.x) : "", y: c.y != null ? String(c.y) : "",
           commandants: cmdTexte(c.commandants), niveau_vise: String(c.niveau_vise || ((serveur && serveur.montee) || {}).niveau_vise || 71),
           passes: Array.isArray(c.passes) ? [...c.passes] : ["MS5","MS4","MS3"], ordre_passes: c.ordre_passes === "faibles" ? "faibles" : "forts"}; }
