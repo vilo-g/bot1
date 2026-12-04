@@ -361,7 +361,19 @@ class PauseJoueur:
                         % (duree(self.duree), duree(self.horloge() - self.debut)))
         if getattr(self.jeu, "envois_joueur", None):
             await self.traiter_envois(entrees)
+        self._noter_refus()
         return self.active
+
+    def _noter_refus(self):
+        """04/12 : une demande faite dans la page du jeu a ete refusee par le serveur (ex. message d'erreur du jeu) : une ligne
+        dans le journal, pour savoir quelle demande et quel code (aide a corriger)."""
+        refus = getattr(self.jeu, "refus_jeu", None)
+        if not refus:
+            return
+        for x in list(refus):
+            self.sortie("   JEU : le serveur a refuse une demande faite dans la page du jeu : %s (code %s) %s"
+                        % (x.get("c"), x.get("code"), str(x.get("d") or "")[:160]))
+        del refus[:]
 
     async def apres_passage(self, e):
         """Pendant la pause, le Khan ou la defense (attaque au dernier moment) ont pu ouvrir un autre chateau : on rouvre celui

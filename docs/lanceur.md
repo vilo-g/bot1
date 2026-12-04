@@ -82,6 +82,11 @@ rouvre **celui que la page du jeu affiche** (ton dernier choix de château, ou l
 choisi depuis le lancement), sans que la vue bouge ; console : `le serveur est remis sur le chateau affiche dans le jeu`.
 Pendant la pause, les autres modules n'ouvrent plus de château ; si la défense ou le Khan en ouvrent un, ton château est
 rouvert juste après. À la reprise, les modules rouvrent leurs châteaux eux-mêmes (le module achats aussi, avant d'acheter).
+Un château ouvert dans le jeu par ses coordonnées (avant-poste…) compte aussi comme ton choix.
+
+**Refus du serveur.** Quand le serveur refuse une demande faite dans la page du jeu (message d'erreur du jeu), une ligne
+s'ajoute au journal : `JEU : le serveur a refuse une demande faite dans la page du jeu : ssi (code 192) {...}` (la sorte
+de demande, le code d'erreur, le début de la demande). Elle sert à trouver d'où vient une erreur du jeu.
 
 **Attaques lancées à la main** (pendant la pause ou non) : le bot reconnaît ton attaque (même commandant et même cible
 qu'une attaque envoyée par la page du jeu, réponse acceptée par le serveur). Console :
