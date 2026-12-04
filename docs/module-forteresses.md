@@ -210,6 +210,11 @@ But : que le module tours n'envoie pas un commandant commun juste avant qu'une f
 - Le module forteresses part d'abord avec ses commandants **propres**, puis avec les communs s'il le faut.
 - Dès que la forteresse est attaquée (ou n'est plus proche), la réserve est levée. La console affiche
   `reservation : commandant(s) 5 gardes ...` et `reservation levee ...`, seulement quand ça change.
+- **Attaque lancée à la main** (04/12, voir `docs/lanceur.md`) : si tu envoies toi-même un commandant gardé, il est pris
+  jusqu'à son retour et un autre commun libre est gardé à sa place (ou le premier qui revient). Si tu attaques toi-même une
+  forteresse que le bot allait attaquer, il ne l'attaque plus (3 h de délai personnel après l'arrivée de ton armée) et le
+  commandant gardé pour elle est rendu s'il n'est plus utile. Console : `forteresse sables (x,y) : attaque lancee a la
+  main, le bot ne l'attaque pas ...`.
 
 La réservation ne sert que si les modules tournent dans la **même session** : lanceur commun (`outils\lancer_bot.bat`).
 Lancé seul (`lancer_bot_forteresses.bat`), le module affiche `RESERVATION DES COMMANDANTS : ... INACTIVE dans ce lancement`.

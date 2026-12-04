@@ -138,6 +138,7 @@ class ModuleAchats:
         self._pieces_demandees = float("-inf")
         self._dernier_msg = ("", 0)
         self.selectionne = None        # royaume dont le chateau est selectionne dans le jeu
+        self._jca_vu = None            # jeu.nb_jca juste apres cette selection (04/12 : un autre chateau ouvert depuis -> on rouvre)
         self._charger_etat()
 
     # ---------------------------------------------------------------- etat garde d'un lancement a l'autre
@@ -264,7 +265,7 @@ class ModuleAchats:
                     self._sauver_etat()
                     return
                 cout = n * self.prix[w]
-            if self.selectionne != k:
+            if self.selectionne != k or getattr(self.jeu, "nb_jca", None) != self._jca_vu:
                 await self._choisir_chateau(k)
             ok, detail = await self._acheter(k, w, n)
             if ok:
@@ -299,6 +300,7 @@ class ModuleAchats:
             await self.jeu.envoyer("jca", {"CID": src["id"], "KID": k})
             await self.jeu.attendre("jaa", 10)
         self.selectionne = k
+        self._jca_vu = getattr(self.jeu, "nb_jca", None)
 
     async def _acheter(self, k, w, n):
         """Une demande sbp. Renvoie (True, "") si le jeu l'a acceptee, sinon (False, raison)."""

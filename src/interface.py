@@ -52,7 +52,7 @@ DOSSIER_IMAGES = os.path.join(ICI, "images")
 NOMS_UNITES = {215: "Vierge à bouclier", 2069: "Guerrier à arc court relique", 2029: "Guerrier à hache relique",
                6: "Frondeur vétéran", 35: "Lanceur de kunai renégat",
                10: "Horreur mortelle vétéran", 9: "Horreur démoniaque vétéran"}     # noms avec accents pour la page
-VERSION = "2026-12-02-dir1"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
+VERSION = "2026-12-04-pause1"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
 ETAT_PERIME = 30            # secondes : sans nouvelle du bot depuis plus longtemps, on le considere arrete
 JOURNAUX = {"bot": lambda: bot.FICHIER_CONSOLE, "tours": lambda: tours.FICHIER_JOURNAL,
             "forteresses": lambda: forteresses.FICHIER_JOURNAL}
@@ -407,12 +407,15 @@ def normaliser_lanceur(data, ancienne=None):
         erreurs.append("Écran allumé : oui ou non.")
     if not isinstance(data.get("relancer_coupure", True), bool):
         erreurs.append("Relance après une coupure de connexion : oui ou non.")
+    if not isinstance(data.get("pause_joueur", True), bool):
+        erreurs.append("Pause quand tu joues dans la fenêtre du jeu : oui ou non.")
     if erreurs:
         raise ErreurSaisie(erreurs)
     cfg = dict(ancienne) if isinstance(ancienne, dict) else {}
     cfg.update({"modules": [n for n in noms if n in mods], "duree": duree, "max_attaques": ma,
                 "simulation": bool(data.get("simulation", False)), "ecran_allume": bool(data.get("ecran_allume", True)),
-                "relancer_coupure": bool(data.get("relancer_coupure", True))})
+                "relancer_coupure": bool(data.get("relancer_coupure", True)),
+                "pause_joueur": bool(data.get("pause_joueur", True))})
     return cfg
 
 
@@ -469,6 +472,8 @@ def arguments_lancement(lanceur):
         args.append("--sans-ecran-allume")
     if lanceur.get("relancer_coupure", True):
         args.append("--relancer-apres-coupure")      # 30/11 : relance toute seule apres une coupure de la connexion internet
+    if lanceur.get("pause_joueur", True) is False:
+        args.append("--sans-pause-joueur")           # 04/12 : pas de pause quand le joueur clique dans la fenetre du jeu
     return args
 
 

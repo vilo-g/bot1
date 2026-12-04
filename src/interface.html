@@ -465,7 +465,8 @@ body.sans-defilement{overflow:hidden}
           </div>
           <div class="champ" style="margin-top:14px">Pendant que le bot travaille
             <label class="interrupteur" style="margin-top:6px"><input type="checkbox" id="l-ecran" checked><i></i>Garder l'écran allumé (pas de veille ni de verrouillage, sinon le jeu se déconnecte)</label>
-            <label class="interrupteur" style="margin-top:6px"><input type="checkbox" id="l-relance" checked><i></i>Relancer le bot tout seul après une coupure de connexion (wifi, internet), dans la même session ; jamais après un arrêt par toi ni quand un joueur se connecte au compte</label></div>
+            <label class="interrupteur" style="margin-top:6px"><input type="checkbox" id="l-relance" checked><i></i>Relancer le bot tout seul après une coupure de connexion (wifi, internet), dans la même session ; jamais après un arrêt par toi ni quand un joueur se connecte au compte</label>
+            <label class="interrupteur" style="margin-top:6px"><input type="checkbox" id="l-pause" checked><i></i>Pause quand je joue dans la fenêtre du jeu : dès mon premier clic, les modules s'arrêtent (la défense et le Khan continuent) et reprennent 1 min après mon dernier clic</label></div>
           <div style="display:flex;gap:10px;margin-top:18px;align-items:center;flex-wrap:wrap">
             <button class="bouton principal" id="b-demarrer"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>Démarrer</button>
             <button class="bouton danger" id="b-arreter"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>Arrêter proprement</button>
@@ -855,7 +856,7 @@ function choixCotes(valeur, choisir){
   return el("div",{style:"display:flex;gap:10px;align-items:center;flex-wrap:wrap"}, boite, aide);
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
-const VERSION = "2026-12-02-dir1";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2026-12-04-pause1";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
 const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null};      // formulaires en cours
 const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false};
@@ -2408,16 +2409,20 @@ function depuis(t){ const s = Math.max(0, Date.now()/1000 - t); return s < 90 ? 
 function dessinerEtat(){
   const b = serveur.bot || {etat:"arrete"};
   const marche = b.etat === "en_marche", coupure = b.etat === "coupure", attente = b.etat === "connexion" || b.etat === "demarrage" || coupure;
-  const libelle = marche ? "Le bot travaille" : coupure ? "Coupure de connexion" : attente ? (b.etat === "connexion" ? "Connexion au compte…" : "Démarrage…") : "Bot arrêté";
+  const enPause = marche && typeof b.pause === "number";       // le joueur joue dans la fenêtre du jeu (04/12)
+  const libelle = enPause ? "En pause : tu joues" : marche ? "Le bot travaille" : coupure ? "Coupure de connexion" : attente ? (b.etat === "connexion" ? "Connexion au compte…" : "Démarrage…") : "Bot arrêté";
   $("#etat-titre").textContent = b.arret_demande && (marche || attente) ? "Arrêt en cours…" : libelle;
-  $("#etat-detail").textContent = marche ? "Depuis " + depuis(b.debut) + " · modules : " + (b.modules||[]).map(n => NOMS_MODULES[n] || n).join(", ")
+  const continuent = [["defense", "la défense"], ["khan", "le Khan"]].filter(([n]) => (b.modules || []).includes(n)).map(([, t]) => t);
+  $("#etat-detail").textContent = enPause ? "Tu joues dans la fenêtre du jeu : les modules reprennent 1 min après ton dernier clic (vers "
+      + new Date(b.pause * 1000).toLocaleTimeString("fr-FR") + ")" + (continuent.length ? " ; " + continuent.join(" et ") + (continuent.length > 1 ? " continuent." : " continue.") : ".")
+    : marche ? "Depuis " + depuis(b.debut) + " · modules : " + (b.modules||[]).map(n => NOMS_MODULES[n] || n).join(", ")
     : coupure ? "Connexion internet coupée depuis " + depuis(b.coupure || b.maj) + " : le bot se relance tout seul dès qu'elle revient (même session)."
     : attente ? "Connexion en cours (mot de passe dans la fenêtre du bot seulement si la session a expiré)."
     : (b.remarque ? "(" + b.remarque + ") " : "") + "Choisis les modules ci-dessous puis démarre.";
-  $("#etat-icone").className = "grand" + (marche ? " marche" : attente ? " attente" : "");
-  $("#pied-point").className = "point" + (marche ? " marche" : attente ? " attente" : "");
+  $("#etat-icone").className = "grand" + (enPause ? " attente" : marche ? " marche" : attente ? " attente" : "");
+  $("#pied-point").className = "point" + (enPause ? " attente" : marche ? " marche" : attente ? " attente" : "");
   $("#pied-texte").textContent = libelle;
-  const pe = $("#puce-etat"); pe.textContent = marche ? "Travaille" : coupure ? "Coupure" : attente ? "Connexion" : "Arrêté"; pe.className = "puce" + (marche ? " ok" : attente ? " or" : "");
+  const pe = $("#puce-etat"); pe.textContent = enPause ? "Pause" : marche ? "Travaille" : coupure ? "Coupure" : attente ? "Connexion" : "Arrêté"; pe.className = "puce" + (enPause ? " or" : marche ? " ok" : attente ? " or" : "");
   const ch = $("#chiffres"); ch.replaceChildren();
   if(marche){
     if(b.pieces != null) ch.append(el("div",{class:"chiffre"}, el("small",{}, "Pièces du compte"), el("b",{}, fmtN(b.pieces))));
@@ -2489,7 +2494,7 @@ function dessinerEtat(){
 $("#b-demarrer").addEventListener("click", async () => {
   $("#l-erreurs").replaceChildren(); $("#l-msg").textContent = "";
   if(sale.tours || sale.forteresses || sale.achats || sale.defense || sale.transferts || sale.recrutement || sale.materiaux || sale.montee || sale.evenements || sale.khan){ $("#l-erreurs").append(el("li",{},"Enregistre d'abord les réglages modifiés.")); return; }
-  const corps = {modules:[...choixModules], duree:$("#l-duree").value.trim(), max_attaques: $("#l-max").value ? +$("#l-max").value : null, simulation:$("#l-simu").checked, ecran_allume:$("#l-ecran").checked, relancer_coupure:$("#l-relance").checked};
+  const corps = {modules:[...choixModules], duree:$("#l-duree").value.trim(), max_attaques: $("#l-max").value ? +$("#l-max").value : null, simulation:$("#l-simu").checked, ecran_allume:$("#l-ecran").checked, relancer_coupure:$("#l-relance").checked, pause_joueur:$("#l-pause").checked};
   try{ await api("/api/demarrer", corps); $("#l-msg").textContent = "Démarré : regarde la fenêtre du bot."; }
   catch(e){ $("#l-erreurs").replaceChildren(...(e.erreurs||["Erreur"]).map(x => el("li",{},x))); }
   majEtat();
@@ -2674,7 +2679,7 @@ async function debut(){
   $("#pseudo").textContent = serveur.pseudo ? serveur.pseudo : "compte non renseigné";
   const l = serveur.config.lanceur || {};
   (l.modules || serveur.modules.map(m => m.nom)).forEach(m => choixModules.add(m));
-  $("#l-duree").value = l.duree || ""; $("#l-max").value = l.max_attaques || ""; $("#l-simu").checked = !!l.simulation; $("#l-ecran").checked = l.ecran_allume !== false; $("#l-relance").checked = l.relancer_coupure !== false;
+  $("#l-duree").value = l.duree || ""; $("#l-max").value = l.max_attaques || ""; $("#l-simu").checked = !!l.simulation; $("#l-ecran").checked = l.ecran_allume !== false; $("#l-relance").checked = l.relancer_coupure !== false; $("#l-pause").checked = l.pause_joueur !== false;
   chargerFormulaires(); dessinerModules(); dessinerEtat(); dessinerCompte(); dessinerSessions();
   let page = "accueil"; try{ page = localStorage.getItem("gge-page") || "accueil"; }catch(e){}
   aller(TITRES[page] ? page : "accueil");

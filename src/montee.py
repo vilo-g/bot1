@@ -202,6 +202,7 @@ class ModuleMontee(tours.ModuleTours):
     NOM_MODULE = "MONTEE"
     NOM_CIBLE = "tour"
     TYPE_CIBLE = 2               # type d'objet de la carte de la cible ([2,x,y,...] = tour) ; le module nomades le change (15/11)
+    TYPES_CIBLES = ()            # 04/12 : une seule cible, choisie par le joueur : une attaque a la main ne la retire pas
     LA_CIBLE = "la tour"
     NOM_PAUSE = "la montee"
     COUR_DU_MODULE_TOURS = True  # cour remplie selon la case de la page Tours (30/11) ; les evenements ont leur propre reglage
@@ -659,6 +660,8 @@ class ModuleMontee(tours.ModuleTours):
         return [2, self.x, self.y, -1, ai[4], ai[5], self.kid]
 
     async def _attaquer(self, pos):
+        if self.partage.en_pause(self.NOM_MODULE):
+            return 1                              # 04/12 : le joueur joue dans la fenetre du jeu (Khan : continue)
         kid, cx, cy = self.kid, self.sources[self.kid]["x"], self.sources[self.kid]["y"]
         nom = self._nom_cible()
         rep = await self._demander_infos(cx, cy, self.x, self.y, kid, set())
@@ -711,6 +714,8 @@ class ModuleMontee(tours.ModuleTours):
         await self._vider()
         if self.combats or (self._blocage() or 0) > 0:
             return 0.1                            # un combat a eu lieu pendant la preparation : saut d'abord (sinon refus du jeu)
+        if self.partage.en_pause(self.NOM_MODULE):
+            return 1                              # 04/12 : le joueur vient de se mettre a jouer : rien n'est envoye
         await self.jeu.envoyer("cra", cra)
         self.dernier_envoi = t = self.horloge()
         rep = await self.jeu.attendre("cra", 15)
