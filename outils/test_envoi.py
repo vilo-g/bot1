@@ -46,6 +46,19 @@ class ErreurCDP(Exception):
     pass
 
 
+class ConnexionChromePerdue(ErreurCDP):
+    """04/12 : la connexion du bot a Chrome (protocole de debogage) est fermee d'un coup : PC en veille, Chrome ferme ou
+    plante, changement de reseau... Ce n'est pas un bug d'un module : tout le bot se reconnecte (relance apres coupure)."""
+    pass
+
+
+def connexion_fermee(ex):
+    """True pour une erreur de connexion fermee (websockets.ConnectionClosed..., ConnectionResetError, BrokenPipe...)."""
+    if isinstance(ex, ConnexionChromePerdue) or isinstance(ex, ConnectionError):
+        return True
+    return any(c.__name__.startswith("ConnectionClosed") and c.__module__.startswith("websockets") for c in type(ex).__mro__)
+
+
 # ----------------------------------------------------------------------------- transport CDP
 class Navigateur:
     """Parle au Chrome par le protocole de debogage (meme principe qu'observer.py)."""
@@ -60,6 +73,7 @@ class Navigateur:
         self.runtime_actif = set()
         self.contextes = {}      # session -> {id du contexte: (origine, nom, par_defaut)}
         self.tache = None
+        self.fermee = None       # raison si la connexion a Chrome s'est fermee (plus aucune demande possible)
 
     async def demarrer(self):
         self.tache = asyncio.create_task(self._lire())
@@ -87,8 +101,15 @@ class Navigateur:
                     f = self.attente.pop(m["id"], None)
                     if f and not f.done():
                         f.set_result(m)
-        except Exception:
-            pass
+        except Exception as ex:
+            self.fermee = "%s: %s" % (type(ex).__name__, ex)
+        finally:
+            # connexion fermee : les demandes en cours echouent tout de suite (au lieu d'attendre 20 s chacune)
+            self.fermee = self.fermee or "connexion fermee par Chrome"
+            for f in list(self.attente.values()):
+                if not f.done():
+                    f.set_exception(ConnexionChromePerdue("connexion a Chrome fermee (%s)" % self.fermee))
+            self.attente.clear()
 
     async def call(self, methode, params=None, session=None, timeout=20):
         self.n += 1
@@ -96,9 +117,18 @@ class Navigateur:
         msg = {"id": i, "method": methode, "params": params or {}}
         if session:
             msg["sessionId"] = session
+        if self.fermee:
+            raise ConnexionChromePerdue("connexion a Chrome fermee (%s)" % self.fermee)
         f = asyncio.get_running_loop().create_future()
         self.attente[i] = f
-        await self.ws.send(json.dumps(msg))
+        try:
+            await self.ws.send(json.dumps(msg))
+        except Exception as ex:
+            self.attente.pop(i, None)
+            if connexion_fermee(ex):
+                self.fermee = self.fermee or "%s: %s" % (type(ex).__name__, ex)
+                raise ConnexionChromePerdue("connexion a Chrome fermee (%s)" % self.fermee) from ex
+            raise
         try:
             m = await asyncio.wait_for(f, timeout)
         except asyncio.TimeoutError:

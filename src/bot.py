@@ -329,6 +329,10 @@ async def ordonnancer(entrees, horloge=time.time, dormir=asyncio.sleep, vivante=
         except tours.T.ErreurCDP:
             raise
         except Exception as ex:                       # bug dans un module : on le note en entier, ce module s'arrete, les autres continuent
+            if tours.T.connexion_fermee(ex):
+                # 04/12 : connexion fermee (Chrome, PC en veille...) : pas un bug du module, tout le bot se reconnecte et
+                # TOUS les modules sont relances (avant : seuls ceux qui n'avaient rien demande a ce moment-la)
+                raise tours.T.ConnexionChromePerdue("connexion a Chrome fermee (%s: %s)" % (type(ex).__name__, ex)) from ex
             if isinstance(ex, ArretModule):
                 if ex.args and str(ex.args[0]).startswith("SESSION COUPEE"):
                     raise
@@ -737,6 +741,7 @@ async def principal(args):
                 if relancer:
                     veilleur = VeilleurReseau().demarrer()
                 coupee = None
+                chrome_perdu = False
                 try:
                     entrees = await demarrer(jeu, a_lancer, args, sortie, lire_async)
                     if anciennes:
@@ -764,16 +769,24 @@ async def principal(args):
                     if not relancer or arret():
                         raise
                     coupee = "ERREUR : %s" % e
+                    chrome_perdu = isinstance(e, tours.T.ConnexionChromePerdue)
                 finally:
                     if veilleur is not None:
                         veilleur.arreter()
                     anciennes = entrees or anciennes
                 diag = await diagnostiquer_coupure(jeu, veilleur)
+                if chrome_perdu and not diag["reseau"]:
+                    # 04/12 : connexion du bot a Chrome fermee d'un coup alors qu'internet marche (PC sorti de veille, Chrome
+                    # ferme ou plante) : on relance aussi, Chrome est rouvert et le compte reconnecte
+                    diag["reseau"] = True
+                    diag["chrome"] = True
+                    diag["raisons"] = ["connexion du bot a Chrome perdue : PC en veille, Chrome ferme ou plante ?"]
                 if not diag["reseau"]:
                     sortie("\n" + coupee + ("" if coupee.startswith("ERREUR") else
                                             " (internet marche : pas une coupure de connexion, pas de relance)" if relancer else ""))
                     return None
-                quoi = "COUPURE DE LA CONNEXION INTERNET a %s (%s%s)" % (
+                quoi = "%s a %s (%s%s)" % (
+                    "CONNEXION A CHROME PERDUE" if diag.get("chrome") else "COUPURE DE LA CONNEXION INTERNET",
                     _heure(diag["t"]), ", ".join(diag["raisons"]), ", code %s" % diag["code"] if diag["code"] is not None else "")
                 if not relancer:
                     sortie("\nSESSION COUPEE : %s. Relance automatique desactivee (case sur le tableau de bord de l'interface) : le bot "
@@ -788,9 +801,14 @@ async def principal(args):
             try:
                 coupure = await une_connexion(a_lancer)
             except tours.T.ErreurCDP as e:
-                if not (relancer and coupures) or arret() or await internet_ok():
+                if not (relancer and coupures) or arret():
                     raise
-                sortie("La reconnexion n'a pas abouti (%s) : internet est de nouveau coupe, j'attends qu'il revienne." % e)
+                if isinstance(e, tours.T.ConnexionChromePerdue):          # 04/12 : Chrome perdu pendant la reconnexion
+                    sortie("La reconnexion n'a pas abouti (%s) : nouvel essai." % e)
+                elif await internet_ok():
+                    raise
+                else:
+                    sortie("La reconnexion n'a pas abouti (%s) : internet est de nouveau coupe, j'attends qu'il revienne." % e)
                 coupure = {"t": time.time()}
             if coupure is None:
                 break

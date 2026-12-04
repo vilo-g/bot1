@@ -1,7 +1,8 @@
 {
   "version": 17,
-  "date": "03/12/2026",
+  "date": "04/12/2026",
   "nouveautes": [
-    "Tours : déplacement accéléré. Au lancement, le bot vérifie s'il est déjà actif aujourd'hui (acheté par le bot ou à la main). Si oui, il ne s'en occupe plus jusqu'à 8 h 30, au lieu de redemander le prix toutes les 5 minutes ; sinon, il l'achète dès qu'il est proposé."
+    "Tours : déplacement accéléré. Au lancement, le bot vérifie s'il est déjà actif aujourd'hui (acheté par le bot ou à la main). Si oui, il ne s'en occupe plus jusqu'à 8 h 30, au lieu de redemander le prix toutes les 5 minutes ; sinon, il l'achète dès qu'il est proposé.",
+    "Relance après une coupure : quand la liaison entre le bot et Chrome se coupe d'un coup (PC en veille, changement de wifi, Chrome fermé), tout le bot se reconnecte et relance tous les modules. Avant, les modules qui parlaient à Chrome à ce moment-là s'arrêtaient sur une « erreur inattendue » et n'étaient pas relancés."
   ]
 }
