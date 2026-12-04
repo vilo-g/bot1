@@ -24,7 +24,14 @@ deux `.bat` en même temps : le deuxième couperait la session du premier.
 
 1. **Avant la connexion** : choix des modules (gardé dans `config.json`, rubrique `"lanceur"`), puis, pour chaque module
    choisi, sa configuration habituelle (rubrique `"tours"`, `"forteresses"` : Entrée = on reprend) et ses fichiers.
-2. **Connexion** au compte (une seule fois).
+2. **Connexion** au compte (une seule fois). D'abord la session déjà enregistrée dans le Chrome du bot (60 s), sinon le
+   mot de passe. 04/12, page du jeu lente : si elle charge encore au bout des 60 s, ou vient juste de finir de charger, le
+   bot attend encore (jusqu'à 4 min en tout) au lieu de passer au mot de passe, car la session reprend souvent toute seule
+   une fois la page chargée (console : `la page du jeu charge encore : j'attends encore...`). Le mot de passe est tapé
+   seulement quand l'écran de connexion est affiché et que le jeu ne se connecte pas. Pendant la connexion avec le mot de
+   passe, le bot regarde aussi toutes les 3 s si le jeu s'est connecté tout seul entre-temps : il arrête alors l'essai et
+   continue tout de suite (`le jeu s'est connecte tout seul pendant ce temps...`), au lieu d'attendre la fin de l'essai
+   (3 min 20) puis de recharger la page.
 3. **Démarrage de chaque module** : châteaux, présélections, cheval ; pour les forteresses, lecture de la carte.
    Les lignes de chaque module sont précédées de son nom : `[TOURS] ...`, `[FORT] ...`.
 4. **En marche** : le lanceur fait passer le module dont l'heure est venue (chaque module dit dans combien de secondes il

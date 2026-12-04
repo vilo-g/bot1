@@ -36,6 +36,9 @@ def fermer_onglet_sync(id_onglet):
 
 
 REPRISE_SANS_LLI = 10      # secondes : ecran du jeu charge sans demande de connexion -> session expiree
+REPRISE_CHARGEMENT_MAX = 240   # 04/12 : page du jeu encore en chargement a la fin du delai de reprise : on attend jusque-la
+                               # (la session peut reprendre toute seule une fois la page chargee) avant le mot de passe
+GUET_PAUSE, GUET_SONDE = 3, 10  # pendant la connexion avec le mot de passe : regard toutes les 3 s, petite sonde toutes les 10 s
 
 
 class SessionBot:
@@ -56,6 +59,7 @@ class SessionBot:
         self.id_onglet = None
         self.fermee = False
         self._handler_console = None
+        self._valide = False
 
     # ------------------------------------------------------------------ ouverture
     async def __aenter__(self):
@@ -121,19 +125,38 @@ class SessionBot:
         """Le jeu se reconnecte tout seul avec la session du profil Chrome : on attend de le voir connecte.
         Si le jeu s'est connecte AVANT que le bot ecoute le socket, la reponse de connexion (lli) est deja passee : on pose
         alors directement la question au jeu (petite demande de carte) au lieu d'attendre un message qui ne viendra pas."""
-        fin = time.time() + self.delai_reprise
+        debut = time.time()
+        fin = debut + self.delai_reprise
+        fin_chargement = debut + max(self.delai_reprise, REPRISE_CHARGEMENT_MAX)
         prochaine_sonde = time.time() + 5
         charge_depuis = None                          # ecran d'accueil du jeu charge depuis... (champs de saisie presents)
         sondes_ratees = 0
-        while time.time() < fin:
+        prolonge = False
+        lli_en_cours = False                          # le jeu a demande la connexion, pas encore de reponse
+
+        def encore():
+            """04/12 : page encore en chargement a la fin du delai (connexion lente), ou tout juste chargee, ou demande de
+            connexion en cours : on attend encore (la session peut reprendre toute seule), au plus REPRISE_CHARGEMENT_MAX."""
+            t = time.time()
+            if t < fin:
+                return True
+            return t < fin_chargement and (charge_depuis is None or t - charge_depuis < REPRISE_SANS_LLI + 15 or lli_en_cours)
+        while encore():
+            if time.time() >= fin and not prolonge:
+                prolonge = True
+                self.sortie("   la page du jeu %s : j'attends encore (jusqu'a %d s de plus), la session peut reprendre toute "
+                            "seule..." % ("charge encore" if charge_depuis is None else "vient de charger",
+                                         fin_chargement - time.time()))
             try:
                 if self.jeu.session is None:
                     await asyncio.wait_for(self.jeu.connecter(), 15)
                     prochaine_sonde = time.time() + 5
                 if await self.jeu.est_connecte():
                     return True
-                if (await self.jeu.code_login()) not in (None, "0"):
+                code = await self.jeu.code_login()
+                if code not in (None, "0"):
                     return False                      # le serveur a refuse la reprise : il faut le mot de passe
+                lli_en_cours = code is None and await self.jeu.lli_envoye()
                 if charge_depuis is None and await self.jeu.nb_champs_saisie() >= 4:
                     charge_depuis = time.time()
                     sondes_ratees = 0                 # seules comptent les sondes faites une fois l'ecran charge
@@ -157,41 +180,72 @@ class SessionBot:
         except (asyncio.TimeoutError, T.ErreurCDP):
             return False
 
-    async def _sonde_connecte(self, delai=6):
+    async def _sonde_connecte(self, delai=6, jeu=None):
         """Demande au jeu une toute petite zone de carte (13x13 cases en 0,0, royaume vert) : il ne repond correctement
         (code 0) que si le compte est connecte. Rien n'est modifie dans le jeu."""
-        ancienne = self.jeu.zone
+        jeu = jeu or self.jeu
+        ancienne = jeu.zone
         try:
-            r = await self.jeu._eval("globalThis.__ggeZone||null")
-            self.jeu.zone = ancienne or r.get("result", {}).get("value") or T.ZONE_PAR_DEFAUT
-            await self.jeu.vider()
-            await self.jeu.envoyer("gaa", {"KID": 0, "AX1": 0, "AY1": 0, "AX2": 12, "AY2": 12})
-            rep = await self.jeu.attendre("gaa", delai)
+            r = await jeu._eval("globalThis.__ggeZone||null")
+            jeu.zone = ancienne or r.get("result", {}).get("value") or T.ZONE_PAR_DEFAUT
+            await jeu.vider()
+            await jeu.envoyer("gaa", {"KID": 0, "AX1": 0, "AY1": 0, "AX2": 12, "AY2": 12})
+            rep = await jeu.attendre("gaa", delai)
             ok = bool(rep) and rep[1] == 0
             if ok:
-                await self.jeu._eval("globalThis.__ggeLogin=true")
+                await jeu._eval("globalThis.__ggeLogin=true")
             return ok
         except (asyncio.TimeoutError, T.ErreurCDP):
             return False
         finally:
-            self.jeu.zone = ancienne                  # la vraie zone est detectee ensuite (etape 3/4)
+            jeu.zone = ancienne                       # la vraie zone est detectee ensuite (etape 3/4)
 
     async def _connexion(self, essais=3, delai_reponse=35, delai_essai=200):
         """Connexion avec protection : si le jeu ne reagit pas au clic sur « Se connecter » (bug du jeu), on
         actualise la page et on recommence (jusqu'a `essais` fois). Un refus du serveur (mauvais mot de passe)
-        n'est JAMAIS retente : on s'arrete pour ne pas verrouiller le compte."""
+        n'est JAMAIS retente : on s'arrete pour ne pas verrouiller le compte.
+        04/12 : pendant chaque essai, on regarde aussi si le jeu s'est connecte tout seul (page lente qui finit de charger
+        avec une session encore valide) : dans ce cas on arrete l'essai et on continue tout de suite."""
         dossier = os.path.join(RACINE, "captures")
         derniere = None
         for n in range(1, essais + 1):
             if n > 1:
                 self.sortie("   Le jeu n'a pas reagi : j'actualise la page et je recommence (essai %d/%d)..." % (n, essais))
                 self.jeu.session = None
+            self._valide = False                        # (l'essai a-t-il deja valide le mot de passe ? voir _msg_connexion)
+            essai = asyncio.ensure_future(asyncio.wait_for(
+                C.connexion(self.nav, self.jeu, self.pseudo, self._mdp, sortie=self._msg_connexion,
+                            delai_jeu=delai_reponse, dossier_diag=dossier, calibrage=C.lire_calibrage(dossier),
+                            canevas=True, dossier_calib=dossier, recharger=n > 1,
+                            deja_verifie=True), delai_essai))         # la reprise de session vient de verifier : pas connecte
+            guet = asyncio.ensure_future(self._guetter_connexion())
             try:
-                await asyncio.wait_for(
-                    C.connexion(self.nav, self.jeu, self.pseudo, self._mdp, sortie=self._msg_connexion,
-                                delai_jeu=delai_reponse, dossier_diag=dossier, calibrage=C.lire_calibrage(dossier),
-                                canevas=True, dossier_calib=dossier, recharger=n > 1,
-                                deja_verifie=True), delai_essai)      # la reprise de session vient de verifier : pas connecte
+                fait, _ = await asyncio.wait({essai, guet}, return_when=asyncio.FIRST_COMPLETED)
+            except BaseException:
+                essai.cancel()
+                guet.cancel()
+                raise
+            if guet in fait and not guet.cancelled() and guet.exception() is None and guet.result():
+                essai.cancel()
+                try:
+                    await essai
+                except BaseException:
+                    pass
+                self.sortie("   connecte (mot de passe accepte) : je continue." if self._valide else
+                            "   le jeu s'est connecte tout seul pendant ce temps (la session etait encore valide) : je continue.")
+                if self.jeu.session is None:
+                    try:
+                        await asyncio.wait_for(self.jeu.connecter(), 15)
+                    except (asyncio.TimeoutError, T.ErreurCDP):
+                        pass
+                return
+            guet.cancel()
+            try:
+                await guet
+            except BaseException:
+                pass
+            try:
+                await essai
                 return
             except asyncio.TimeoutError as e:
                 derniere = e
@@ -204,9 +258,31 @@ class SessionBot:
         raise T.ErreurCDP("La connexion a echoue apres %d essais (%s). Regarde la fenetre Chrome et relance."
                           % (essais, derniere or "pas de reponse"))
 
+    async def _guetter_connexion(self):
+        """Pendant un essai de connexion avec le mot de passe : -> True des que le compte est connecte (le jeu a fini de
+        charger et repris la session tout seul, ou la connexion avec le mot de passe a reussi). Ne fait que regarder (et une
+        toute petite demande de carte toutes les GUET_SONDE s, qui ne marche que connecte)."""
+        guet = T.Jeu(self.nav)                        # son propre acces au socket : rien n'est change pour l'essai en cours
+        derniere_sonde = time.time()
+        while True:
+            await asyncio.sleep(GUET_PAUSE)
+            try:
+                if guet.session is None:
+                    await asyncio.wait_for(guet.connecter(), 8)
+                if await guet.est_connecte():
+                    return True
+                if time.time() - derniere_sonde >= GUET_SONDE:
+                    derniere_sonde = time.time()
+                    if await self._sonde_connecte(3, jeu=guet):
+                        return True
+            except (asyncio.TimeoutError, T.ErreurCDP):
+                guet.session = None                   # page rechargee entre-temps : socket recherche au tour suivant
+
     def _msg_connexion(self, texte):
         """Garde seulement les messages utiles pour l'utilisateur."""
         t = texte.strip()
+        if t.startswith("Validation envoyee"):
+            self._valide = True
         if t.startswith("CONNECTE") or t.startswith("Deja connecte"):
             return
         if "ATTENTION" in t or "Calibrage" in t or "refuse" in t.lower() or "monde" in t.lower() or "prise en compte" in t:
