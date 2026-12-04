@@ -82,6 +82,7 @@ PAUSE_ATTENTE = 2                       # s entre deux tests d'internet pendant 
 
 # Pause quand le joueur joue dans la fenetre du jeu (04/12)
 PAUSE_JOUEUR = 60                       # s sans clic ni touche du joueur dans la page du jeu avant la reprise des modules
+PAUSE_JOUEUR_MIN, PAUSE_JOUEUR_MAX = 10, 3600   # reglable (interface) : 10 s au moins, que l'action du joueur soit finie
 MODULES_PENDANT_PAUSE = ("khan",)       # continue pendant la pause (Khan a l'heure). La defense attend aussi (le joueur
                                         # defend lui-meme), sauf une attaque qui apparait au dernier moment (reprend_la_main)
 REGARD_PAUSE = 1.0                      # s au plus entre deux regards (clics du joueur, attaques lancees a la main)
@@ -308,6 +309,7 @@ class PauseJoueur:
         self.rouverts = 0                # chateau du jeu rouvert pendant cette pause (dit une seule fois)
         partage.pause_joueur = self.en_pause
         partage.fin_pause = lambda: self.fin_prevue() if self.active else None
+        partage.delai_pause = delai
         ancien = getattr(partage, "routeur", None)
 
         def router(payload):
@@ -610,6 +612,17 @@ async def ordonnancer(entrees, horloge=time.time, dormir=asyncio.sleep, vivante=
 
 
 # ============================================================================== lancement
+def secondes_pause(texte):
+    """--pause-joueur : nombre entier de secondes entre PAUSE_JOUEUR_MIN et PAUSE_JOUEUR_MAX."""
+    try:
+        v = int(texte)
+    except (TypeError, ValueError):
+        raise argparse.ArgumentTypeError("nombre de secondes entier attendu")
+    if not PAUSE_JOUEUR_MIN <= v <= PAUSE_JOUEUR_MAX:
+        raise argparse.ArgumentTypeError("entre %d et %d secondes" % (PAUSE_JOUEUR_MIN, PAUSE_JOUEUR_MAX))
+    return v
+
+
 def lire_args(argv=None):
     p = argparse.ArgumentParser(description="Lanceur commun : une connexion, plusieurs modules (voir l'en-tete du fichier).")
     p.add_argument("--modules", help="modules a lancer, separes par des ';' : tours, forteresses (ou 1;2)")
@@ -627,6 +640,9 @@ def lire_args(argv=None):
     p.add_argument("--config-ok", action="store_true", help="(interface) reprendre les configurations enregistrees sans les redemander")
     p.add_argument("--sans-pause-joueur", action="store_true",
                    help="ne pas mettre les modules en pause quand le joueur clique dans la fenetre du jeu")
+    p.add_argument("--pause-joueur", type=secondes_pause, default=PAUSE_JOUEUR,
+                   help="secondes apres le dernier clic du joueur avant la reprise des modules (%d a %d, defaut %d)"
+                        % (PAUSE_JOUEUR_MIN, PAUSE_JOUEUR_MAX, PAUSE_JOUEUR))
     return p.parse_args(argv)
 
 
@@ -764,7 +780,7 @@ def battement_etat(modules, debut, horloge=time.time, fichier=None, tous_les=3, 
         except Exception:
             pause = None
         ecrire_etat({"etat": "en_marche", "pid": os.getpid(), "modules": modules, "debut": debut, "maj": t, "pieces": pieces,
-                     "pause": pause,
+                     "pause": pause, "pause_delai": getattr(partage, "delai_pause", None),
                      "achats": {e.nom: e.module.nb_achats for e in entrees if hasattr(e.module, "nb_achats")},
                      "montee": {e.nom: e.module.progres() for e in entrees if hasattr(e.module, "progres") and e.nom not in ("evenements", "khan")},
                      "evenements": {e.nom: e.module.progres() for e in entrees if hasattr(e.module, "progres") and e.nom in ("evenements", "khan")},
@@ -1019,7 +1035,8 @@ async def principal(args):
                     if partage is not None and hasattr(jeu, "lire_geste") and hasattr(jeu, "rouvrir_chateau_du_joueur"):
                         # 04/12 : le joueur joue dans la fenetre du jeu (sans la pause : attaques a la main reconnues quand meme)
                         sans_pause = bool(getattr(args, "sans_pause_joueur", False))
-                        pause = PauseJoueur(jeu, partage, sortie, delai=0 if sans_pause else PAUSE_JOUEUR)
+                        delai_pause = getattr(args, "pause_joueur", PAUSE_JOUEUR) or PAUSE_JOUEUR
+                        pause = PauseJoueur(jeu, partage, sortie, delai=0 if sans_pause else delai_pause)
                         await pause.demarrer()
                         continuent = [e.nom for e in entrees if e.nom in MODULES_PENDANT_PAUSE]
                         if sans_pause:
@@ -1028,7 +1045,7 @@ async def principal(args):
                         else:
                             sortie("  - tu peux jouer dans la fenetre du jeu : des ton 1er clic, les modules se mettent en pause%s et "
                                    "reprennent %s apres ton dernier clic ; tes attaques a la main sont reconnues."
-                                   % (texte_continuent(continuent, entrees), duree(PAUSE_JOUEUR)))
+                                   % (texte_continuent(continuent, entrees), duree(delai_pause)))
                     reste = None
                     if fin_voulue is not None:
                         reste = fin_voulue - time.time()

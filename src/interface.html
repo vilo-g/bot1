@@ -460,13 +460,12 @@ body.sans-defilement{overflow:hidden}
           <div class="choix-module" id="choix-modules"></div>
           <div class="grille g3" style="margin-top:16px">
             <label class="champ">Durée (vide = jusqu'à l'arrêt)<input type="text" id="l-duree" placeholder="ex. 3h, 90m, 2h30"></label>
-            <label class="champ">Nombre d'attaques maximum (vide = sans limite)<input type="number" id="l-max" min="1" placeholder="sans limite"></label>
-            <div class="champ">Mode test<label class="interrupteur" style="margin-top:6px"><input type="checkbox" id="l-simu"><i></i>Simulation (rien n'est envoyé)</label></div>
+            <label class="champ">Reprise après mon dernier clic (secondes)<input type="number" id="l-pause-sec" min="10" max="3600" placeholder="60"></label>
           </div>
           <div class="champ" style="margin-top:14px">Pendant que le bot travaille
             <label class="interrupteur" style="margin-top:6px"><input type="checkbox" id="l-ecran" checked><i></i>Garder l'écran allumé (pas de veille ni de verrouillage, sinon le jeu se déconnecte)</label>
             <label class="interrupteur" style="margin-top:6px"><input type="checkbox" id="l-relance" checked><i></i>Relancer le bot tout seul après une coupure de connexion (wifi, internet), dans la même session ; jamais après un arrêt par toi ni quand un joueur se connecte au compte</label>
-            <label class="interrupteur" style="margin-top:6px"><input type="checkbox" id="l-pause" checked><i></i>Pause quand je joue dans la fenêtre du jeu : dès mon premier clic, les modules s'arrêtent (le Khan continue ; la défense attend aussi, sauf une attaque qui apparaît au dernier moment : page Défense) et reprennent 1 min après mon dernier clic</label></div>
+            <label class="interrupteur" style="margin-top:6px"><input type="checkbox" id="l-pause" checked><i></i>Pause quand je joue dans la fenêtre du jeu</label></div>
           <div style="display:flex;gap:10px;margin-top:18px;align-items:center;flex-wrap:wrap">
             <button class="bouton principal" id="b-demarrer"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>Démarrer</button>
             <button class="bouton danger" id="b-arreter"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>Arrêter proprement</button>
@@ -736,7 +735,7 @@ body.sans-defilement{overflow:hidden}
         <div class="carte">
           <h2>Quand tu joues dans la fenêtre du jeu</h2>
           <p class="aide">Pendant que tu joues (pause du bot, case de la page d'accueil), la défense attend comme les autres modules :
-            c'est toi qui décides (te défendre, envoyer tes soldats ailleurs…). Elle reprend son travail 1 min après ton dernier clic.
+            c'est toi qui décides (te défendre, envoyer tes soldats ailleurs…). Elle reprend son travail avec les autres modules, après le délai choisi sur le tableau de bord (1 min par défaut).
             Avec l'option ci-dessous, une attaque qui <b>apparaît</b> pendant que tu joues et qui arrive dans moins de ce nombre de
             secondes est défendue par le bot : il reprend la main pour ce château, met tous ses soldats à l'abri, et ouvre la porte
             si l'envoi n'a pas pu se faire (option « Porte de secours » ci-dessus). Les attaques apparues plus tôt restent à toi.</p>
@@ -2434,7 +2433,8 @@ function dessinerEtat(){
   const pendant = [mods.includes("khan") ? "le Khan continue" : null,
     mods.includes("defense") ? (dcfg.reprise !== false ? "la défense reprend la main seulement pour une attaque qui apparaît à moins de "
       + (dcfg.reprise_secondes || 60) + " s" : "la défense attend aussi") : null].filter(Boolean);
-  $("#etat-detail").textContent = enPause ? "Tu joues dans la fenêtre du jeu : les modules reprennent 1 min après ton dernier clic (vers "
+  const delaiPause = typeof b.pause_delai === "number" ? (b.pause_delai % 60 ? b.pause_delai + " s" : b.pause_delai / 60 + " min") : "1 min";
+  $("#etat-detail").textContent = enPause ? "Tu joues dans la fenêtre du jeu : les modules reprennent " + delaiPause + " après ton dernier clic (vers "
       + new Date(b.pause * 1000).toLocaleTimeString("fr-FR") + ")" + (pendant.length ? " ; " + pendant.join(" ; ") + "." : ".")
     : marche ? "Depuis " + depuis(b.debut) + " · modules : " + (b.modules||[]).map(n => NOMS_MODULES[n] || n).join(", ")
     : coupure ? "Connexion internet coupée depuis " + depuis(b.coupure || b.maj) + " : le bot se relance tout seul dès qu'elle revient (même session)."
@@ -2512,10 +2512,11 @@ function dessinerEtat(){
   $("#b-demarrer").disabled = marche || attente; $("#b-arreter").disabled = !(marche || attente) || b.arret_demande;
   for(const f of tauxDirections.values()) f();       // réglage « distance par direction » : taux de réussite à jour
 }
+$("#l-pause").addEventListener("change", e => { $("#l-pause-sec").disabled = !e.target.checked; });
 $("#b-demarrer").addEventListener("click", async () => {
   $("#l-erreurs").replaceChildren(); $("#l-msg").textContent = "";
   if(sale.tours || sale.forteresses || sale.achats || sale.defense || sale.transferts || sale.recrutement || sale.materiaux || sale.montee || sale.evenements || sale.khan){ $("#l-erreurs").append(el("li",{},"Enregistre d'abord les réglages modifiés.")); return; }
-  const corps = {modules:[...choixModules], duree:$("#l-duree").value.trim(), max_attaques: $("#l-max").value ? +$("#l-max").value : null, simulation:$("#l-simu").checked, ecran_allume:$("#l-ecran").checked, relancer_coupure:$("#l-relance").checked, pause_joueur:$("#l-pause").checked};
+  const corps = {modules:[...choixModules], duree:$("#l-duree").value.trim(), ecran_allume:$("#l-ecran").checked, relancer_coupure:$("#l-relance").checked, pause_joueur:$("#l-pause").checked, pause_secondes:$("#l-pause-sec").value.trim() || 60};
   try{ await api("/api/demarrer", corps); $("#l-msg").textContent = "Démarré : regarde la fenêtre du bot."; }
   catch(e){ $("#l-erreurs").replaceChildren(...(e.erreurs||["Erreur"]).map(x => el("li",{},x))); }
   majEtat();
@@ -2700,7 +2701,8 @@ async function debut(){
   $("#pseudo").textContent = serveur.pseudo ? serveur.pseudo : "compte non renseigné";
   const l = serveur.config.lanceur || {};
   (l.modules || serveur.modules.map(m => m.nom)).forEach(m => choixModules.add(m));
-  $("#l-duree").value = l.duree || ""; $("#l-max").value = l.max_attaques || ""; $("#l-simu").checked = !!l.simulation; $("#l-ecran").checked = l.ecran_allume !== false; $("#l-relance").checked = l.relancer_coupure !== false; $("#l-pause").checked = l.pause_joueur !== false;
+  $("#l-duree").value = l.duree || ""; $("#l-ecran").checked = l.ecran_allume !== false; $("#l-relance").checked = l.relancer_coupure !== false; $("#l-pause").checked = l.pause_joueur !== false;
+  $("#l-pause-sec").value = l.pause_secondes || 60; $("#l-pause-sec").disabled = !$("#l-pause").checked;
   chargerFormulaires(); dessinerModules(); dessinerEtat(); dessinerCompte(); dessinerSessions();
   let page = "accueil"; try{ page = localStorage.getItem("gge-page") || "accueil"; }catch(e){}
   aller(TITRES[page] ? page : "accueil");

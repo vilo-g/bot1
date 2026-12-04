@@ -13,7 +13,8 @@ Lancement : `outils\lancer_bot.bat`
 
 Mets les guillemets autour de la liste dans la fenêtre de commande. Autres options : `--duree 3h`, `--simulation`,
 `--max-attaques N` (au total, tous modules confondus), `--reconfigurer` (refait la configuration des modules choisis),
-`--oui`, `--avec-bonus`, `--pseudo`, `--sans-pause-joueur` (pas de pause quand tu joues dans la fenêtre du jeu, voir
+`--oui`, `--avec-bonus`, `--pseudo`, `--pause-joueur 60` (secondes après ton dernier clic avant la reprise, 10 à 3600),
+`--sans-pause-joueur` (pas de pause quand tu joues dans la fenêtre du jeu, voir
 plus bas). Arrêt : **Ctrl+C** (déconnexion propre). Sans `--duree`, le bot tourne jusqu'à Ctrl+C.
 
 Les lanceurs d'un seul module (`lancer_bot_tours.bat`, `lancer_bot_forteresses.bat`) marchent toujours. Ne jamais lancer
@@ -51,7 +52,9 @@ deux `.bat` en même temps : le deuxième couperait la session du premier.
 **Pause.** Dès ton premier clic (ou toucher, touche du clavier, molette) dans la page du jeu de la fenêtre Chrome du bot,
 les modules s'arrêtent **entre deux actions** : le module en cours finit l'action commencée (jamais une attaque à moitié
 préparée : si tu cliques pendant sa préparation, elle n'est pas envoyée) et plus rien ne part. Le **Khan** continue
-(à l'heure). Les modules reprennent **1 min après ton dernier clic**.
+(à l'heure). Les modules reprennent **après le délai choisi depuis ton dernier clic** : champ « Reprise après mon dernier
+clic (secondes) » sur la page d'accueil, 60 s par défaut, **10 s au moins** (pour que ton action soit bien finie), 1 h au
+plus.
 
 **La défense attend aussi** : c'est toi qui décides (te défendre avec tes soldats, les envoyer ailleurs...). Option de la
 page Défense « Reprendre la main au dernier moment » (cochée par défaut, 60 s, réglable de 10 à 600 s) : une attaque qui
@@ -59,8 +62,8 @@ page Défense « Reprendre la main au dernier moment » (cochée par défaut, 60
 tous ses soldats partent à l'abri chez le membre en protection le plus proche, et la porte est ouverte si l'envoi n'a pas
 pu se faire dans les dernières secondes (option « Porte de secours », comme d'habitude) ; les soldats sont rappelés après
 l'attaque, même si tu joues encore. Console : `ATTAQUE DETECTEE ... le bot REPREND LA MAIN pour ce chateau`. Une attaque
-apparue plus tôt reste à toi tant que tu joues (`le bot n'y touche pas tant que tu as la main`) ; 1 min après ton dernier
-clic, la défense reprend son travail normal sur toutes les attaques encore en route.
+apparue plus tôt reste à toi tant que tu joues (`le bot n'y touche pas tant que tu as la main`) ; à la reprise des
+modules, la défense reprend son travail normal sur toutes les attaques encore en route.
 Console : `PAUSE : tu joues dans la fenetre du jeu...` puis `REPRISE : ...` ; l'interface affiche « En pause : tu joues »
 avec l'heure de reprise prévue. Seuls les vrais clics comptent (ceux de la connexion faits par le bot sont oubliés au
 démarrage des modules). Case « Pause quand je joue dans la fenêtre du jeu » sur la page d'accueil de l'interface (cochée

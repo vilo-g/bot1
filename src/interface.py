@@ -396,26 +396,22 @@ def normaliser_lanceur(data, ancienne=None):
             tours.analyser_duree(duree)
         except ValueError as e:
             erreurs.append("Durée : %s" % e)
-    ma = data.get("max_attaques")
-    if ma in (None, "", 0):
-        ma = None
-    else:
-        ma = _entier(ma, "Nombre d'attaques maximum", 1, 100000, erreurs)
-    if not isinstance(data.get("simulation", False), bool):
-        erreurs.append("Simulation : oui ou non.")
     if not isinstance(data.get("ecran_allume", True), bool):
         erreurs.append("Écran allumé : oui ou non.")
     if not isinstance(data.get("relancer_coupure", True), bool):
         erreurs.append("Relance après une coupure de connexion : oui ou non.")
     if not isinstance(data.get("pause_joueur", True), bool):
         erreurs.append("Pause quand tu joues dans la fenêtre du jeu : oui ou non.")
+    ps = _entier(data.get("pause_secondes", bot.PAUSE_JOUEUR), "Pause : reprise après ton dernier clic (secondes)",
+                 bot.PAUSE_JOUEUR_MIN, bot.PAUSE_JOUEUR_MAX, erreurs)
     if erreurs:
         raise ErreurSaisie(erreurs)
     cfg = dict(ancienne) if isinstance(ancienne, dict) else {}
-    cfg.update({"modules": [n for n in noms if n in mods], "duree": duree, "max_attaques": ma,
-                "simulation": bool(data.get("simulation", False)), "ecran_allume": bool(data.get("ecran_allume", True)),
+    # 04/12 : plus de nombre d'attaques maximum ni de simulation dans l'interface (une ancienne valeur ne compte plus)
+    cfg.update({"modules": [n for n in noms if n in mods], "duree": duree, "max_attaques": None, "simulation": False,
+                "ecran_allume": bool(data.get("ecran_allume", True)),
                 "relancer_coupure": bool(data.get("relancer_coupure", True)),
-                "pause_joueur": bool(data.get("pause_joueur", True))})
+                "pause_joueur": bool(data.get("pause_joueur", True)), "pause_secondes": ps})
     return cfg
 
 
@@ -464,16 +460,16 @@ def arguments_lancement(lanceur):
     args = [sys.executable, os.path.join(ICI, "bot.py"), "--modules", ";".join(lanceur["modules"]), "--config-ok"]
     if lanceur.get("duree"):
         args += ["--duree", lanceur["duree"]]
-    if lanceur.get("max_attaques"):
-        args += ["--max-attaques", str(lanceur["max_attaques"])]
-    if lanceur.get("simulation"):
-        args.append("--simulation")
     if lanceur.get("ecran_allume") is False:
         args.append("--sans-ecran-allume")
     if lanceur.get("relancer_coupure", True):
         args.append("--relancer-apres-coupure")      # 30/11 : relance toute seule apres une coupure de la connexion internet
     if lanceur.get("pause_joueur", True) is False:
         args.append("--sans-pause-joueur")           # 04/12 : pas de pause quand le joueur clique dans la fenetre du jeu
+    else:
+        ps = lanceur.get("pause_secondes", bot.PAUSE_JOUEUR)
+        if isinstance(ps, int) and not isinstance(ps, bool) and bot.PAUSE_JOUEUR_MIN <= ps <= bot.PAUSE_JOUEUR_MAX:
+            args += ["--pause-joueur", str(ps)]       # reprise des modules apres le dernier clic du joueur
     return args
 
 
