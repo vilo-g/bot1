@@ -107,12 +107,15 @@ gauche, où tu arrives souvent le premier, mais 200 en bas où d'autres joueurs 
   l'arc suit (de 10 à 500 cases, par pas de 5). On peut aussi écrire les 4 distances. Chaque quart affiche le nombre de
   forteresses connues dedans, un avertissement si la carte n'a pas encore été lue aussi loin (« le reste sera lu au
   lancement ») et son taux de réussite de la session en cours.
-- **Forteresses battues par toi** (04/12) : en **violet** (point un peu plus gros) celles dont le délai lu sur la carte
-  dépasse 24 h, c'est-à-dire battues par toi ces derniers jours (le délai laissé par la victoire d'un autre joueur ne dépasse
-  pas 1 jour) ; violet pâle hors de la distance. Chaque quart affiche « N forteresses connues dans ce quart, dont X battues
+- **Forteresses battues par toi** (04/12) : d'une autre couleur (point un peu plus gros) celles dont le délai lu sur la
+  carte dépasse 24 h, c'est-à-dire battues par toi ces derniers jours (le délai laissé par la victoire d'un autre joueur ne
+  dépasse pas 1 jour) : **rose** au feu, **orange vif** aux sables, **vert** aux glaces ; plus pâle hors de la distance. Chaque quart affiche « N forteresses connues dans ce quart, dont X battues
   par toi (plus de 24 h) ». Le bot écrit ces délais dans `carte_forteresses.json` (`longues` : position et heure de fin) à
   chaque relecture des zones (toutes les 5 min), seulement quand la liste change ; l'interface relit le fichier toutes les
   minutes sans recharger la page, et une forteresse repasse à sa couleur normale dès qu'il lui reste moins de 24 h.
+- **Zoom** (04/12) : molette sur le dessin, ou boutons **+** / **−** en haut à droite (de 80 à 600 cases du château au
+  bord ; 520 au départ), **↺** pour revenir à la vue de départ. Le château reste au centre ; le zoom de chaque royaume est
+  gardé tant que la page est ouverte.
 - **Lecture de la carte** : seulement les zones qui touchent la forme (un quart de cercle par quart), la plus proche du
   château d'abord. Moins de zones que le cercle de la plus grande distance (ex. 860 au lieu de 1 760 pour 300 / 150 / 80 /
   220 cases). Le fichier `carte_forteresses.json` retient les 4 distances lues (`portee`). Si **un seul quart** est
