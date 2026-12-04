@@ -52,7 +52,7 @@ DOSSIER_IMAGES = os.path.join(ICI, "images")
 NOMS_UNITES = {215: "Vierge à bouclier", 2069: "Guerrier à arc court relique", 2029: "Guerrier à hache relique",
                6: "Frondeur vétéran", 35: "Lanceur de kunai renégat",
                10: "Horreur mortelle vétéran", 9: "Horreur démoniaque vétéran"}     # noms avec accents pour la page
-VERSION = "2026-12-04-pause2"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
+VERSION = "2026-12-04-battues1"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
 ETAT_PERIME = 30            # secondes : sans nouvelle du bot depuis plus longtemps, on le considere arrete
 JOURNAUX = {"bot": lambda: bot.FICHIER_CONSOLE, "tours": lambda: tours.FICHIER_JOURNAL,
             "forteresses": lambda: forteresses.FICHIER_JOURNAL}
@@ -233,7 +233,8 @@ def _distances_par_direction(src, nom, erreurs, b):
 
 def cartes_forteresses(fichier=None):
     """02/12, pour le reglage « distance par direction » : par royaume, la carte memorisee la plus recente (chateau de depart,
-    portee lue, positions et niveaux des forteresses ; rien d'autre n'est dans le fichier). Lue sur ce PC seulement."""
+    portee lue, positions et niveaux des forteresses ; 04/12 : "longues" = [x, y, heure de fin] des forteresses dont le delai
+    lu depassait 24 h a la derniere relecture des zones). Lue sur ce PC seulement."""
     try:
         with open(fichier or forteresses.FICHIER_CARTE, encoding="utf-8") as f:
             d = json.load(f)
@@ -251,8 +252,14 @@ def cartes_forteresses(fichier=None):
         except (KeyError, TypeError, ValueError, IndexError):
             continue
         maj = b.get("maj") if isinstance(b.get("maj"), (int, float)) else 0
+        longues = []
+        for v in b.get("longues") or []:
+            try:
+                longues.append([int(v[0]), int(v[1]), int(v[2])])
+            except (TypeError, ValueError, IndexError):
+                continue
         if kid in forteresses.ROYAUMES_FORTERESSES and (str(kid) not in res or maj > res[str(kid)]["maj"]):
-            res[str(kid)] = {"chateau": ch, "portee": list(lue), "forteresses": fs, "maj": maj}
+            res[str(kid)] = {"chateau": ch, "portee": list(lue), "forteresses": fs, "maj": maj, "longues": longues}
     return res
 
 

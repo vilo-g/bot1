@@ -553,6 +553,8 @@ class ModuleForteresses(tours.ModuleTours):
         self.carte = {}              # royaume -> {(x, y): niveau} : positions connues (elles ne bougent pas)
         self.lu_jusqua = {}          # royaume -> portee (4 distances : hg, hd, bg, bd) jusqu'a laquelle la carte a ete lue en entier
         self.manquantes = {}         # royaume -> {zone: relectures deja ratees} : zones que le jeu n'a pas voulu donner
+        self.fins = {}               # 04/12 : royaume -> {(x, y): heure de fin du delai lu sur la carte} (toutes les zones lues)
+        self._longues_ecrites = {}   # royaume -> derniere liste "longues" ecrite dans le fichier de la carte
         self.abandonnees = {}        # royaume -> {zone} : zones qui ne repondent jamais (plus relues pendant cette session)
         self.raison = ""             # pourquoi la derniere zone n'a pas ete lue
         self.fort = {}               # (royaume, x, y) -> {"niveau": n, "dispo": instant ou elle est attaquable}
@@ -656,18 +658,64 @@ class ModuleForteresses(tours.ModuleTours):
         for kid in self.lu_jusqua:
             src = self.sources[kid]
             lue = self.lu_jusqua[kid]
+            longues = self._longues(kid)
+            self._longues_ecrites[kid] = longues
             d[self.cle_carte(kid, src)] = {"chateau": [src["x"], src["y"]], "rayon": min(lue), "portee": list(lue), "maj": int(time.time()),
                                            "forteresses": [[x, y, n] for (x, y), n in sorted(self.carte.get(kid, {}).items())],
-                                           "manquantes": [list(z) for z in sorted(self.manquantes.get(kid, {}))]}
+                                           "manquantes": [list(z) for z in sorted(self.manquantes.get(kid, {}))],
+                                           "longues": longues}
         if len(d) > CARTES_GARDEES:                         # on garde les cartes les plus recentes
             for k in sorted(d, key=lambda k: (d[k].get("maj", 0) if isinstance(d[k], dict) else 0))[:len(d) - CARTES_GARDEES]:
                 del d[k]
         try:
             os.makedirs(os.path.dirname(self.fichier_carte), exist_ok=True)
-            with open(self.fichier_carte, "w", encoding="utf-8") as f:
+            tmp = self.fichier_carte + ".tmp"            # (l'interface lit ce fichier : jamais a moitie ecrit)
+            with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(d, f)
+            os.replace(tmp, self.fichier_carte)
         except OSError:
             pass
+
+    def _longues(self, kid):
+        """04/12 : forteresses du royaume dont le delai lu sur la carte depasse 24 h (battues par toi ces derniers jours) :
+        [[x, y, heure de fin], ...] pour la carte de l'interface (elle change leur couleur tant que le delai depasse 24 h)."""
+        t = self.horloge()
+        return [[x, y, int(f)] for (x, y), f in sorted(self.fins.get(kid, {}).items()) if f - t > DELAI_AUTRES_JOUEURS + MARGE_DELAI]
+
+    def _sauver_delais(self):
+        """Apres une relecture des zones : met a jour la liste des longs delais dans le fichier de la carte (seulement si elle
+        a change ; les positions et le reste du fichier ne bougent pas)."""
+        if not self.fichier_carte:
+            return
+        nouvelles = {kid: self._longues(kid) for kid in self.lu_jusqua}
+
+        def pareil(a, b):                                # (fin relue a la seconde pres : pas une vraie difference)
+            return a is not None and len(a) == len(b) and all(x[:2] == y[:2] and abs(x[2] - y[2]) <= 60 for x, y in zip(a, b))
+        if all(pareil(self._longues_ecrites.get(kid), v) for kid, v in nouvelles.items()):
+            return
+        try:
+            with open(self.fichier_carte, encoding="utf-8") as f:
+                d = json.load(f)
+        except (OSError, ValueError):
+            return
+        if not isinstance(d, dict):
+            return
+        change = False
+        for kid, longues in nouvelles.items():
+            b = d.get(self.cle_carte(kid, self.sources[kid]))
+            if isinstance(b, dict):
+                b["longues"] = longues
+                b["delais_maj"] = int(time.time())
+                change = True
+            self._longues_ecrites[kid] = longues
+        if change:
+            try:
+                tmp = self.fichier_carte + ".tmp"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    json.dump(d, f)
+                os.replace(tmp, self.fichier_carte)
+            except OSError:
+                pass
 
     # ---------------------------------------------------------------- lecture de la carte (gaa)
     async def _lire_carres(self, kid, carres, delai=10):
@@ -1019,6 +1067,7 @@ class ModuleForteresses(tours.ModuleTours):
                 for (x, y, niv, minu) in fs:
                     st["vues"][(x, y)] = niv
                     self.carte.setdefault(kid, {})[(x, y)] = niv
+                    self.fins.setdefault(kid, {})[(x, y)] = lu + minu
                     if dans_portee(portee, src["x"], src["y"], x, y):
                         self.fort[(kid, x, y)] = {"niveau": niv, "dispo": lu + minu}
             part = (st["faites"] + len(st["echecs"])) / st["total"] if st["total"] else 1
@@ -1068,6 +1117,7 @@ class ModuleForteresses(tours.ModuleTours):
                   and (not depuis or any(dans_carre(z, k[1], k[2]) for z in lues))
                   and not any(dans_carre(z, k[1], k[2]) for z in echecs)]:
             del self.fort[k]                       # plus rien a cette position (ancienne lecture)
+        self.fins[kid] = {p: f for p, f in self.fins.get(kid, {}).items() if p in self.carte[kid]}
         rates = self.manquantes.setdefault(kid, {})
         if len(echecs) <= max(3, nb // 20):
             # carte (presque) complete : memorisee, les zones ratees seront retentees ; bande seule : ce qui etait deja lu
@@ -1126,6 +1176,8 @@ class ModuleForteresses(tours.ModuleTours):
                 continue
             for c, fs in (await self._lire_carres(kid, lot, delai=6)).items():
                 self._zone_relue(kid, c, fs)
+        if faites:
+            self._sauver_delais()                        # 04/12 : la carte de l'interface montre les delais de plus de 24 h
         if not self._a_relire and self._releve_initiale:
             self._releve_initiale = False
             for kid in self._royaumes_carte():
@@ -1156,13 +1208,17 @@ class ModuleForteresses(tours.ModuleTours):
         lu = self.horloge()
         src, portee = self.sources[kid], self._portee(kid)
         libres = set()
+        fins = self.fins.setdefault(kid, {})
         for (x, y, niv, minu) in fs:
             libres.add((x, y))
             self.carte.setdefault(kid, {})[(x, y)] = niv
+            fins[(x, y)] = lu + minu
             if dans_portee(portee, src["x"], src["y"], x, y):
                 self.fort[(kid, x, y)] = {"niveau": niv, "dispo": lu + minu}
         for k in [k for k in self.fort if k[0] == kid and dans_carre(c, k[1], k[2]) and (k[1], k[2]) not in libres]:
             del self.fort[k]                         # plus libre (proprietaire) : on ne la propose plus
+        for p in [p for p in fins if dans_carre(c, p[0], p[1]) and p not in libres]:
+            del fins[p]
 
     async def _apres_sans_info(self, cle):
         """Le jeu n'a pas donne les infos de la forteresse : on relit TOUT DE SUITE sa zone de la carte. Si elle n'y est plus

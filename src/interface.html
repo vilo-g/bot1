@@ -10,7 +10,7 @@
   --text:#e7eaf0; --muted:#8a94a8; --dim:#5f6a80;
   --accent:#e3a94e; --accent2:#c7743a; --accentbg:rgba(227,169,78,.12);
   --ok:#58c47f; --okbg:rgba(88,196,127,.12); --err:#ec6552; --errbg:rgba(236,101,82,.12); --info:#5fa8e8; --infobg:rgba(95,168,232,.12);
-  --k0:#62b15e; --k1:#dcae55; --k2:#77bde0; --k3:#e46a3e;
+  --k0:#62b15e; --k1:#dcae55; --k2:#77bde0; --k3:#e46a3e; --battue:#c3a0ff;
   --r:12px; --mono:"Cascadia Mono","JetBrains Mono",Consolas,ui-monospace,monospace;
 }
 *{box-sizing:border-box}
@@ -140,6 +140,9 @@ input.faux{border-color:var(--err)}
 .quart-carte small.alerte{color:#ffcf7a}
 .quart-carte small.taux{color:var(--text)}
 .directions .note{color:var(--muted);font-size:12px;margin:0}
+.legende-dir{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
+.legende-dir .leg{display:inline-flex;align-items:center;gap:6px;color:var(--text)}
+.legende-dir .leg i{width:9px;height:9px;border-radius:50%;display:inline-block;flex:none}
 .presets{display:grid;grid-template-columns:repeat(4,90px);gap:8px}
 .msg-champ{color:#ff8e7e;font-size:13px;margin-top:6px;min-height:0}.msg-champ:empty{display:none}
 .soldats{display:flex;flex-wrap:wrap;gap:10px}
@@ -867,7 +870,7 @@ function choixCotes(valeur, choisir){
   return el("div",{style:"display:flex;gap:10px;align-items:center;flex-wrap:wrap"}, boite, aide);
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
-const VERSION = "2026-12-04-pause2";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2026-12-04-battues1";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
 const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null};      // formulaires en cours
 const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false};
@@ -1135,8 +1138,19 @@ const NOMS_QUARTS = {hg:"Haut gauche", hd:"Haut droite", bg:"Bas gauche", bd:"Ba
 const FLECHES = {hg:"↖", hd:"↗", bg:"↙", bd:"↘"};
 const ANGLES_QUARTS = {hg:[180,270], hd:[270,360], bd:[0,90], bg:[90,180]};   // à l'écran, y vers le bas comme la carte du jeu
 const DIR_TAILLE = 400, DIR_CENTRE = 200, DIR_VUE = 520, DIR_ECHELLE = 190 / DIR_VUE;   // 520 cases du château au bord du dessin
-let cartesFort = null;                 // positions déjà lues (carte_forteresses.json, sur ce PC), demandées une fois
+let cartesFort = null;                 // positions déjà lues (carte_forteresses.json, sur ce PC), redemandées toutes les minutes
 const tauxDirections = new Map();      // royaume -> mise à jour des taux de réussite (appelée avec l'état du bot)
+const pointsDirections = new Map();    // royaume -> mise à jour des points (04/12 : délais de plus de 24 h, relus par le bot)
+const DELAI_LONG = 86400 + 600;        // plus de 24 h de délai sur la carte = forteresse battue par toi ces derniers jours
+function rafraichirCartesFort(){       // 04/12 : la carte suit les relectures des zones (toutes les 5 min quand le bot tourne)
+  if(!document.querySelector(".directions")) return;
+  fetch("/api/carte-forteresses").then(r => r.json()).then(d => {
+    if(!d || typeof d !== "object") return;
+    cartesFort = d;
+    for(const [k, f] of pointsDirections) if(d[k]) f(d[k]);
+  }).catch(() => {});
+}
+setInterval(rafraichirCartesFort, 60000);
 function distancesValides(d){ return !!d && QUARTS.every(q => Number.isInteger(d[q]) && d[q] >= 1 && d[q] <= 500); }
 function chargerCartesFort(){
   if(cartesFort) return;
@@ -1179,11 +1193,19 @@ function panneauDirections(k, b, majResume){
   for(const q of QUARTS){ secteurs[q] = svgEl("path",{style:"fill:" + COULEURS[k] + ";fill-opacity:.13"}); svg.append(secteurs[q]); }
   svg.append(svgEl("line",{x1:0, y1:DIR_CENTRE, x2:DIR_TAILLE, y2:DIR_CENTRE, style:"stroke:var(--muted);stroke-opacity:.55"}),
              svgEl("line",{x1:DIR_CENTRE, y1:0, x2:DIR_CENTRE, y2:DIR_TAILLE, style:"stroke:var(--muted);stroke-opacity:.55"}));
-  const points = src ? carte.forteresses.map(([x, y]) => {
-    const dx = x - src[0], dy = y - src[1];
-    const c = svgEl("circle",{cx:(DIR_CENTRE + dx * DIR_ECHELLE).toFixed(1), cy:(DIR_CENTRE + dy * DIR_ECHELLE).toFixed(1), r:2.4});
-    svg.append(c); return {q:quartDe(dx, dy), d:Math.hypot(dx, dy), c};
-  }) : [];
+  const groupe = svgEl("g"); svg.append(groupe);
+  let points = [];
+  function placerPoints(ct){             // ct : carte du royaume (positions + longs délais)
+    const ch = ct && ct.chateau;
+    const fins = new Map((ct && ct.longues || []).map(([x, y, f]) => [x + "," + y, f]));
+    groupe.replaceChildren();
+    points = ch ? ct.forteresses.map(([x, y]) => {
+      const dx = x - ch[0], dy = y - ch[1];
+      const c = svgEl("circle",{cx:(DIR_CENTRE + dx * DIR_ECHELLE).toFixed(1), cy:(DIR_CENTRE + dy * DIR_ECHELLE).toFixed(1), r:2.4});
+      groupe.append(c); return {q:quartDe(dx, dy), d:Math.hypot(dx, dy), c, fin:fins.get(x + "," + y) || 0};
+    }) : [];
+  }
+  placerPoints(carte);
   for(const q of QUARTS){
     arcs[q] = svgEl("path",{fill:"none", "stroke-width":3, "stroke-linecap":"round", style:"stroke:" + COULEURS[k]});
     poignees[q] = svgEl("circle",{r:7, "stroke-width":2, style:"fill:" + COULEURS[k] + ";stroke:var(--bg)"});
@@ -1200,9 +1222,12 @@ function panneauDirections(k, b, majResume){
       el("label",{}, champs[q], "cases"), nombres[q], alertes[q], taux[q]);
   }
   function maj(){
-    const n = {hg:0, hd:0, bg:0, bd:0};
-    for(const p of points){ const dedans = p.d <= b.distances[p.q]; if(dedans) n[p.q]++;
-      p.c.style.cssText = dedans ? "fill:" + COULEURS[k] : "fill:var(--dim);fill-opacity:.55"; }
+    const n = {hg:0, hd:0, bg:0, bd:0}, nl = {hg:0, hd:0, bg:0, bd:0}, maintenant = Date.now() / 1000;
+    for(const p of points){ const dedans = p.d <= b.distances[p.q], longue = p.fin - maintenant > DELAI_LONG;
+      if(dedans){ n[p.q]++; if(longue) nl[p.q]++; }
+      p.c.style.cssText = longue ? "fill:var(--battue)" + (dedans ? "" : ";fill-opacity:.4")
+        : dedans ? "fill:" + COULEURS[k] : "fill:var(--dim);fill-opacity:.55";
+      p.c.setAttribute("r", longue && dedans ? 3.6 : 2.4); }
     for(const [i, q] of QUARTS.entries()){
       const r = b.distances[q], am = (ANGLES_QUARTS[q][0] + ANGLES_QUARTS[q][1]) / 2;
       secteurs[q].setAttribute("d", cheminQuart(q, r, true)); arcs[q].setAttribute("d", cheminQuart(q, r, false));
@@ -1210,13 +1235,15 @@ function panneauDirections(k, b, majResume){
       let [lx, ly] = pointArc(r + 20 / DIR_ECHELLE, am); lx = Math.min(DIR_TAILLE - 18, Math.max(18, lx)); ly = Math.min(DIR_TAILLE - 10, Math.max(10, ly));
       etiquettes[q].setAttribute("x", lx.toFixed(1)); etiquettes[q].setAttribute("y", ly.toFixed(1)); etiquettes[q].textContent = r;
       if(document.activeElement !== champs[q]) champs[q].value = r;
-      nombres[q].textContent = src ? n[q] + " forteresse" + (n[q] > 1 ? "s" : "") + " connue" + (n[q] > 1 ? "s" : "") + " dans ce quart" : "";
+      nombres[q].textContent = src ? n[q] + " forteresse" + (n[q] > 1 ? "s" : "") + " connue" + (n[q] > 1 ? "s" : "") + " dans ce quart"
+        + (nl[q] ? ", dont " + nl[q] + " battue" + (nl[q] > 1 ? "s" : "") + " par toi (plus de 24\u00a0h)" : "") : "";
       alertes[q].textContent = lue && r > lue[i] ? "Carte lue jusqu'à " + lue[i] + " cases ici : le reste sera lu au lancement." : "";
     }
     majResume();
   }
   function majTaux(){ for(const q of QUARTS) taux[q].textContent = texteTaux(k, q); }
   tauxDirections.set(k, majTaux);
+  pointsDirections.set(k, ct => { if(src && ct.chateau && ct.chateau[0] === src[0] && ct.chateau[1] === src[1]){ placerPoints(ct); maj(); } });
   let glisse = null;
   const versCases = ev => { const p = svg.getBoundingClientRect();
     return [((ev.clientX - p.left) * DIR_TAILLE / p.width - DIR_CENTRE) / DIR_ECHELLE, ((ev.clientY - p.top) * DIR_TAILLE / p.height - DIR_CENTRE) / DIR_ECHELLE]; };
@@ -1231,9 +1258,13 @@ function panneauDirections(k, b, majResume){
   const note = !src ? "La carte de ce royaume n'a pas encore été lue : les forteresses apparaîtront ici après le premier lancement."
     : "Points : forteresses déjà vues sur la carte" + (lue ? " (lue jusqu'à " + (new Set(lue).size === 1 ? lue[0] + " cases" : Math.min(...lue) + " à " + Math.max(...lue) + " cases") + ")" : "")
       + " ; en couleur, celles qui sont dans la distance choisie.";
+  const pastille = (c, t) => el("span",{class:"leg"}, el("i",{style:"background:" + c}), t);
+  const legende = src ? el("p",{class:"note legende-dir"}, pastille(COULEURS[k], "dans la distance"),
+    pastille("var(--battue)", "battue par toi : encore plus de 24 h de délai"), pastille("var(--dim)", "hors distance"),
+    el("span",{}, "Mis à jour à chaque relecture des zones (toutes les 5 min quand le bot tourne).")) : null;
   return el("div",{class:"directions"}, svg, el("div",{class:"cote"},
     el("p",{class:"note"}, "Appuie dans un quart et fais glisser pour régler sa distance (ou écris-la). Haut = nord de la carte du jeu."),
-    el("div",{class:"quarts-reglages"}, ...QUARTS.map(q => cartes[q])), el("p",{class:"note"}, note)));
+    el("div",{class:"quarts-reglages"}, ...QUARTS.map(q => cartes[q])), el("p",{class:"note"}, note), legende));
 }
 function dessinerFort(){
   const s = etat.forteresses;
