@@ -107,6 +107,20 @@ qu'une attaque envoyée par la page du jeu, réponse acceptée par le serveur). 
   attaques) et le commandant qui était gardé pour elle est rendu aux autres modules s'il n'est plus utile. Tours lev max
   et nomades/samouraïs gardent leur cible (choisie par toi).
 
+**Soutiens envoyés à la main** (pendant la pause ou non, 04/12) : reconnus de la même façon (même commandant et même
+château qu'un soutien envoyé par la page du jeu). Console :
+`SOUTIEN ENVOYE A LA MAIN : commandant 5 -> chateau vert (x,y), trajet 2 min 16 s, stationnement 12 h 00 min. Le bot ne le rappelle jamais...`
+- **le bot ne rappelle jamais un soutien que tu as envoyé** : c'est toi qui le rappelles (ou il rentre seul à la fin du
+  stationnement choisi dans le jeu). La défense et le Khan ne rappellent que les soutiens qu'ils ont envoyés eux-mêmes
+  (ils ne connaissent que les mouvements de leurs propres envois), et la réponse du jeu à ton soutien n'est plus donnée
+  aux modules (la défense ne peut pas la prendre pour la sienne) ;
+- le **commandant** est pris jusqu'à son retour : aller + stationnement + retour (12 h si le jeu ne donne pas la durée).
+  Si tu le **rappelles dans le jeu**, le bot le voit et il est de nouveau utilisable à son vrai retour
+  (`commandant 5 (soutien envoye a la main) : rappele, de nouveau libre dans 1 min 12 s`) ;
+- s'il était gardé pour les forteresses, un autre commandant est gardé à sa place, comme pour une attaque.
+- Limite : un soutien envoyé quand le bot ne tournait pas n'est pas connu ; si le bot essaie ce commandant, le jeu répond
+  « déjà utilisé » et il est mis de côté 10 min avant un nouvel essai (rien n'est perdu, la cible passe à un autre).
+
 Plus aucune confirmation : dès que le bot est lancé, les modules attaquent tout seuls (`--confirmer` pour redemander **OUI** avant la première attaque de chaque module, pour une vérification).
 
 ## Priorité : les forteresses d'abord
@@ -164,7 +178,7 @@ Puis l'ajouter à la liste `MODULES` en haut de `src/bot.py` : il apparaît dans
 
 ## À valider sur le vrai jeu
 
-- Pause, réponses cachées, château rouvert, attaques à la main (04/12) : testés dans un vrai Chrome avec un faux socket
+- Pause, réponses cachées, château rouvert, attaques et soutiens à la main (04/12) : testés dans un vrai Chrome avec un faux socket
   (messages binaires lus par FileReader comme le jeu) et sur un faux jeu ; à vérifier sur le vrai jeu : plus aucune fenêtre
   d'attaque ouverte par le bot, vue qui ne saute plus de château, décorations posées dans le château affiché.
 

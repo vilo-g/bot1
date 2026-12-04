@@ -290,7 +290,16 @@ function(motif) {
             try {                               // 04/12 : attaque lancee a la main (commandant et cible seulement)
               const j = JSON.parse(d.slice(d.indexOf('%cra%1%') + 7, d.lastIndexOf('%')));
               const b = (globalThis.__ggeCraJ = globalThis.__ggeCraJ || []);
-              b.push({lid: j.LID, kid: j.KID, tx: j.TX, ty: j.TY});
+              b.push({c: 'cra', lid: j.LID, kid: j.KID, tx: j.TX, ty: j.TY});
+              if (b.length > 50) b.splice(0, b.length - 50);
+            } catch (e) {}
+          }
+          const ms = d.match(/^%xt%[^%]+%(cds|mcm)%1%(.*)%$/s);
+          if (ms) {
+            try {                               // 04/12 : soutien envoye / rappele a la main (commandant, cible, mouvement)
+              const j = JSON.parse(ms[2]);
+              const b = (globalThis.__ggeCraJ = globalThis.__ggeCraJ || []);
+              b.push(ms[1] === 'cds' ? {c: 'cds', lid: j.LID, tx: j.TX, ty: j.TY} : {c: 'mcm', mid: j.MID});
               if (b.length > 50) b.splice(0, b.length - 50);
             } catch (e) {}
           }
@@ -341,8 +350,9 @@ class Jeu:
         self.cacher_reponses = True  # 04/12 : le jeu ne voit pas les reponses aux demandes adi / abi / jca du bot
         self.geste = None            # 04/12 : heure du dernier clic / touche du joueur dans la page du jeu (pause des modules)
         self.suivre_joueur = False   # lanceur : reconnaitre les attaques lancees a la main (envois_joueur)
-        self.envois_joueur = []      # attaques lancees a la main : {"t","lid","kid","x","y","type","tt"} (lues par le lanceur)
-        self._cra_client = []        # (heure, lid, kid, x, y) : demandes cra du jeu pas encore rapprochees d'une reponse
+        self.envois_joueur = []      # attaques lancees a la main : {"t","lid","kid","x","y","type","tt"} (lues par le lanceur) ;
+                                     # soutiens : idem + "genre": "soutien", "mid", "twd" ; rappels : {"genre": "rappel", "mid", "lid", "tt"}
+        self._cra_client = []        # (heure, lid, kid, x, y, commande, mid) : demandes cra / cds / mcm du jeu pas encore rapprochees d'une reponse
         self.refus_jeu = []          # 04/12 : demandes faites dans la page du jeu refusees par le serveur {"c","code","d"} (journal)
         self.nb_jca = 0              # change a chaque chateau ouvert par le bot ou rouvert pour le joueur : un module qui croit
                                      # "son" chateau encore ouvert (achats) le rouvre si ce nombre a change
@@ -441,7 +451,8 @@ class Jeu:
                 t = time.time()
                 for c in v.get("c") or []:
                     if isinstance(c, dict):
-                        self._cra_client.append((t, c.get("lid"), c.get("kid"), c.get("tx"), c.get("ty")))
+                        self._cra_client.append((t, c.get("lid"), c.get("kid"), c.get("tx"), c.get("ty"), c.get("c") or "cra",
+                                                 c.get("mid")))
         else:
             textes = v or []                          # (ancien format : liste des messages seulement)
         for texte in textes:
@@ -452,7 +463,7 @@ class Jeu:
                     d = json_ou_none(msg[2])
                     if isinstance(d, dict) and isinstance(d.get("GE"), list):
                         self.effets_boostes = (time.time(), d["GE"])
-                joueur = msg[0] == "cra" and self._envoi_du_joueur(msg)
+                joueur = msg[0] in ("cra", "cds", "mcm") and self._envoi_du_joueur(msg)
                 for f in self.ecouteurs:
                     try:
                         f(msg)
@@ -462,8 +473,10 @@ class Jeu:
                     self.recus.append(msg)
 
     def _envoi_du_joueur(self, msg):
-        """04/12 : reponse cra acceptee (code 0) d'une attaque lancee A LA MAIN dans la page du jeu ? (meme commandant, meme
-        cible qu'une demande cra envoyee par le jeu, pas par le bot). Si oui, elle est notee dans envois_joueur -> True."""
+        """04/12 : reponse acceptee (code 0) a une demande faite A LA MAIN dans la page du jeu, pas par le bot ? Rapprochee de la
+        demande du jeu : cra (attaque) et cds (soutien) par le meme commandant et la meme cible, mcm (rappel) par le meme
+        mouvement. Si oui, elle est notee dans envois_joueur -> True (elle n'est pas donnee aux modules : la defense attend ses
+        propres reponses cds / mcm et ne doit jamais prendre celles du joueur)."""
         if not self._cra_client:
             return False
         t = time.time()
@@ -471,22 +484,34 @@ class Jeu:
         if msg[1] != 0:
             return False
         d = json_ou_none(msg[2])
-        aam = d.get("AAM") if isinstance(d, dict) else None
-        m = aam.get("M") if isinstance(aam, dict) else None
-        um = aam.get("UM") if isinstance(aam, dict) else None
+        a = d.get("AAM" if msg[0] == "cra" else "A") if isinstance(d, dict) else None
+        m = a.get("M") if isinstance(a, dict) else None
+        um = a.get("UM") if isinstance(a, dict) else None
         lord = um.get("L") if isinstance(um, dict) else None
-        if not isinstance(m, dict) or not isinstance(lord, dict):
+        if not isinstance(m, dict):
+            return False
+        lid = lord.get("ID") if isinstance(lord, dict) else None
+        nombre = lambda v: v if isinstance(v, (int, float)) and not isinstance(v, bool) else 0      # noqa: E731
+        if msg[0] == "mcm":                                 # rappel : le mouvement de retour (meme MID que le soutien)
+            mid = m.get("MID")
+            for c in self._cra_client:
+                if c[5] == "mcm" and c[6] == mid and mid is not None:
+                    self._cra_client.remove(c)
+                    self.envois_joueur.append({"t": t, "genre": "rappel", "mid": mid, "lid": lid,
+                                               "tt": max(0, nombre(m.get("TT")) - nombre(m.get("PT")))})
+                    return True
             return False
         ta = m.get("TA") if isinstance(m.get("TA"), list) else []
-        if len(ta) < 3:
+        if not isinstance(lord, dict) or len(ta) < 3:
             return False
-        lid, kid, x, y = lord.get("ID"), m.get("KID"), ta[1], ta[2]
+        kid, x, y = m.get("KID"), ta[1], ta[2]
         for c in self._cra_client:
-            if c[1] == lid and c[3] == x and c[4] == y and c[2] in (None, kid):
+            if c[5] == msg[0] and c[1] == lid and c[3] == x and c[4] == y and c[2] in (None, kid):
                 self._cra_client.remove(c)
-                tt = m.get("TT")
-                self.envois_joueur.append({"t": t, "lid": lid, "kid": kid, "x": x, "y": y, "type": ta[0],
-                                           "tt": tt if isinstance(tt, (int, float)) and not isinstance(tt, bool) else 0})
+                env = {"t": t, "lid": lid, "kid": kid, "x": x, "y": y, "type": ta[0], "tt": nombre(m.get("TT"))}
+                if msg[0] == "cds":
+                    env.update(genre="soutien", mid=m.get("MID"), twd=nombre(um.get("TWD")))
+                self.envois_joueur.append(env)
                 return True
         return False
 
