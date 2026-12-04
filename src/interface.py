@@ -52,7 +52,7 @@ DOSSIER_IMAGES = os.path.join(ICI, "images")
 NOMS_UNITES = {215: "Vierge à bouclier", 2069: "Guerrier à arc court relique", 2029: "Guerrier à hache relique",
                6: "Frondeur vétéran", 35: "Lanceur de kunai renégat",
                10: "Horreur mortelle vétéran", 9: "Horreur démoniaque vétéran"}     # noms avec accents pour la page
-VERSION = "2026-12-04-pause1"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
+VERSION = "2026-12-04-pause2"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
 ETAT_PERIME = 30            # secondes : sans nouvelle du bot depuis plus longtemps, on le considere arrete
 JOURNAUX = {"bot": lambda: bot.FICHIER_CONSOLE, "tours": lambda: tours.FICHIER_JOURNAL,
             "forteresses": lambda: forteresses.FICHIER_JOURNAL}
@@ -481,7 +481,8 @@ def normaliser_defense(data, ancienne=None):
     """Reglages du module defense -> rubrique "defense", ou ErreurSaisie."""
     ancienne = ancienne if isinstance(ancienne, dict) else {}
     erreurs = []
-    cfg = {k: v for k, v in ancienne.items() if k not in ("seuil", "porte", "secondes_porte", "commandants_royaumes", "min_par_type")}
+    cfg = {k: v for k, v in ancienne.items() if k not in ("seuil", "porte", "secondes_porte", "commandants_royaumes", "min_par_type",
+                                                          "reprise", "reprise_secondes")}
     mp = _entier(data.get("min_par_type", defense.MIN_PAR_TYPE), "Soldats minimum par type", 1, defense.SEUIL_MAX, erreurs)
     if mp is not None:
         cfg["min_par_type"] = mp
@@ -499,6 +500,13 @@ def normaliser_defense(data, ancienne=None):
     if sp is not None:
         cfg["secondes_porte"] = sp
     cfg["porte"] = bool(data.get("porte"))
+    if not isinstance(data.get("reprise", True), bool):
+        erreurs.append("Reprendre la main quand tu joues : oui ou non.")
+    cfg["reprise"] = data.get("reprise", True) is not False          # 04/12 : attaque qui apparait pendant que le joueur joue
+    rs = _entier(data.get("reprise_secondes", defense.REPRISE_SECONDES), "Reprise de la main (secondes)", defense.REPRISE_MIN,
+                 defense.REPRISE_MAX, erreurs)
+    if rs is not None:
+        cfg["reprise_secondes"] = rs
     cfg["commandants"] = []
     if not erreurs and not defense.config_valide(cfg):
         erreurs.append("Configuration incomplète.")

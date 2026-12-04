@@ -82,18 +82,41 @@ PAUSE_ATTENTE = 2                       # s entre deux tests d'internet pendant 
 
 # Pause quand le joueur joue dans la fenetre du jeu (04/12)
 PAUSE_JOUEUR = 60                       # s sans clic ni touche du joueur dans la page du jeu avant la reprise des modules
-MODULES_PENDANT_PAUSE = ("defense", "khan")   # continuent pendant la pause : proteger les chateaux, Khan a l'heure
+MODULES_PENDANT_PAUSE = ("khan",)       # continue pendant la pause (Khan a l'heure). La defense attend aussi (le joueur
+                                        # defend lui-meme), sauf une attaque qui apparait au dernier moment (reprend_la_main)
 REGARD_PAUSE = 1.0                      # s au plus entre deux regards (clics du joueur, attaques lancees a la main)
 LISTE_COMMANDANTS_VALIDE = 600          # s : liste des commandants du jeu (gli) relue au plus toutes les 10 min
 NOMS_TYPES_CIBLES = {2: "tour", 11: "forteresse", 21: "camp", 34: "camp"}
 NOMS_EN_PAUSE = {"defense": "la defense", "khan": "le Khan"}
 
 
-def texte_continuent(noms):
-    """["defense", "khan"] -> " (la defense et le Khan continuent)" ; [] -> ""."""
-    if not noms:
-        return ""
-    return " (%s continue%s)" % (" et ".join(NOMS_EN_PAUSE.get(n, n) for n in noms), "nt" if len(noms) > 1 else "")
+def texte_continuent(noms, entrees=()):
+    """["khan"] -> " (le Khan continue)" ; [] -> "" ; + ce que chaque module dit de lui pendant la pause (texte_pause :
+    defense, 04/12)."""
+    morceaux = []
+    if noms:
+        morceaux.append("%s continue%s" % (" et ".join(NOMS_EN_PAUSE.get(n, n) for n in noms), "nt" if len(noms) > 1 else ""))
+    for e in entrees:
+        f = getattr(e.module, "texte_pause", None)
+        if f is not None and e.arrete is None:
+            try:
+                t = f()
+            except Exception:
+                t = None
+            if t:
+                morceaux.append(t)
+    return " (%s)" % " ; ".join(morceaux) if morceaux else ""
+
+
+def reprend_la_main(e):
+    """Pendant que le joueur joue : le module doit-il quand meme passer ? (defense : attaque apparue au dernier moment)"""
+    f = getattr(e.module, "reprend_la_main", None)
+    if f is None or e.arrete is not None:
+        return False
+    try:
+        return bool(f())
+    except Exception:
+        return False
 
 
 # ============================================================================== choix des modules
@@ -265,7 +288,8 @@ async def passage_surveille(e, vivante=None, sortie=print, arret=None, garde=Non
 
 class PauseJoueur:
     """04/12 : le joueur joue dans la fenetre du jeu (clic, toucher, touche, molette dans la page) : les modules s'arretent
-    entre deux actions et reprennent PAUSE_JOUEUR s apres son dernier geste ; la defense et le Khan continuent.
+    entre deux actions et reprennent PAUSE_JOUEUR s apres son dernier geste ; le Khan continue ; la defense attend aussi,
+    sauf pour une attaque qui apparait au dernier moment (option de la defense : le bot reprend la main pour ce chateau).
       - au debut de la pause, le serveur est remis sur le chateau affiche dans le jeu (le bot ouvre d'autres chateaux :
         decorations, recrutement du joueur allaient dans le dernier chateau ouvert par le bot), et de nouveau apres un
         passage de la defense ou du Khan qui en a ouvert un autre ;
@@ -309,7 +333,7 @@ class PauseJoueur:
             pass
 
     async def regarder(self, entrees):
-        """A chaque tour de l'ordonnanceur -> True si les modules (sauf defense et Khan) sont en pause."""
+        """A chaque tour de l'ordonnanceur -> True si les modules (sauf le Khan) sont en pause."""
         try:
             if self.active or getattr(self.jeu, "envois_joueur", None):
                 await self.jeu.relever()        # gestes, attaques lancees a la main, messages du jeu
@@ -325,7 +349,7 @@ class PauseJoueur:
             continuent = [e.nom for e in entrees if e.nom in self.permis and e.arrete is None]
             self.sortie("")
             self.sortie("PAUSE : tu joues dans la fenetre du jeu. Les modules s'arretent%s ; reprise %s apres ton dernier clic."
-                        % (texte_continuent(continuent), duree(self.duree)))
+                        % (texte_continuent(continuent, entrees), duree(self.duree)))
             self.rouverts = 0
             await self.rouvrir()
         elif not pause and self.active:
@@ -338,7 +362,8 @@ class PauseJoueur:
         return self.active
 
     async def apres_passage(self, e):
-        """Pendant la pause, la defense ou le Khan ont pu ouvrir un autre chateau : on rouvre celui du jeu."""
+        """Pendant la pause, le Khan ou la defense (attaque au dernier moment) ont pu ouvrir un autre chateau : on rouvre celui
+        du jeu."""
         if self.active:
             await self.rouvrir()
 
@@ -461,7 +486,8 @@ async def ordonnancer(entrees, horloge=time.time, dormir=asyncio.sleep, vivante=
                       sortie=print, arret=None, battement=None, pause=None):
     """Fait tourner les modules chacun a son tour jusqu'a Ctrl+C, la duree demandee, le nombre d'attaques demande,
     ou l'arret de tous les modules. Un module qui s'arrete (plus de soldat, refus du serveur...) n'arrete pas les autres.
-    pause (PauseJoueur, 04/12) : quand le joueur joue dans la fenetre du jeu, seuls la defense et le Khan passent.
+    pause (PauseJoueur, 04/12) : quand le joueur joue dans la fenetre du jeu, seuls le Khan et un module qui reprend la main
+    (defense : attaque apparue au dernier moment) passent.
     Renvoie la raison de la fin : "arret", "duree", "max_attaques" ou "plus_de_module" (connexion coupee : ArretModule
     "SESSION COUPEE ...")."""
     fin = horloge() + duree_max if duree_max else None
@@ -502,7 +528,7 @@ async def ordonnancer(entrees, horloge=time.time, dormir=asyncio.sleep, vivante=
             except Exception as ex:
                 pause = _pause_en_panne(pause, ex, sortie)
             t = horloge()
-        possibles = [x for x in actives if x.nom in pause.permis] if en_pause else actives
+        possibles = [x for x in actives if x.nom in pause.permis or reprend_la_main(x)] if en_pause else actives
         # modules a faire passer maintenant : leur heure est venue, ou ils ont une urgence ; le plus prioritaire d'abord
         prets = [x for x in possibles if x.prochain <= t or x.urgent(t)]
         # 16/11 : le module Khan est prioritaire et ne doit pas etre gene. Quand il a quelque chose a faire bientot (attaque du
@@ -1002,7 +1028,7 @@ async def principal(args):
                         else:
                             sortie("  - tu peux jouer dans la fenetre du jeu : des ton 1er clic, les modules se mettent en pause%s et "
                                    "reprennent %s apres ton dernier clic ; tes attaques a la main sont reconnues."
-                                   % (texte_continuent(continuent), duree(PAUSE_JOUEUR)))
+                                   % (texte_continuent(continuent, entrees), duree(PAUSE_JOUEUR)))
                     reste = None
                     if fin_voulue is not None:
                         reste = fin_voulue - time.time()
