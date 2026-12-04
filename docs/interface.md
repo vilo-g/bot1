@@ -8,7 +8,7 @@ coupe pas le bot.
 
 | Page | Contenu |
 |------|---------|
-| Tableau de bord | état du bot (arrêté / connexion / en marche / **en pause : tu joues**, depuis quand, attaques par module), choix des modules, durée, nombre d'attaques maximum, simulation, écran allumé, relance après une coupure, **pause quand je joue dans la fenêtre du jeu** (04/12, voir `docs/lanceur.md`), **Démarrer** / **Arrêter proprement** |
+| Tableau de bord | état du bot (arrêté / connexion / en marche / **en pause : tu joues**, depuis quand, attaques par module), choix des modules, durée, écran allumé, relance après une coupure, **pause quand je joue dans la fenêtre du jeu** et **reprise après mon dernier clic** (secondes, 10 au moins ; 04/12, voir `docs/lanceur.md`), **Démarrer** / **Arrêter proprement**. Le nombre d'attaques maximum et la simulation ne sont plus dans l'interface (04/12 ; toujours possibles en console : `--max-attaques`, `--simulation`) |
 | Compte | nom du compte et mot de passe (enregistrés sur ce PC, mot de passe chiffré par Windows), bouton pour effacer le mot de passe, copie du bot pour un ami |
 | Tours | commandants, royaumes (vert, sables, glacier, feu) et pour chacun : mode, côtés ou présélections, échelles, cheval, **soldats** (images, fenêtre de choix, ordre modifiable), distance maximale (multiples de 10) |
 | Forteresses | commandants, réservation des commandants communs (secondes, maximum), royaumes (sables, glacier, feu) et pour chacun : mode, côtés ou présélections, cheval, vagues à remplir, distance maximale, ou **distance par direction** (02/12 : 4 quarts autour du château, arcs à faire glisser sur un dessin avec les forteresses déjà lues, taux de réussite par quart) |
@@ -16,7 +16,7 @@ coupe pas le bot.
 
 Le journal (attaques en or, erreurs en rouge, réservation / priorité en bleu ; étiquettes `TOURS` / `FORT`) est dans la
 page **Journal**. En haut à droite : l'état du bot (**Arrêté**, **Connexion**, **Travaille**, **Pause** quand tu joues dans
-la fenêtre du jeu : heure de reprise prévue, 1 min après ton dernier clic).
+la fenêtre du jeu : heure de reprise prévue, le délai choisi après ton dernier clic).
 
 ## Enregistrer
 

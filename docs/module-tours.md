@@ -175,7 +175,7 @@ et le commandant est libre dès son retour (tout de suite s'il est déjà au ch�
 cible redevient libre, lui reste pris jusqu'à son retour. Sans réponse du jeu, les armées notées sont gardées telles quelles.
 
 Pendant que le bot tourne (04/12, voir `docs/lanceur.md`) : quand tu joues dans la fenêtre du jeu, le module se met en pause
-entre deux attaques (une attaque en préparation n'est pas envoyée) et reprend 1 min après ton dernier clic. Les infos `adi`
+entre deux attaques (une attaque en préparation n'est pas envoyée) et reprend après le délai choisi (60 s par défaut). Les infos `adi`
 demandées par le bot n'ouvrent plus de fenêtre d'attaque dans le jeu. Une attaque que tu lances à la main est reconnue : son
 commandant n'est pas repris avant son retour, et la tour attaquée est laissée de côté jusqu'à l'arrivée de ton armée
 (+ 90 s) ; console `tour feu (x,y) : attaque lancee a la main, le bot ne l'attaque pas ...`.
