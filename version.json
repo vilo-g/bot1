@@ -3,6 +3,9 @@
   "date": "04/12/2026",
   "nouveautes": [
     "Tours : déplacement accéléré. Au lancement, le bot vérifie s'il est déjà actif aujourd'hui (acheté par le bot ou à la main). Si oui, il ne s'en occupe plus jusqu'à 8 h 30, au lieu de redemander le prix toutes les 5 minutes ; sinon, il l'achète dès qu'il est proposé.",
-    "Relance après une coupure : quand la liaison entre le bot et Chrome se coupe d'un coup (PC en veille, changement de wifi, Chrome fermé), tout le bot se reconnecte et relance tous les modules. Avant, les modules qui parlaient à Chrome à ce moment-là s'arrêtaient sur une « erreur inattendue » et n'étaient pas relancés."
+    "Relance après une coupure : quand la liaison entre le bot et Chrome se coupe d'un coup (PC en veille, changement de wifi, Chrome fermé), tout le bot se reconnecte et relance tous les modules. Avant, les modules qui parlaient à Chrome à ce moment-là s'arrêtaient sur une « erreur inattendue » et n'étaient pas relancés.",
+    "Plus de fenêtres d'attaque : les infos d'attaque demandées par le bot (tours, forteresses) n'ouvrent plus de fenêtre dans le jeu, et la vue du jeu ne saute plus au château ouvert par le bot (recrutement, achats, défense).",
+    "Tu peux jouer dans la fenêtre du jeu pendant que le bot tourne : dès ton premier clic, les modules se mettent en pause (la défense et le Khan continuent) et reprennent 1 min après ton dernier clic. Le serveur est remis sur le château affiché dans le jeu : tes décorations, recrutements… vont dans le bon château. Case « Pause quand je joue » sur la page d'accueil (cochée par défaut).",
+    "Attaques lancées à la main reconnues : le commandant n'est pas repris par le bot avant son retour (s'il était gardé pour les forteresses, un autre est gardé à sa place), et la cible (tour, forteresse, camp) n'est plus attaquée par le bot ; le commandant gardé pour cette forteresse est rendu s'il n'est plus utile."
   ]
 }

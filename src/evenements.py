@@ -1354,6 +1354,7 @@ class ModuleCorbeaux(tours.ModuleTours):
     NOM_MODULE = "NOMADES"         # = LANCEUR_CLE du module Evenements : priorite et reservations du lanceur commun
     NOM_CIBLE = "camp"
     ATTENTE_APRES_ATTAQUE = 60     # apres l'arrivee : le camp vaincu a disparu ; la carte est relue avant de le reprendre
+    TYPES_CIBLES = ZONES_CORBEAUX  # attaque lancee a la main sur un camp : voir cible_du_joueur (04/12)
     TEXTES = (("Aucune tour libre", "Aucun camp libre"), ("tour(s) libre(s)", "camp(s) libre(s)"), ("tours relues", "camps relus"),
               ("etaient en fait occupees", "n'etaient plus la"))
 
@@ -1583,6 +1584,8 @@ class ModuleCorbeaux(tours.ModuleTours):
                 await self.dormir(reste)
                 if self.partage.urgence_prioritaire(self.NOM_MODULE):
                     return False
+            if self.partage.en_pause(self.NOM_MODULE):
+                return False                  # 04/12 : le joueur vient de se mettre a jouer : rien n'est envoye
             await self._vider()
             await self.jeu.envoyer("cra", cra)
             self.dernier_envoi = self.horloge()

@@ -80,6 +80,21 @@ RESEAU_STABLE = 20                      # s de connexion revenue (sans nouvelle 
 RELANCES_MAX = 6                        # relances automatiques au plus en 1 h (wifi qui clignote : pas de boucle sans fin)
 PAUSE_ATTENTE = 2                       # s entre deux tests d'internet pendant la coupure
 
+# Pause quand le joueur joue dans la fenetre du jeu (04/12)
+PAUSE_JOUEUR = 60                       # s sans clic ni touche du joueur dans la page du jeu avant la reprise des modules
+MODULES_PENDANT_PAUSE = ("defense", "khan")   # continuent pendant la pause : proteger les chateaux, Khan a l'heure
+REGARD_PAUSE = 1.0                      # s au plus entre deux regards (clics du joueur, attaques lancees a la main)
+LISTE_COMMANDANTS_VALIDE = 600          # s : liste des commandants du jeu (gli) relue au plus toutes les 10 min
+NOMS_TYPES_CIBLES = {2: "tour", 11: "forteresse", 21: "camp", 34: "camp"}
+NOMS_EN_PAUSE = {"defense": "la defense", "khan": "le Khan"}
+
+
+def texte_continuent(noms):
+    """["defense", "khan"] -> " (la defense et le Khan continuent)" ; [] -> ""."""
+    if not noms:
+        return ""
+    return " (%s continue%s)" % (" et ".join(NOMS_EN_PAUSE.get(n, n) for n in noms), "nt" if len(noms) > 1 else "")
+
 
 # ============================================================================== choix des modules
 def par_nom(modules=None):
@@ -248,10 +263,205 @@ async def passage_surveille(e, vivante=None, sortie=print, arret=None, garde=Non
                 pass
 
 
+class PauseJoueur:
+    """04/12 : le joueur joue dans la fenetre du jeu (clic, toucher, touche, molette dans la page) : les modules s'arretent
+    entre deux actions et reprennent PAUSE_JOUEUR s apres son dernier geste ; la defense et le Khan continuent.
+      - au debut de la pause, le serveur est remis sur le chateau affiche dans le jeu (le bot ouvre d'autres chateaux :
+        decorations, recrutement du joueur allaient dans le dernier chateau ouvert par le bot), et de nouveau apres un
+        passage de la defense ou du Khan qui en a ouvert un autre ;
+      - une attaque lancee a la main (pendant la pause ou non) est reconnue : son commandant n'est plus pris par le bot
+        jusqu'a son retour (une reservation des forteresses passe a un autre commandant), et sa cible est laissee au joueur."""
+
+    def __init__(self, jeu, partage, sortie=print, horloge=time.time, delai=PAUSE_JOUEUR, permis=MODULES_PENDANT_PAUSE):
+        self.jeu, self.partage, self.sortie, self.horloge, self.duree = jeu, partage, sortie, horloge, delai
+        self.permis = set(permis)
+        self.active = False
+        self.debut = None
+        self.nb = 0                      # pauses depuis le lancement
+        self.lids = {}                   # identifiant d'un commandant dans le jeu -> son numero (ordre de la liste du jeu)
+        self.lids_lus = float("-inf")
+        self.manuels = {}                # (royaume, x, y) -> numero du commandant envoye a la main (son retour : message cat)
+        self.rouverts = 0                # chateau du jeu rouvert pendant cette pause (dit une seule fois)
+        partage.pause_joueur = self.en_pause
+        partage.fin_pause = lambda: self.fin_prevue() if self.active else None
+        ancien = getattr(partage, "routeur", None)
+
+        def router(payload):
+            if ancien is not None:
+                ancien(payload)
+            self._retour(payload)
+        partage.routeur = router
+        jeu.suivre_joueur = True
+
+    def en_pause(self):
+        g = getattr(self.jeu, "geste", None)
+        return g is not None and self.horloge() - g < self.duree
+
+    def fin_prevue(self):
+        g = getattr(self.jeu, "geste", None)
+        return None if g is None else g + self.duree
+
+    async def demarrer(self):
+        """Au lancement des modules : les clics faits par le bot pour la connexion ne comptent pas."""
+        try:
+            await self.jeu.oublier_gestes()
+        except (asyncio.TimeoutError, tours.T.ErreurCDP):
+            pass
+
+    async def regarder(self, entrees):
+        """A chaque tour de l'ordonnanceur -> True si les modules (sauf defense et Khan) sont en pause."""
+        try:
+            if self.active or getattr(self.jeu, "envois_joueur", None):
+                await self.jeu.relever()        # gestes, attaques lancees a la main, messages du jeu
+            else:
+                await self.jeu.lire_geste()
+        except asyncio.TimeoutError:
+            return self.active
+        pause = self.en_pause()
+        if pause and not self.active:
+            self.active, self.debut = True, self.horloge()
+            self.nb += 1
+            self.jeu.nb_jca = getattr(self.jeu, "nb_jca", 0) + 1     # le joueur peut changer de chateau
+            continuent = [e.nom for e in entrees if e.nom in self.permis and e.arrete is None]
+            self.sortie("")
+            self.sortie("PAUSE : tu joues dans la fenetre du jeu. Les modules s'arretent%s ; reprise %s apres ton dernier clic."
+                        % (texte_continuent(continuent), duree(self.duree)))
+            self.rouverts = 0
+            await self.rouvrir()
+        elif not pause and self.active:
+            self.active = False
+            self.jeu.nb_jca = getattr(self.jeu, "nb_jca", 0) + 1
+            self.sortie("REPRISE : plus de clic dans la fenetre du jeu depuis %s, les modules reprennent (pause de %s)."
+                        % (duree(self.duree), duree(self.horloge() - self.debut)))
+        if getattr(self.jeu, "envois_joueur", None):
+            await self.traiter_envois(entrees)
+        return self.active
+
+    async def apres_passage(self, e):
+        """Pendant la pause, la defense ou le Khan ont pu ouvrir un autre chateau : on rouvre celui du jeu."""
+        if self.active:
+            await self.rouvrir()
+
+    async def rouvrir(self):
+        try:
+            r = await self.jeu.rouvrir_chateau_du_joueur()
+        except asyncio.TimeoutError:
+            r = {"ok": False, "kid": None, "defaut": False}
+        if r is None:
+            return                                         # le bot n'a pas ouvert d'autre chateau : rien a faire
+        quoi = "ton chateau principal" if r.get("defaut") else "le chateau affiche dans le jeu"
+        if r.get("kid") in tours.ROYAUMES:
+            quoi += " (%s)" % tours.ROYAUMES[r["kid"]]
+        if r.get("ok"):
+            self.rouverts += 1
+            if self.rouverts == 1:
+                self.sortie("   le serveur est remis sur %s : ce que tu y fais va bien dans ce chateau." % quoi)
+        else:
+            self.sortie("   ATTENTION : %s n'a pas pu etre rouvert (pas de reponse du jeu) : change de chateau dans le jeu et "
+                        "reviens, pour etre sur d'etre au bon endroit." % quoi)
+
+    def _gardes(self):
+        res = set()
+        for f in list(getattr(self.partage, "reservations", {}).values()):
+            try:
+                res |= set(f())
+            except Exception:
+                pass
+        return res
+
+    async def _numero(self, lid):
+        """Numero du commandant (1er de la liste du jeu = 1) a partir de son identifiant ; liste relue si besoin (gli)."""
+        if lid in self.lids and self.horloge() - self.lids_lus < LISTE_COMMANDANTS_VALIDE:
+            return self.lids[lid]
+        try:
+            await self.jeu.relever()
+            self.jeu.recus[:] = [m for m in self.jeu.recus if m[0] != "gli"]
+            await self.jeu.envoyer("gli", {})
+            rep = await self.jeu.attendre("gli", 10)
+        except asyncio.TimeoutError:
+            rep = None
+        d = tours.T.json_ou_none(rep[2]) if rep and rep[1] == 0 else None
+        if isinstance(d, dict) and isinstance(d.get("C"), list):
+            self.lids = {c.get("ID"): i + 1 for i, c in enumerate(tours.positions_commandants({"gli": d})) if isinstance(c, dict)}
+            self.lids_lus = self.horloge()
+        return self.lids.get(lid)
+
+    async def traiter_envois(self, entrees):
+        """Attaques lancees a la main (Jeu.envois_joueur) : commandant pris jusqu'a son retour, cible laissee au joueur."""
+        envois = list(self.jeu.envois_joueur)
+        del self.jeu.envois_joueur[:]
+        for env in envois:
+            t = self.horloge()
+            tt = env.get("tt") or 0
+            cible = "%s %s (%s,%s)" % (NOMS_TYPES_CIBLES.get(env.get("type"), "cible"), tours.ROYAUMES.get(env.get("kid"), "?"),
+                                       env.get("x"), env.get("y"))
+            num = await self._numero(env.get("lid"))
+            if num is None:
+                self.sortie("ATTAQUE LANCEE A LA MAIN -> %s : commandant introuvable dans la liste du jeu (le bot le verra pris "
+                            "s'il essaie de l'envoyer)." % cible)
+            else:
+                avant = self._gardes()
+                fin = env.get("t", t) + 2 * tt + 15                 # aller + retour (le vrai retour : message cat a l'arrivee)
+                self.partage.libre_a[num] = max(self.partage.libre_a.get(num, 0), fin)
+                self.manuels[(env.get("kid"), env.get("x"), env.get("y"))] = num
+                utilise = sorted(nom.lower() for nom, cs in getattr(self.partage, "commandants", {}).items() if num in cs)
+                self.sortie("ATTAQUE LANCEE A LA MAIN : commandant %d -> %s, trajet %s. %s" % (
+                    num, cible, duree(tt),
+                    "Le bot ne le prend plus jusqu'a son retour (dans %s environ)." % duree(max(0, fin - t)) if utilise
+                    else "(commandant pas utilise par le bot)"))
+                if num in avant:
+                    apres = self._gardes()               # la reservation des forteresses passe a un autre commandant (affiche)
+                    self.sortie("   il etait garde pour les forteresses : %s" % (
+                        "commandant(s) %s garde(s) a sa place." % ";".join(str(p) for p in sorted(apres - avant)) if apres - avant
+                        else "un autre commandant sera garde a sa place des qu'il y en aura un de libre."))
+            for e in entrees:
+                f = getattr(e.module, "cible_du_joueur", None)
+                if f is not None and e.arrete is None:
+                    try:
+                        f(env)
+                    except Exception:
+                        pass
+
+    def _retour(self, payload):
+        """Message cat (armee arrivee) d'une attaque lancee a la main : le commandant est libre a la fin de son vrai retour."""
+        if not self.manuels:
+            return
+        d = tours.T.json_ou_none(payload) or {}
+        m = (d.get("A") or {}).get("M") or {} if isinstance(d, dict) else {}
+        sa = m.get("SA") or []
+        tt = m.get("TT")
+        if m.get("D") != 1 or len(sa) < 3 or not isinstance(tt, (int, float)):
+            return
+        kid = m.get("KID", sa[6] if len(sa) == 7 else sa[7] if len(sa) >= 8 else None)
+        cle = next((c for c in self.manuels if c[1:] == (sa[1], sa[2]) and kid in (None, c[0])), None)
+        if cle is None:
+            return
+        num = self.manuels.pop(cle)
+        self.partage.libre_a[num] = self.horloge() + tt + 1
+        self.sortie("   commandant %d (envoye a la main) : arrive sur sa cible, de nouveau libre dans %s." % (num, duree(tt + 1)))
+
+
+def _pause_en_panne(pause, ex, sortie):
+    """Erreur dans la pause du joueur : Chrome perdu -> relance comme ailleurs ; bug -> la pause s'arrete, pas le bot."""
+    if tours.T.connexion_fermee(ex):
+        raise tours.T.ConnexionChromePerdue("connexion a Chrome fermee (%s: %s)" % (type(ex).__name__, ex)) from ex
+    sortie("ATTENTION : erreur dans la pause quand tu joues (%s: %s) : plus de pause pour ce lancement, les modules continuent."
+           % (type(ex).__name__, ex))
+    for ligne in texte_erreur(ex):
+        sortie("   " + ligne)
+    try:
+        pause.partage.pause_joueur = lambda: False
+        pause.partage.fin_pause = lambda: None
+    except Exception:
+        pass
+    return None
+
+
 async def ordonnancer(entrees, horloge=time.time, dormir=asyncio.sleep, vivante=None, duree_max=None, max_attaques=None,
-                      sortie=print, arret=None, battement=None):
+                      sortie=print, arret=None, battement=None, pause=None):
     """Fait tourner les modules chacun a son tour jusqu'a Ctrl+C, la duree demandee, le nombre d'attaques demande,
     ou l'arret de tous les modules. Un module qui s'arrete (plus de soldat, refus du serveur...) n'arrete pas les autres.
+    pause (PauseJoueur, 04/12) : quand le joueur joue dans la fenetre du jeu, seuls la defense et le Khan passent.
     Renvoie la raison de la fin : "arret", "duree", "max_attaques" ou "plus_de_module" (connexion coupee : ArretModule
     "SESSION COUPEE ...")."""
     fin = horloge() + duree_max if duree_max else None
@@ -283,8 +493,18 @@ async def ordonnancer(entrees, horloge=time.time, dormir=asyncio.sleep, vivante=
         if not actives:
             sortie("Plus aucun module en marche : arret.")
             return "plus_de_module"
+        en_pause = False
+        if pause is not None:
+            try:
+                en_pause = await pause.regarder(entrees)     # le joueur joue dans la fenetre du jeu ? (04/12)
+            except tours.T.ErreurCDP:
+                raise
+            except Exception as ex:
+                pause = _pause_en_panne(pause, ex, sortie)
+            t = horloge()
+        possibles = [x for x in actives if x.nom in pause.permis] if en_pause else actives
         # modules a faire passer maintenant : leur heure est venue, ou ils ont une urgence ; le plus prioritaire d'abord
-        prets = [x for x in actives if x.prochain <= t or x.urgent(t)]
+        prets = [x for x in possibles if x.prochain <= t or x.urgent(t)]
         # 16/11 : le module Khan est prioritaire et ne doit pas etre gene. Quand il a quelque chose a faire bientot (attaque du
         # Khan qui arrive, attaque du camp en route, declenchement, salve), seuls lui et le module defense passent ; les autres
         # (recrutement, materiaux, achats, transferts) travaillent dans les moments calmes.
@@ -295,11 +515,13 @@ async def ordonnancer(entrees, horloge=time.time, dormir=asyncio.sleep, vivante=
                 continue
             prets = gardes
         if not prets:
-            prochain = min(x.prochain for x in actives)
-            pause = min(prochain - t, VERIF_SESSION if arret is None else PAUSE_MAX_ARRET)
+            prochain = min((x.prochain for x in possibles), default=t + REGARD_PAUSE)
+            sommeil = min(prochain - t, VERIF_SESSION if arret is None else PAUSE_MAX_ARRET)
+            if pause is not None:
+                sommeil = max(0.0, min(sommeil, REGARD_PAUSE))       # clics du joueur vus vite
             if fin is not None:
-                pause = min(pause, max(0.0, fin - t))
-            await dormir(pause)
+                sommeil = min(sommeil, max(0.0, fin - t))
+            await dormir(sommeil)
             continue
         e = min(prets, key=lambda x: (x.priorite, x.rang))
         en_urgence = e.prochain > t
@@ -352,6 +574,13 @@ async def ordonnancer(entrees, horloge=time.time, dormir=asyncio.sleep, vivante=
         e.prochain = horloge() + max(0.0, attente or 0.0)
         if en_urgence and e.module.nb_attaques == avant:
             e.urgence_ignoree_jusqua = horloge() + URGENCE_SANS_EFFET      # securite : pas de boucle sans fin sur une fausse urgence
+        if pause is not None and pause.active:
+            try:
+                await pause.apres_passage(e)              # defense / Khan : le chateau du jeu est rouvert si besoin
+            except tours.T.ErreurCDP:
+                raise
+            except Exception as ex:
+                pause = _pause_en_panne(pause, ex, sortie)
 
 
 # ============================================================================== lancement
@@ -370,6 +599,8 @@ def lire_args(argv=None):
     p.add_argument("--relancer-apres-coupure", action="store_true",
                    help="apres une coupure de la connexion internet, attendre qu'elle revienne puis relancer (meme session)")
     p.add_argument("--config-ok", action="store_true", help="(interface) reprendre les configurations enregistrees sans les redemander")
+    p.add_argument("--sans-pause-joueur", action="store_true",
+                   help="ne pas mettre les modules en pause quand le joueur clique dans la fenetre du jeu")
     return p.parse_args(argv)
 
 
@@ -407,6 +638,8 @@ async def demarrer(jeu, prets, args, sortie=print, lire=None):
     for m, cfg, _ in prets:
         partage.commandants[m.LANCEUR_CLE] = list(cfg["commandants"])
         partage.priorites[m.LANCEUR_CLE] = getattr(m, "LANCEUR_PRIORITE", PRIORITE_DEFAUT)
+        if m.LANCEUR_NOM in MODULES_PENDANT_PAUSE:
+            partage.permis_en_pause.add(m.LANCEUR_CLE)        # continuent quand le joueur joue (04/12)
     entrees = []
     for rang, (m, cfg, res) in enumerate(prets):
         sortie("")
@@ -499,7 +732,13 @@ def battement_etat(modules, debut, horloge=time.time, fichier=None, tous_les=3, 
             return
         dernier[0] = t
         pieces = next((getattr(e.module.partage, "pieces", None) for e in entrees if getattr(e.module, "partage", None)), None)
+        partage = next((e.module.partage for e in entrees if getattr(e.module, "partage", None) is not None), None)
+        try:
+            pause = partage.fin_pause() if partage is not None else None     # 04/12 : le joueur joue : reprise prevue a...
+        except Exception:
+            pause = None
         ecrire_etat({"etat": "en_marche", "pid": os.getpid(), "modules": modules, "debut": debut, "maj": t, "pieces": pieces,
+                     "pause": pause,
                      "achats": {e.nom: e.module.nb_achats for e in entrees if hasattr(e.module, "nb_achats")},
                      "montee": {e.nom: e.module.progres() for e in entrees if hasattr(e.module, "progres") and e.nom not in ("evenements", "khan")},
                      "evenements": {e.nom: e.module.progres() for e in entrees if hasattr(e.module, "progres") and e.nom in ("evenements", "khan")},
@@ -749,6 +988,21 @@ async def principal(args):
                     battre = battement_etat(modules, debut, compteur=compteur)
                     if entrees:
                         entrees[0].module.partage.signe_de_vie = lambda: battre(entrees)   # aussi pendant un long passage
+                    pause = None
+                    partage = next((e.module.partage for e in entrees if getattr(e.module, "partage", None) is not None), None)
+                    if partage is not None and hasattr(jeu, "lire_geste") and hasattr(jeu, "rouvrir_chateau_du_joueur"):
+                        # 04/12 : le joueur joue dans la fenetre du jeu (sans la pause : attaques a la main reconnues quand meme)
+                        sans_pause = bool(getattr(args, "sans_pause_joueur", False))
+                        pause = PauseJoueur(jeu, partage, sortie, delai=0 if sans_pause else PAUSE_JOUEUR)
+                        await pause.demarrer()
+                        continuent = [e.nom for e in entrees if e.nom in MODULES_PENDANT_PAUSE]
+                        if sans_pause:
+                            sortie("  - pas de pause quand tu joues dans la fenetre du jeu (case de l'interface) ; tes attaques a la "
+                                   "main sont reconnues.")
+                        else:
+                            sortie("  - tu peux jouer dans la fenetre du jeu : des ton 1er clic, les modules se mettent en pause%s et "
+                                   "reprennent %s apres ton dernier clic ; tes attaques a la main sont reconnues."
+                                   % (texte_continuent(continuent), duree(PAUSE_JOUEUR)))
                     reste = None
                     if fin_voulue is not None:
                         reste = fin_voulue - time.time()
@@ -756,7 +1010,7 @@ async def principal(args):
                             sortie("Duree demandee atteinte : arret et deconnexion du compte.")
                             return None
                     raison = await ordonnancer(entrees, vivante=vivante, duree_max=reste, max_attaques=args.max_attaques,
-                                               sortie=sortie, arret=arret, battement=battre)
+                                               sortie=sortie, arret=arret, battement=battre, pause=pause)
                     if raison != "plus_de_module" or arret() or await vivante():
                         return None
                     coupee = "SESSION COUPEE : plus aucun module en marche et la connexion au jeu est fermee."

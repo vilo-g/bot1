@@ -174,6 +174,12 @@ commandants, `gam` pour les mouvements ; 18/11). Attaque annulée pendant que le
 et le commandant est libre dès son retour (tout de suite s'il est déjà au château). Commandant parti ailleurs à la main : sa
 cible redevient libre, lui reste pris jusqu'à son retour. Sans réponse du jeu, les armées notées sont gardées telles quelles.
 
+Pendant que le bot tourne (04/12, voir `docs/lanceur.md`) : quand tu joues dans la fenêtre du jeu, le module se met en pause
+entre deux attaques (une attaque en préparation n'est pas envoyée) et reprend 1 min après ton dernier clic. Les infos `adi`
+demandées par le bot n'ouvrent plus de fenêtre d'attaque dans le jeu. Une attaque que tu lances à la main est reconnue : son
+commandant n'est pas repris avant son retour, et la tour attaquée est laissée de côté jusqu'à l'arrivée de ton armée
+(+ 90 s) ; console `tour feu (x,y) : attaque lancee a la main, le bot ne l'attaque pas ...`.
+
 ## Présélections (mode P)
 
 Les présélections sont enregistrées **côté serveur**. Le bot les lit au lancement avec `gas {}` (la requête du jeu à l'ouverture

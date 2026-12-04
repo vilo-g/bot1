@@ -535,6 +535,7 @@ class ModuleForteresses(tours.ModuleTours):
     NOM_CIBLE = "forteresse"
     NOM_MODULE = "FORTERESSES"
     ATTENTE_APRES_ATTAQUE = 10800 + 30    # 3 h de delai personnel apres l'arrivee (+ 30 s de marge), comme l'ancien bot
+    TYPES_CIBLES = (11,)                  # attaque lancee a la main sur une forteresse : voir cible_du_joueur (04/12)
 
     def __init__(self, jeu, cfg, sources, effets=None, appris=None, unites=None, journal=tours.JOURNAL_DEFAUT,
                  fichier_carte=CARTE_DEFAUT, communs=None, **kw):
@@ -849,6 +850,11 @@ class ModuleForteresses(tours.ModuleTours):
 
     def reserve_active(self):
         return bool(self.communs) and self._reglage_reserve()[0] > 0
+
+    def _cible_suivie(self, cle):
+        """Forteresse connue du module (dans la distance choisie) : une attaque lancee a la main dessus la retire des cibles, et
+        le commandant garde pour elle est rendu s'il n'est plus utile (forteresses_dues ne la compte plus)."""
+        return cle in self.fort
 
     def forteresses_dues(self):
         """Forteresses (royaumes actifs, pas deja engagees) attaquables maintenant ou dans moins de `secondes` secondes."""
@@ -1325,7 +1331,11 @@ class ModuleForteresses(tours.ModuleTours):
         self._attente_msg("forteresses-%s" % par_royaume, "%d forteresse(s) attaquable(s) (%s), %d commandant(s) pret(s)."
                           % (len(cands), par_royaume, len(libres)))
         for pos in libres:
+            if self.partage.en_pause(self.NOM_MODULE):
+                return 1                              # 04/12 : le joueur joue dans la fenetre du jeu : la suite apres la pause
             for _ in range(ESSAIS_PAR_COMMANDANT):
+                if self.partage.en_pause(self.NOM_MODULE):
+                    return 1
                 cand = next((c for c in cands if self.sans_stock.get(c[1], 0) <= self.horloge()), None)
                 if cand is None:
                     break

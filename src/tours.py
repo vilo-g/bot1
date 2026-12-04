@@ -1117,7 +1117,9 @@ class Partage:
       commandants    : nom du module -> liste de ses commandants (pour savoir lesquels sont communs)
       routeur        : None, ou fonction(payload) qui donne chaque message de retour (cat) a tous les modules
       priorites      : nom du module -> priorite (plus petit = plus prioritaire ; forteresses avant tours)
-      urgences       : nom du module -> fonction () -> True si ce module a une attaque a faire tout de suite"""
+      urgences       : nom du module -> fonction () -> True si ce module a une attaque a faire tout de suite
+      pause_joueur   : fonction () -> True quand le joueur joue dans la fenetre du jeu (lanceur, 04/12) : les modules
+                       s'arretent entre deux actions, sauf ceux de permis_en_pause (defense, Khan)"""
     def __init__(self):
         self.libre_a = {}
         self.dernier_envoi = float("-inf")
@@ -1132,9 +1134,24 @@ class Partage:
         self.compte = ""                   # pseudo du compte (achats une fois par jour notes par compte)
         self.pieces = None                 # pieces du compte (message gcu du jeu), None tant qu'on ne les a pas vues
         self.signe_de_vie = lambda: None   # lanceur : met a jour l'etat du bot pendant un long passage (l'interface le voit vivant)
+        self.pause_joueur = lambda: False  # lanceur (04/12) : True tant que le joueur joue dans la fenetre du jeu
+        self.fin_pause = lambda: None      # lanceur : heure prevue de la reprise (affichee dans l'interface), None hors pause
+        self.permis_en_pause = set()       # NOM_MODULE des modules qui continuent pendant cette pause (defense, Khan)
+
+    def en_pause(self, nom=None):
+        """Le joueur joue dans la fenetre du jeu (04/12) : le module `nom` s'arrete entre deux actions, sauf s'il fait partie
+        de permis_en_pause."""
+        if nom in self.permis_en_pause:
+            return False
+        try:
+            return bool(self.pause_joueur())
+        except Exception:
+            return False
 
     def urgence_prioritaire(self, nom):
         """True si un module PLUS prioritaire que `nom` a une attaque a faire tout de suite (nom doit alors s'interrompre)."""
+        if self.en_pause(nom):
+            return True                    # le joueur joue : on s'arrete ici, la suite au passage d'apres la pause
         p = self.priorites.get(nom)
         if p is None:
             return False
@@ -1154,6 +1171,7 @@ class ModuleTours:
     NOM_CIBLE = "tour"             # mot affiche devant les coordonnees de la cible
     NOM_MODULE = "TOURS"           # nom du module dans le message de demarrage
     ATTENTE_APRES_ATTAQUE = 90     # secondes, apres le trajet aller, avant de relire la cible sur la carte
+    TYPES_CIBLES = (2,)            # types d'objets de la carte que ce module attaque (2 = tour) : voir cible_du_joueur
 
     def __init__(self, jeu, cfg, sources, effets=None, appris=None, sortie=print, lire=None, vivante=None,
                  simulation=False, max_attaques=None, confirmer=True, horloge=time.time, dormir=asyncio.sleep,
@@ -1325,6 +1343,28 @@ class ModuleTours:
         if changes:
             self._sauver_etat()
         return changes
+
+    def cible_du_joueur(self, envoi):
+        """04/12 : le joueur a lance une attaque A LA MAIN dans la page du jeu (envoi : voir Jeu.envois_joueur). Si c'est une
+        cible de ce module, le bot ne l'attaque pas : elle est laissee de cote jusqu'a l'arrivee de cette armee, plus le delai
+        habituel apres une attaque (forteresses : les 3 h de delai personnel). -> True si c'etait une cible de ce module."""
+        kid, x, y = envoi.get("kid"), envoi.get("x"), envoi.get("y")
+        if envoi.get("type") not in self.TYPES_CIBLES or not all(isinstance(v, int) for v in (kid, x, y)):
+            return False
+        cle = (kid, x, y)
+        if not self._cible_suivie(cle):
+            return False
+        tt = envoi.get("tt") if isinstance(envoi.get("tt"), (int, float)) else 0
+        jusqua = envoi.get("t", self.horloge()) + tt + self.ATTENTE_APRES_ATTAQUE
+        self.engagees[cle] = max(self.engagees.get(cle, 0), jusqua)
+        self._sauver_etat()
+        self._noter("   %s %s (%d,%d) : attaque lancee a la main, le bot ne l'attaque pas (cible laissee de cote pendant %s)."
+                    % (self.NOM_CIBLE, ROYAUMES.get(kid, "?"), x, y, duree(jusqua - self.horloge())))
+        return True
+
+    def _cible_suivie(self, cle):
+        """La cible est-elle de celles que ce module attaque ? Tours : dans un des royaumes choisis."""
+        return cle[0] in (self.cfg.get("royaumes") or ())
 
     @property
     def dernier_envoi(self):
@@ -1617,6 +1657,8 @@ class ModuleTours:
         return max(0, min(30, sorted(self.retards)[len(self.retards) // 2]))
 
     async def attaquer(self, pos, tour, kid):
+        if self.partage.en_pause(self.NOM_MODULE):
+            return False                   # 04/12 : le joueur joue dans la fenetre du jeu : rien n'est demande ni envoye
         cx, cy = self.sources[kid]["x"], self.sources[kid]["y"]
         tx, ty = tour[1], tour[2]
         cle = (kid, tx, ty)
@@ -1724,6 +1766,8 @@ class ModuleTours:
             await self.dormir(reste)
             if self.partage.urgence_prioritaire(self.NOM_MODULE):
                 return False               # un module prioritaire est devenu urgent pendant l'attente : il passe d'abord (rien n'est envoye)
+        if self.partage.en_pause(self.NOM_MODULE):
+            return False                   # 04/12 : le joueur vient de se mettre a jouer : rien n'est envoye
         await self._vider()
         await self.jeu.envoyer("cra", cra)
         self.dernier_envoi = self.horloge()
@@ -2199,8 +2243,9 @@ class ModuleTours:
             if self.max_attaques and self.nb_attaques >= self.max_attaques:
                 return 0
         if cede:
-            self._attente_msg("pause-prioritaire", "   pause : un module prioritaire (forteresses, defense ou combat de Tours lev max) a "
-                              "quelque chose a faire tout de suite, il passe d'abord ; reprise juste apres.")
+            if not self.partage.en_pause(self.NOM_MODULE):       # (pause du joueur : le lanceur l'a deja dit)
+                self._attente_msg("pause-prioritaire", "   pause : un module prioritaire (forteresses, defense ou combat de Tours lev max) "
+                                  "a quelque chose a faire tout de suite, il passe d'abord ; reprise juste apres.")
             return 1
         self._verifier_stock()
         return 5

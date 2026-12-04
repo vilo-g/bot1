@@ -186,8 +186,63 @@ function(motif) {
     globalThis.__ggeReseauHook = true;
     try { globalThis.addEventListener('offline', () => { globalThis.__ggeHorsLigne = Date.now(); }); } catch (e) {}
   }
+  if (!globalThis.__ggeGestesHook) {          // 04/12 : le joueur clique ou tape dans la page du jeu -> pause des modules
+    globalThis.__ggeGestesHook = true;        // (heure seulement ; isTrusted : jamais les evenements crees par le jeu lui-meme)
+    // (F15 : la touche que le bot envoie a Windows toutes les 4 min sans clavier ni souris, pour eviter le verrouillage)
+    const noter = ev => { try { if (ev.isTrusted && !(ev.type === 'keydown' && ev.key === 'F15')) globalThis.__ggeGeste = Date.now(); } catch (e) {} };
+    for (const n of ['pointerdown', 'mousedown', 'touchstart', 'keydown', 'wheel']) {
+      try { globalThis.addEventListener(n, noter, {capture: true, passive: true}); } catch (e) {}
+    }
+  }
+  if (!globalThis.__ggeFiles) {               // 04/12 : reponses attendues, dans l'ordre des demandes ; qui = 'bot' ou 'client'
+    globalThis.__ggeFiles = {adi: [], abi: [], jaa: []};
+    globalThis.__ggeAttendre = function(rep, qui) {
+      const f = globalThis.__ggeFiles[rep];
+      if (!f) return;
+      const t = Date.now();
+      while (f.length && t - f[0].t > 20000) f.shift();
+      f.push({qui: qui, t: t});
+      if (f.length > 50) f.splice(0, f.length - 50);
+    };
+  }
   if (!s.__ggeHooked) {
     s.__ggeHooked = true;
+    // 04/12 : le jeu ne voit pas les reponses aux demandes du BOT (infos d'attaque adi/abi : une fenetre d'attaque s'ouvrait
+    // a chaque attaque du bot ; chateau ouvert jaa : la vue sautait au chateau du bot). Le bot les lit quand meme (ecouteur
+    // ci-dessous). Les reponses aux demandes du joueur passent normalement.
+    // Le jeu recoit des messages binaires (Blob, lus par FileReader) : le socket les donne maintenant en ArrayBuffer, lisibles
+    // tout de suite (le tri garde l'ordre des messages) ; le jeu recoit le meme contenu en Blob, comme avant.
+    try {
+      const desc = Object.getOwnPropertyDescriptor(WebSocket.prototype, 'onmessage');
+      let client = s.onmessage;
+      const filtre = function(ev) {
+        let pourJeu = ev;
+        try {
+          let d = ev.data;
+          if (d instanceof ArrayBuffer) {
+            pourJeu = new MessageEvent('message', {data: new Blob([d])});
+            d = new TextDecoder().decode(d);
+          } else if (typeof d !== 'string') {
+            try { s.binaryType = 'arraybuffer'; } catch (e) {}
+            d = null;                          // (Blob arrive avant le changement : donne au jeu tel quel)
+          }
+          const m = typeof d === 'string' ? d.match(/^%xt%([a-z]{3})%1%/) : null;
+          const f = m ? globalThis.__ggeFiles[m[1]] : null;
+          if (f) {
+            const t = Date.now();
+            while (f.length && t - f[0].t > 20000) f.shift();
+            const e = f.shift();
+            if (e && e.qui === 'bot') { globalThis.__ggeCachees = (globalThis.__ggeCachees || 0) + 1; return; }
+          }
+        } catch (e) {}
+        return client ? client.call(this, pourJeu) : undefined;
+      };
+      if (desc && desc.set) {
+        s.binaryType = 'arraybuffer';
+        desc.set.call(s, filtre);
+        Object.defineProperty(s, 'onmessage', {configurable: true, get() { return client; }, set(f) { client = f; }});
+      }
+    } catch (e) {}
     s.addEventListener('close', ev => {        // 30/11 : comment le socket du jeu s'est ferme (coupure ou fermeture par le jeu)
       try { globalThis.__ggeFerme = {t: Date.now(), code: ev.code, propre: !!ev.wasClean, enLigne: navigator.onLine}; } catch (e) {}
     });
@@ -211,7 +266,20 @@ function(motif) {
           const m = d.match(/^%xt%([^%]+)%/);
           if (m && !/^%xt%[^%]+%(lli|vck|core_)/.test(d)) globalThis.__ggeZone = m[1];
           if (/^%xt%[^%]+%(nch|gdi|gbl|gaa|adi|gbd)%/.test(d)) globalThis.__ggeLogin = true;
-          if (/^%xt%[^%]+%cra%1%/.test(d)) { (globalThis.__ggeCra = globalThis.__ggeCra || []).push(d); }
+          const mr = d.match(/^%xt%[^%]+%(adi|abi|jca)%1%/);
+          if (mr && globalThis.__ggeAttendre) globalThis.__ggeAttendre(mr[1] === 'jca' ? 'jaa' : mr[1], 'client');
+          if (mr && mr[1] === 'jca') { globalThis.__ggeJcaClient = d; globalThis.__ggeJcaClientT = Date.now(); }   // chateau affiche
+          if (/^%xt%[^%]+%cra%1%/.test(d)) {
+            const a = (globalThis.__ggeCra = globalThis.__ggeCra || []);
+            a.push(d);
+            if (a.length > 20) a.splice(0, a.length - 20);
+            try {                               // 04/12 : attaque lancee a la main (commandant et cible seulement)
+              const j = JSON.parse(d.slice(d.indexOf('%cra%1%') + 7, d.lastIndexOf('%')));
+              const b = (globalThis.__ggeCraJ = globalThis.__ggeCraJ || []);
+              b.push({lid: j.LID, kid: j.KID, tx: j.TX, ty: j.TY});
+              if (b.length > 50) b.splice(0, b.length - 50);
+            } catch (e) {}
+          }
           if (/^%xt%[^%]+%lli%/.test(d)) globalThis.__ggeLliEnvoye = Date.now();   // seulement l'heure : jamais le contenu
         }
       } catch (e) {}
@@ -221,6 +289,27 @@ function(motif) {
   return {choisi: String(s.url).split('?')[0], tous: tous};
 }
 """
+
+
+# 04/12 : demandes du BOT dont la reponse est cachee au jeu (le bot la lit quand meme) : sinon le jeu ouvre une fenetre
+# d'attaque a chaque attaque du bot (adi tours, abi forteresses) et sa vue saute au chateau ouvert par le bot (jca -> jaa)
+REPONSE_CACHEE = {"adi": "adi", "abi": "abi", "jca": "jaa"}
+DUREE_CRA_JOUEUR = 60      # s : une reponse cra est rapprochee d'une attaque lancee a la main dans le jeu pendant ce delai
+
+JS_RELEVER = ("(()=>{const a=globalThis.__ggeInbox||[];globalThis.__ggeInbox=[];const c=globalThis.__ggeCraJ||[];"
+              "globalThis.__ggeCraJ=[];const g=globalThis.__ggeGeste;return {m:a,c:c,g:g?Date.now()-g:null};})()")
+
+# Rouvre le chateau affiche dans la page du jeu si le bot en a ouvert un autre depuis (reponse cachee au jeu, qui l'affiche
+# deja). Aucun chateau choisi dans la page depuis que le bot l'ecoute : chateau principal (celui de la connexion).
+JS_ROUVRIR = """(()=>{
+  if (!((globalThis.__ggeJcaBot||0) > (globalThis.__ggeJcaClientT||0))) return null;
+  let m = globalThis.__ggeJcaClient, defaut = false;
+  if (!m) { m = '%xt%' + (globalThis.__ggeZone||'') + '%jca%1%{"CID":-1,"KID":0}%'; defaut = true; }
+  if (globalThis.__ggeAttendre) globalThis.__ggeAttendre('jaa', 'bot');
+  globalThis.__ggeJcaBot = 0;
+  (globalThis.__ggeSendOrig||globalThis.__ggeSock.send.bind(globalThis.__ggeSock))(m);
+  return {m: m, defaut: defaut};
+})()"""
 
 
 class Jeu:
@@ -234,6 +323,13 @@ class Jeu:
         self.recus = []          # [(commande, code, payload_texte)]
         self.ecouteurs = []      # fonctions(message) appelees pour chaque message recu (ex. module defense : attaques annoncees)
         self.effets_boostes = None   # (heure, [effets]) : dernier message bie du jeu = effets globaux deja boostes (achetes)
+        self.cacher_reponses = True  # 04/12 : le jeu ne voit pas les reponses aux demandes adi / abi / jca du bot
+        self.geste = None            # 04/12 : heure du dernier clic / touche du joueur dans la page du jeu (pause des modules)
+        self.suivre_joueur = False   # lanceur : reconnaitre les attaques lancees a la main (envois_joueur)
+        self.envois_joueur = []      # attaques lancees a la main : {"t","lid","kid","x","y","type","tt"} (lues par le lanceur)
+        self._cra_client = []        # (heure, lid, kid, x, y) : demandes cra du jeu pas encore rapprochees d'une reponse
+        self.nb_jca = 0              # change a chaque chateau ouvert par le bot ou rouvert pour le joueur : un module qui croit
+                                     # "son" chateau encore ouvert (achats) le rouvre si ce nombre a change
 
     async def _eval(self, expression):
         p = {"expression": expression, "returnByValue": True}
@@ -309,9 +405,27 @@ class Jeu:
         self.zone = ZONE_PAR_DEFAUT
         return None
 
+    def _noter_geste(self, age_ms):
+        """age_ms : millisecondes depuis le dernier clic / touche du joueur dans la page (None : aucun)."""
+        if isinstance(age_ms, (int, float)) and not isinstance(age_ms, bool) and age_ms >= 0:
+            self.geste = time.time() - age_ms / 1000.0
+        else:
+            self.geste = None
+
     async def relever(self):
-        r = await self._eval("(()=>{const a=globalThis.__ggeInbox||[];globalThis.__ggeInbox=[];return a;})()")
-        for texte in r.get("result", {}).get("value") or []:
+        r = await self._eval(JS_RELEVER)
+        v = r.get("result", {}).get("value")
+        if isinstance(v, dict):
+            textes = v.get("m") or []
+            self._noter_geste(v.get("g"))
+            if self.suivre_joueur:
+                t = time.time()
+                for c in v.get("c") or []:
+                    if isinstance(c, dict):
+                        self._cra_client.append((t, c.get("lid"), c.get("kid"), c.get("tx"), c.get("ty")))
+        else:
+            textes = v or []                          # (ancien format : liste des messages seulement)
+        for texte in textes:
             m = RE_MSG.match(texte)
             if m:
                 msg = (m.group(1), int(m.group(3)), m.group(4) or "")
@@ -319,12 +433,72 @@ class Jeu:
                     d = json_ou_none(msg[2])
                     if isinstance(d, dict) and isinstance(d.get("GE"), list):
                         self.effets_boostes = (time.time(), d["GE"])
+                joueur = msg[0] == "cra" and self._envoi_du_joueur(msg)
                 for f in self.ecouteurs:
                     try:
                         f(msg)
                     except Exception:
                         pass
-                self.recus.append(msg)
+                if not joueur:                         # la reponse a une attaque du joueur n'est pas pour les modules
+                    self.recus.append(msg)
+
+    def _envoi_du_joueur(self, msg):
+        """04/12 : reponse cra acceptee (code 0) d'une attaque lancee A LA MAIN dans la page du jeu ? (meme commandant, meme
+        cible qu'une demande cra envoyee par le jeu, pas par le bot). Si oui, elle est notee dans envois_joueur -> True."""
+        if not self._cra_client:
+            return False
+        t = time.time()
+        self._cra_client = [c for c in self._cra_client if t - c[0] < DUREE_CRA_JOUEUR]
+        if msg[1] != 0:
+            return False
+        d = json_ou_none(msg[2])
+        aam = d.get("AAM") if isinstance(d, dict) else None
+        m = aam.get("M") if isinstance(aam, dict) else None
+        um = aam.get("UM") if isinstance(aam, dict) else None
+        lord = um.get("L") if isinstance(um, dict) else None
+        if not isinstance(m, dict) or not isinstance(lord, dict):
+            return False
+        ta = m.get("TA") if isinstance(m.get("TA"), list) else []
+        if len(ta) < 3:
+            return False
+        lid, kid, x, y = lord.get("ID"), m.get("KID"), ta[1], ta[2]
+        for c in self._cra_client:
+            if c[1] == lid and c[3] == x and c[4] == y and c[2] in (None, kid):
+                self._cra_client.remove(c)
+                tt = m.get("TT")
+                self.envois_joueur.append({"t": t, "lid": lid, "kid": kid, "x": x, "y": y, "type": ta[0],
+                                           "tt": tt if isinstance(tt, (int, float)) and not isinstance(tt, bool) else 0})
+                return True
+        return False
+
+    async def lire_geste(self):
+        """Heure du dernier clic / touche du joueur dans la page du jeu (04/12), ou None."""
+        r = await self._eval("(()=>{const g=globalThis.__ggeGeste;return g?Date.now()-g:null;})()")
+        self._noter_geste(r.get("result", {}).get("value"))
+        return self.geste
+
+    async def oublier_gestes(self):
+        """Les clics faits par le bot pour la connexion ne comptent pas comme le joueur qui joue."""
+        await self._eval("globalThis.__ggeGeste=0")
+        self.geste = None
+
+    async def rouvrir_chateau_du_joueur(self, attente=5):
+        """04/12 : le serveur garde UN chateau ouvert pour le compte, le dernier demande (jca), par le bot ou par le jeu. Si le
+        bot en a ouvert un autre depuis le dernier choix fait dans la page, on rouvre celui que la page affiche : ce que le
+        joueur y fait (decorations, recrutement...) va bien dans ce chateau. -> None (rien a faire) ou
+        {"kid", "cid", "defaut" (chateau principal : aucun choix vu dans la page), "ok" (le serveur a repondu)}."""
+        await self.relever()
+        self.recus[:] = [m for m in self.recus if m[0] != "jaa"]       # une ancienne reponse ne compte pas
+        r = await self._eval(JS_ROUVRIR)
+        v = r.get("result", {}).get("value")
+        if not isinstance(v, dict) or not isinstance(v.get("m"), str):
+            return None
+        self.nb_jca += 1
+        m = re.match(r"^%xt%[^%]*%jca%1%(.*)%$", v["m"], re.S)
+        d = json_ou_none(m.group(1)) if m else None
+        rep = await self.attendre("jaa", attente)
+        return {"kid": d.get("KID") if isinstance(d, dict) else None, "cid": d.get("CID") if isinstance(d, dict) else None,
+                "defaut": bool(v.get("defaut")), "ok": bool(rep and rep[1] == 0)}
 
     async def cra_sortants(self):
         r = await self._eval("(()=>{const a=globalThis.__ggeCra||[];globalThis.__ggeCra=[];return a;})()")
@@ -348,7 +522,16 @@ class Jeu:
     async def envoyer(self, commande, donnees):
         corps = json.dumps(donnees, separators=(",", ":")) if donnees is not None else ""
         msg = "%%xt%%%s%%%s%%1%%%s%%" % (self.zone, commande, corps)
-        r = await self._eval("(globalThis.__ggeSendOrig||globalThis.__ggeSock.send.bind(globalThis.__ggeSock))(%s)" % json.dumps(msg))
+        envoi = "(globalThis.__ggeSendOrig||globalThis.__ggeSock.send.bind(globalThis.__ggeSock))(%s)" % json.dumps(msg)
+        if commande == "jca":
+            self.nb_jca += 1
+        cachee = REPONSE_CACHEE.get(commande) if self.cacher_reponses else None
+        if cachee or commande == "jca":
+            # 04/12 : la reponse sera cachee au jeu ; jca : la page sait que le bot a ouvert un autre chateau que le sien
+            envoi = "(()=>{%s%sreturn %s;})()" % (
+                "if(globalThis.__ggeAttendre)globalThis.__ggeAttendre(%s,'bot');" % json.dumps(cachee) if cachee else "",
+                "globalThis.__ggeJcaBot=Date.now();" if commande == "jca" else "", envoi)
+        r = await self._eval(envoi)
         if r.get("exceptionDetails"):
             raise ErreurCDP("envoi refuse : %s" % r["exceptionDetails"].get("text"))
         return msg

@@ -13,7 +13,8 @@ Lancement : `outils\lancer_bot.bat`
 
 Mets les guillemets autour de la liste dans la fenêtre de commande. Autres options : `--duree 3h`, `--simulation`,
 `--max-attaques N` (au total, tous modules confondus), `--reconfigurer` (refait la configuration des modules choisis),
-`--oui`, `--avec-bonus`, `--pseudo`. Arrêt : **Ctrl+C** (déconnexion propre). Sans `--duree`, le bot tourne jusqu'à Ctrl+C.
+`--oui`, `--avec-bonus`, `--pseudo`, `--sans-pause-joueur` (pas de pause quand tu joues dans la fenêtre du jeu, voir
+plus bas). Arrêt : **Ctrl+C** (déconnexion propre). Sans `--duree`, le bot tourne jusqu'à Ctrl+C.
 
 Les lanceurs d'un seul module (`lancer_bot_tours.bat`, `lancer_bot_forteresses.bat`) marchent toujours. Ne jamais lancer
 deux `.bat` en même temps : le deuxième couperait la session du premier.
@@ -44,6 +45,43 @@ deux `.bat` en même temps : le deuxième couperait la session du premier.
    `COUPURE DE LA CONNEXION INTERNET`. Avant, le 04/12 : tours, forteresses et matériaux s'étaient arrêtés sur
    `ConnectionClosedError` à 06:53, le PC est resté muet 9 minutes (veille ?), la coupure n'a été vue qu'à 07:02, et
    ces trois modules, arrêtés « bien avant la coupure », n'ont pas été relancés.
+
+## Jouer dans la fenêtre du jeu pendant que le bot tourne (04/12)
+
+**Pause.** Dès ton premier clic (ou toucher, touche du clavier, molette) dans la page du jeu de la fenêtre Chrome du bot,
+les modules s'arrêtent **entre deux actions** : le module en cours finit l'action commencée (jamais une attaque à moitié
+préparée : si tu cliques pendant sa préparation, elle n'est pas envoyée) et plus rien ne part. La **défense** et le
+**Khan** continuent (protéger les châteaux, Khan à l'heure). Les modules reprennent **1 min après ton dernier clic**.
+Console : `PAUSE : tu joues dans la fenetre du jeu...` puis `REPRISE : ...` ; l'interface affiche « En pause : tu joues »
+avec l'heure de reprise prévue. Seuls les vrais clics comptent (ceux de la connexion faits par le bot sont oubliés au
+démarrage des modules). Case « Pause quand je joue dans la fenêtre du jeu » sur la page d'accueil de l'interface (cochée
+par défaut) ; décochée = `--sans-pause-joueur` : pas de pause, mais tes attaques à la main sont quand même reconnues.
+
+**Plus de fenêtres d'attaque.** Avant chaque attaque, le bot demande les infos de la cible (`adi` tours, `abi`
+forteresses) ; le jeu, qui voyait la réponse passer, ouvrait une fenêtre d'attaque à chaque fois (des centaines à fermer).
+Les réponses aux demandes **du bot** sont maintenant cachées au jeu (le bot les lit quand même) ; celles de **tes**
+demandes passent normalement. Même chose pour les châteaux ouverts par le bot (`jca` → réponse `jaa`) : la vue du jeu ne
+saute plus au château du bot (recrutement, achats, défense...).
+
+**Le bon château.** Le serveur ne garde qu'**un** château ouvert pour le compte : le dernier demandé, par le bot ou par
+toi. Avant, après un recrutement du bot dans ton avant-poste, ce que tu faisais dans ton château des sables (décorations...)
+partait dans l'avant-poste. Au début de la pause, si le bot a ouvert un autre château depuis ton dernier choix, le bot
+rouvre **celui que la page du jeu affiche** (ton dernier choix de château, ou le château principal si tu n'en as pas
+choisi depuis le lancement), sans que la vue bouge ; console : `le serveur est remis sur le chateau affiche dans le jeu`.
+Pendant la pause, les autres modules n'ouvrent plus de château ; si la défense ou le Khan en ouvrent un, ton château est
+rouvert juste après. À la reprise, les modules rouvrent leurs châteaux eux-mêmes (le module achats aussi, avant d'acheter).
+
+**Attaques lancées à la main** (pendant la pause ou non) : le bot reconnaît ton attaque (même commandant et même cible
+qu'une attaque envoyée par la page du jeu, réponse acceptée par le serveur). Console :
+`ATTAQUE LANCEE A LA MAIN : commandant 5 -> tour feu (462,441), trajet 4 min 07 s...`
+- le **commandant** est pris jusqu'à son retour (aller + retour, puis le vrai retour lu à l'arrivée) : aucun module ne
+  l'envoie entre-temps ; ensuite il est de nouveau utilisable ;
+- s'il était **gardé pour les forteresses** (réservation), un autre commandant commun libre est gardé à sa place, ou le
+  premier qui revient (`il etait garde pour les forteresses : commandant(s) 4 garde(s) a sa place`) ;
+- la **cible** est laissée au joueur : une tour ou un camp (Corbeaux) jusqu'à l'arrivée de ton armée, plus le délai
+  habituel ; une **forteresse** n'est plus attaquée par le bot (3 h de délai personnel après l'arrivée, comme ses propres
+  attaques) et le commandant qui était gardé pour elle est rendu aux autres modules s'il n'est plus utile. Tours lev max
+  et nomades/samouraïs gardent leur cible (choisie par toi).
 
 Plus aucune confirmation : dès que le bot est lancé, les modules attaquent tout seuls (`--confirmer` pour redemander **OUI** avant la première attaque de chaque module, pour une vérification).
 
@@ -80,6 +118,7 @@ Chaque module ne connaît que l'objet commun `Partage` (`src/tours.py`) :
 | `commandants` | liste des commandants de chaque module lancé (pour trouver les commandants communs) |
 | `routeur` | chaque message de retour d'armée (`cat`) est donné à tous les modules ; seul celui qui a envoyé l'armée le reconnaît |
 | `priorites`, `urgences` | priorité de chaque module ; « j'ai une attaque à faire tout de suite » (les moins prioritaires s'interrompent) |
+| `pause_joueur`, `permis_en_pause` | le joueur joue dans la fenêtre du jeu : `urgence_prioritaire()` répond oui à tous les modules sauf défense et Khan, qui s'arrêtent entre deux actions |
 
 Un commandant peut être dans la liste de plusieurs modules : il ne part qu'avec un seul à la fois. Le lanceur affiche
 les commandants communs au démarrage. Pour que le module forteresses les garde avant ses forteresses, voir la
@@ -100,6 +139,10 @@ Un fichier `src/<nom>.py` qui fournit :
 Puis l'ajouter à la liste `MODULES` en haut de `src/bot.py` : il apparaît dans la question « modules à lancer ».
 
 ## À valider sur le vrai jeu
+
+- Pause, réponses cachées, château rouvert, attaques à la main (04/12) : testés dans un vrai Chrome avec un faux socket
+  (messages binaires lus par FileReader comme le jeu) et sur un faux jeu ; à vérifier sur le vrai jeu : plus aucune fenêtre
+  d'attaque ouverte par le bot, vue qui ne saute plus de château, décorations posées dans le château affiché.
 
 - Les deux modules ensemble sur une vraie session (testé seulement sur un faux jeu : commandant commun gardé puis utilisé,
   4 s entre attaques de deux modules, retour `cat` donné au bon module, arrêt d'un module sans arrêter l'autre).
