@@ -107,6 +107,13 @@ qu'une attaque envoyée par la page du jeu, réponse acceptée par le serveur). 
   attaques) et le commandant qui était gardé pour elle est rendu aux autres modules s'il n'est plus utile. Tours lev max
   et nomades/samouraïs gardent leur cible (choisie par toi).
 
+**Soldats envoyés à la main dans un de tes châteaux ou avant-postes** (05/12) : pour le jeu ce n'est ni une attaque ni
+un soutien, c'est un déplacement (`cat`). Reconnu de la même façon. Console :
+`SOLDATS ENVOYES A LA MAIN : commandant 2 -> avant-poste sables (x,y), trajet 1 min 35 s. Le bot ne le prend plus jusqu'a son retour...`
+- le commandant est pris jusqu'à son retour (aller + retour, puis le vrai retour lu à l'arrivée), et un autre est gardé
+  pour les forteresses à sa place s'il le fallait ;
+- ton château n'est pas une cible : rien n'est laissé de côté pour les modules.
+
 **Soutiens envoyés à la main** (pendant la pause ou non, 04/12) : reconnus de la même façon (même commandant et même
 château qu'un soutien envoyé par la page du jeu). Console :
 `SOUTIEN ENVOYE A LA MAIN : commandant 5 -> chateau vert (x,y), trajet 2 min 16 s, stationnement 12 h 00 min. Le bot ne le rappelle jamais...`
@@ -178,7 +185,7 @@ Puis l'ajouter à la liste `MODULES` en haut de `src/bot.py` : il apparaît dans
 
 ## À valider sur le vrai jeu
 
-- Pause, réponses cachées, château rouvert, attaques et soutiens à la main (04/12) : testés dans un vrai Chrome avec un faux socket
+- Pause, réponses cachées, château rouvert, attaques, soutiens et déplacements à la main (04-05/12) : testés dans un vrai Chrome avec un faux socket
   (messages binaires lus par FileReader comme le jeu) et sur un faux jeu ; à vérifier sur le vrai jeu : plus aucune fenêtre
   d'attaque ouverte par le bot, vue qui ne saute plus de château, décorations posées dans le château affiché.
 

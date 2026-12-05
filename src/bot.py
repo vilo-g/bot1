@@ -89,6 +89,7 @@ REGARD_PAUSE = 1.0                      # s au plus entre deux regards (clics du
 LISTE_COMMANDANTS_VALIDE = 600          # s : liste des commandants du jeu (gli) relue au plus toutes les 10 min
 SOUTIEN_DEFAUT = 12 * 3600              # soutien envoye a la main dont le jeu n'a pas donne le stationnement : 12 h
 NOMS_TYPES_CIBLES = {2: "tour", 11: "forteresse", 21: "camp", 34: "camp"}
+NOMS_TYPES_CHATEAUX = {**tours.TYPES_CHATEAU, 4: "avant-poste"}
 NOMS_EN_PAUSE = {"defense": "la defense", "khan": "le Khan"}
 
 
@@ -297,6 +298,8 @@ class PauseJoueur:
         passage de la defense ou du Khan qui en a ouvert un autre ;
       - une attaque lancee a la main (pendant la pause ou non) est reconnue : son commandant n'est plus pris par le bot
         jusqu'a son retour (une reservation des forteresses passe a un autre commandant), et sa cible est laissee au joueur ;
+      - des soldats envoyes a la main dans un de tes chateaux / avant-postes (deplacement) : comme une attaque, commandant
+        pris jusqu'a son retour (pas de cible laissee : c'est ton chateau) ;
       - un soutien envoye a la main aussi : son commandant n'est plus pris par le bot jusqu'a ce que le joueur le rappelle
         (ou la fin du stationnement choisi dans le jeu). Le bot ne rappelle JAMAIS un soutien qu'il n'a pas envoye lui-meme
         (la defense et le Khan ne rappellent que les mouvements de leurs propres envois)."""
@@ -441,20 +444,24 @@ class PauseJoueur:
                 await self._soutien(env, t)
                 continue
             tt = env.get("tt") or 0
-            cible = "%s %s (%s,%s)" % (NOMS_TYPES_CIBLES.get(env.get("type"), "cible"), tours.ROYAUMES.get(env.get("kid"), "?"),
-                                       env.get("x"), env.get("y"))
+            depl = env.get("genre") == "deplacement"          # 05/12 : soldats envoyes dans un de TES chateaux / avant-postes
+            noms = NOMS_TYPES_CHATEAUX if depl else NOMS_TYPES_CIBLES
+            cible = "%s %s (%s,%s)" % (noms.get(env.get("type"), "chateau" if depl else "cible"),
+                                       tours.ROYAUMES.get(env.get("kid"), "?"), env.get("x"), env.get("y"))
+            titre = "SOLDATS ENVOYES A LA MAIN" if depl else "ATTAQUE LANCEE A LA MAIN"
             num = await self._numero(env.get("lid"))
             if num is None:
-                self.sortie("ATTAQUE LANCEE A LA MAIN -> %s : commandant introuvable dans la liste du jeu (le bot le verra pris "
-                            "s'il essaie de l'envoyer)." % cible)
+                self.sortie("%s -> %s : commandant introuvable dans la liste du jeu (le bot le verra pris "
+                            "s'il essaie de l'envoyer)." % (titre, cible))
             else:
                 avant = self._gardes()
-                fin = env.get("t", t) + 2 * tt + 15                 # aller + retour (le vrai retour : message cat a l'arrivee)
+                # aller + (attente choisie dans le jeu) + retour ; le vrai retour : message cat a l'arrivee
+                fin = env.get("t", t) + 2 * tt + (env.get("twd") or 0) + 15
                 self.partage.libre_a[num] = max(self.partage.libre_a.get(num, 0), fin)
                 self.manuels[(env.get("kid"), env.get("x"), env.get("y"))] = num
                 utilise = sorted(nom.lower() for nom, cs in getattr(self.partage, "commandants", {}).items() if num in cs)
-                self.sortie("ATTAQUE LANCEE A LA MAIN : commandant %d -> %s, trajet %s. %s" % (
-                    num, cible, duree(tt),
+                self.sortie("%s : commandant %d -> %s, trajet %s. %s" % (
+                    titre, num, cible, duree(tt),
                     "Le bot ne le prend plus jusqu'a son retour (dans %s environ)." % duree(max(0, fin - t)) if utilise
                     else "(commandant pas utilise par le bot)"))
                 if num in avant:
@@ -462,6 +469,8 @@ class PauseJoueur:
                     self.sortie("   il etait garde pour les forteresses : %s" % (
                         "commandant(s) %s garde(s) a sa place." % ";".join(str(p) for p in sorted(apres - avant)) if apres - avant
                         else "un autre commandant sera garde a sa place des qu'il y en aura un de libre."))
+            if depl:
+                continue                                   # ton propre chateau : pas une cible des modules
             for e in entrees:
                 f = getattr(e.module, "cible_du_joueur", None)
                 if f is not None and e.arrete is None:
@@ -522,7 +531,7 @@ class PauseJoueur:
             return
         num = self.manuels.pop(cle)
         self.partage.libre_a[num] = self.horloge() + tt + 1
-        self.sortie("   commandant %d (envoye a la main) : arrive sur sa cible, de nouveau libre dans %s." % (num, duree(tt + 1)))
+        self.sortie("   commandant %d (envoye a la main) : arrive a destination, de nouveau libre dans %s." % (num, duree(tt + 1)))
 
 
 def _pause_en_panne(pause, ex, sortie):
