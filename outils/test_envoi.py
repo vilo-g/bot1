@@ -294,12 +294,13 @@ function(motif) {
               if (b.length > 50) b.splice(0, b.length - 50);
             } catch (e) {}
           }
-          const ms = d.match(/^%xt%[^%]+%(cds|mcm)%1%(.*)%$/s);
+          const ms = d.match(/^%xt%[^%]+%(cds|cat|mcm)%1%(.*)%$/s);
           if (ms) {
             try {                               // 04/12 : soutien envoye / rappele a la main (commandant, cible, mouvement)
-              const j = JSON.parse(ms[2]);
+              const j = JSON.parse(ms[2]);      // 05/12 : cat = soldats envoyes dans un de ses propres chateaux
               const b = (globalThis.__ggeCraJ = globalThis.__ggeCraJ || []);
-              b.push(ms[1] === 'cds' ? {c: 'cds', lid: j.LID, tx: j.TX, ty: j.TY} : {c: 'mcm', mid: j.MID});
+              b.push(ms[1] === 'mcm' ? {c: 'mcm', mid: j.MID} : {c: ms[1], lid: j.LID, kid: ms[1] === 'cat' ? j.KID : null,
+                                                                 tx: j.TX, ty: j.TY});
               if (b.length > 50) b.splice(0, b.length - 50);
             } catch (e) {}
           }
@@ -463,7 +464,7 @@ class Jeu:
                     d = json_ou_none(msg[2])
                     if isinstance(d, dict) and isinstance(d.get("GE"), list):
                         self.effets_boostes = (time.time(), d["GE"])
-                joueur = msg[0] in ("cra", "cds", "mcm") and self._envoi_du_joueur(msg)
+                joueur = msg[0] in ("cra", "cds", "cat", "mcm") and self._envoi_du_joueur(msg)
                 for f in self.ecouteurs:
                     try:
                         f(msg)
@@ -474,7 +475,8 @@ class Jeu:
 
     def _envoi_du_joueur(self, msg):
         """04/12 : reponse acceptee (code 0) a une demande faite A LA MAIN dans la page du jeu, pas par le bot ? Rapprochee de la
-        demande du jeu : cra (attaque) et cds (soutien) par le meme commandant et la meme cible, mcm (rappel) par le meme
+        demande du jeu : cra (attaque), cds (soutien) et cat (soldats envoyes dans un de ses chateaux, 05/12) par le meme
+        commandant et la meme cible, mcm (rappel) par le meme
         mouvement. Si oui, elle est notee dans envois_joueur -> True (elle n'est pas donnee aux modules : la defense attend ses
         propres reponses cds / mcm et ne doit jamais prendre celles du joueur)."""
         if not self._cra_client:
@@ -511,6 +513,8 @@ class Jeu:
                 env = {"t": t, "lid": lid, "kid": kid, "x": x, "y": y, "type": ta[0], "tt": nombre(m.get("TT"))}
                 if msg[0] == "cds":
                     env.update(genre="soutien", mid=m.get("MID"), twd=nombre(um.get("TWD")))
+                elif msg[0] == "cat":
+                    env.update(genre="deplacement", mid=m.get("MID"), twd=nombre(um.get("TWD")))
                 self.envois_joueur.append(env)
                 return True
         return False
