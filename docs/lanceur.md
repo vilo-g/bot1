@@ -63,6 +63,18 @@ préparée : si tu cliques pendant sa préparation, elle n'est pas envoyée) et 
 clic (secondes) » sur la page d'accueil, 60 s par défaut, **10 s au moins** (pour que ton action soit bien finie), 1 h au
 plus.
 
+**Défense : soldats et engins de l'attaque** (06/12, page Défense, « Quand réagir ») : en plus du nombre de soldats, option
+« Tenir compte aussi des engins » avec un nombre d'engins et une condition :
+- **soldats OU engins** : le bot met les soldats à l'abri dès que l'attaque a au moins X soldats, ou au moins Y engins ;
+- **soldats ET engins** : seulement si elle a les deux à la fois.
+
+Le jeu n'annonce souvent qu'une estimation de la taille de l'attaque ; le nombre d'engins n'est connu que quand il donne le
+détail (soldats et engins séparés), parfois dès l'apparition, parfois en approchant. Tant qu'il ne l'a pas donné, le bot
+décide sur les soldats seulement (comme sans l'option) ; dès que le détail arrive, il applique la condition. Une attaque
+pas défendue qui devient assez grosse en approchant est défendue (`ATTAQUE PRECISEE sur ... : 20 soldat(s) et 120 engin(s)
+... Mise a l'abri des soldats.`) ; une attaque déjà défendue le reste (ses soldats sont peut-être déjà partis). Console à
+l'apparition : `... : 29 soldat(s) estime(s) (engins pas encore connus)` ou `... : 120 soldat(s) et 45 engin(s)`.
+
 **La défense attend aussi** : c'est toi qui décides (te défendre avec tes soldats, les envoyer ailleurs...). Option de la
 page Défense « Reprendre la main au dernier moment » (cochée par défaut, 60 s, réglable de 10 à 600 s) : une attaque qui
 **apparaît** pendant que tu joues et qui arrive dans moins de ce délai est défendue par le bot, pour ce château seulement :

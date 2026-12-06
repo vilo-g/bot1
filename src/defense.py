@@ -5,6 +5,11 @@ membre de l'alliance EN PROTECTION le plus proche (sur le meme monde), puis revi
 
 Reglages (interface, page Defense ; config.json rubrique "defense") :
   - seuil : a partir de combien de soldats dans l'attaque (estimation du jeu quand l'attaque apparait) le bot reagit ;
+  - engins / seuil_engins / condition_engins (06/12) : tenir compte aussi des engins de l'attaque : le bot reagit a partir de
+    `seuil` soldats OU de `seuil_engins` engins ("ou"), ou seulement s'il y a les deux a la fois ("et"). Le jeu ne donne le
+    nombre d'engins que quand il connait le detail de l'attaque (FA / GA dans gam, sinon seulement une estimation GS de sa
+    taille) : tant qu'il ne le donne pas, le bot decide sur les soldats seulement (comme sans l'option) ; des que le detail
+    arrive, il applique la condition. Une attaque deja defendue le reste (les soldats sont peut-etre deja partis) ;
   - porte : option de secours payee en rubis - ouvrir la porte du chateau (les soldats ne sont pas tues) si l'attaque arrive
     dans moins de `secondes_porte` secondes (defaut 30) et que les soldats n'ont pas pu partir ;
   - reprise / reprise_secondes (04/12) : quand le joueur joue dans la fenetre du jeu (pause du lanceur), le module attend
@@ -13,7 +18,9 @@ Reglages (interface, page Defense ; config.json rubrique "defense") :
     (soldats a l'abri, porte si l'option est cochee et que l'envoi n'a pas pu se faire), le reste attend la fin de la pause.
 Fonctionnement :
   - le jeu annonce chaque attaque qui part vers un de tes chateaux (message gam : chateau vise, attaquant, duree du trajet,
-    nombre de soldats estime). Le bot decide a l'apparition de l'attaque ;
+    nombre de soldats estime, ou le detail soldats / engins quand le jeu le connait). Le bot decide a l'apparition de
+    l'attaque, et revoit sa decision quand le jeu precise l'attaque en approchant (06/12 : une attaque pas defendue qui devient
+    assez grosse l'est alors ; jamais l'inverse) ;
   - seuls les soldats du chateau attaque partent (pas les engins/outils) ; plusieurs mondes attaques = chacun envoie les siens ;
   - pendant l'attaque, les autres modules (tours, forteresses, achats) sont en pause sur ce monde seulement ; ils reprennent
     quand l'attaque est passee et les soldats rentres ;
@@ -68,6 +75,69 @@ RETOUR_ESTIME = 0.5                 # armee partie (cra) : retour estime = arriv
 REESSAI_PROCHE = 3                  # a moins d'1 min de l'attaque : envoi rate reessaye toutes les 3 s (20 s sinon)
 REPRISE_SECONDES = 60               # 04/12 : le joueur joue ; une attaque qui apparait a moins de 60 s est defendue par le bot
 REPRISE_MIN, REPRISE_MAX = 10, 600
+SEUIL_ENGINS = 50                   # 06/12 : defaut du nombre d'engins de l'attaque (option engins)
+CONDITIONS_ENGINS = ("ou", "et")
+
+
+def engins_actifs(cfg):
+    """06/12 : la condition sur les engins de l'attaque est-elle cochee ?"""
+    return cfg.get("engins") is True
+
+
+def seuil_engins(cfg):
+    v = cfg.get("seuil_engins", SEUIL_ENGINS)
+    return v if isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= SEUIL_MAX else SEUIL_ENGINS
+
+
+def condition_engins(cfg):
+    return "et" if cfg.get("condition_engins") == "et" else "ou"
+
+
+def composition(armee, soldats):
+    """06/12 : detail d'une attaque donne par le jeu (FA ou GA d'un mouvement gam : {"L", "M", "R" : [[objet, nombre], ...],
+    "RW" : vague de la cour}) -> (soldats, engins), ou None si le jeu ne l'a pas donne. Engin = tout ce qui n'est pas un soldat
+    (unite de corps a corps ou a distance de items.json)."""
+    if not isinstance(armee, dict) or not any(k in armee for k in ("L", "M", "R")):
+        return None
+    nb_s = nb_e = 0
+    for cle in ("L", "M", "R", "RW"):
+        for x in armee.get(cle) or []:
+            if (isinstance(x, list) and len(x) >= 2 and isinstance(x[0], int) and isinstance(x[1], int)
+                    and not isinstance(x[1], bool) and x[1] > 0):
+                if x[0] in soldats:
+                    nb_s += x[1]
+                else:
+                    nb_e += x[1]
+    return nb_s, nb_e
+
+
+def decision(cfg, gs, compo):
+    """06/12 : l'attaque doit-elle etre defendue ? gs = estimation du jeu (ou None), compo = (soldats, engins) ou None.
+    Rien de connu : oui (par securite, comme avant). Engins pas connus (ou option pas cochee) : sur les soldats seulement."""
+    nb_s, nb_e = compo if compo is not None else (gs, None)
+    if nb_s is None:
+        return True
+    ok_s = nb_s >= cfg["seuil"]
+    if not engins_actifs(cfg) or nb_e is None:
+        return ok_s
+    ok_e = nb_e >= seuil_engins(cfg)
+    return (ok_s or ok_e) if condition_engins(cfg) == "ou" else (ok_s and ok_e)
+
+
+def texte_taille(cfg, gs, compo):
+    """Taille de l'attaque pour la console."""
+    if compo is not None:
+        return "%d soldat(s) et %d engin(s)" % compo
+    return "%s soldat(s) estime(s)%s" % (gs if gs is not None else "?",
+                                         " (engins pas encore connus)" if engins_actifs(cfg) else "")
+
+
+def texte_pas_defendue(cfg, compo):
+    if engins_actifs(cfg) and compo is not None:
+        if condition_engins(cfg) == "et":
+            return "Pas %d soldats et %d engins a la fois : rien a faire." % (cfg["seuil"], seuil_engins(cfg))
+        return "Moins de %d soldats et moins de %d engins : rien a faire." % (cfg["seuil"], seuil_engins(cfg))
+    return "Moins de %d soldats : rien a faire." % cfg["seuil"]
 
 
 def reprise_active(cfg):
@@ -108,6 +178,10 @@ def config_valide(cfg):
         mp = cfg.get("min_par_type", MIN_PAR_TYPE)
         if not (isinstance(mp, int) and not isinstance(mp, bool) and 1 <= mp <= SEUIL_MAX):
             return False
+        se = cfg.get("seuil_engins", SEUIL_ENGINS)
+        if (not isinstance(cfg.get("engins", False), bool) or cfg.get("condition_engins", "ou") not in CONDITIONS_ENGINS
+                or not (isinstance(se, int) and not isinstance(se, bool) and 1 <= se <= SEUIL_MAX)):
+            return False
         rs = cfg.get("reprise_secondes", REPRISE_SECONDES)
         if not isinstance(cfg.get("reprise", True), bool) or not (isinstance(rs, int) and not isinstance(rs, bool)
                                                                   and REPRISE_MIN <= rs <= REPRISE_MAX):
@@ -129,6 +203,10 @@ def resume_config(cfg):
     lignes = ["reaction a partir de %d soldat(s) dans l'attaque (estimation du jeu a son apparition) : tous les soldats du "
               "chateau attaque partent en soutien chez le membre de l'alliance en protection le plus proche" % cfg["seuil"],
               "les modules du monde attaque sont en pause jusqu'au retour des soldats",
+              ("engins de l'attaque : reaction a partir de %d soldat(s) %s %d engin(s) quand le jeu donne le detail de l'attaque "
+               "(sinon sur les soldats seulement)" % (cfg["seuil"], "OU" if condition_engins(cfg) == "ou" else "ET",
+                                                      seuil_engins(cfg))) if engins_actifs(cfg)
+              else "engins de l'attaque : pas pris en compte (soldats seulement)",
               "armees du bot qui rentrent avant l'attaque : envoi apres le retour de la derniere (au plus tard 2 min avant), "
               "puis celles qui rentrent ensuite repartent ensemble (jusqu'a 30 s avant), puis une par une avec leur commandant"]
     lignes.append("types de soldats a moins de %d : laisses au chateau ; 10 types au plus par commandant, les plus nombreux "
@@ -173,7 +251,8 @@ def _commandant(um):
 
 
 def lire_mouvements(payload):
-    """Message gam -> (mouvements [{mid, t, d, ta, sa, pt, tt, gs, kid, oid, lid}], noms {joueur: nom})."""
+    """Message gam -> (mouvements [{mid, t, d, ta, sa, pt, tt, gs, armee, kid, oid, lid}], noms {joueur: nom}).
+    armee (06/12) : detail de l'attaque quand le jeu le donne (FA, sinon GA), ou None."""
     d = T.json_ou_none(payload)
     if not isinstance(d, dict):
         return [], {}
@@ -188,6 +267,7 @@ def lire_mouvements(payload):
             continue
         res.append({"mid": m["MID"], "t": m.get("T"), "d": m.get("D"), "ta": ta, "sa": sa if isinstance(sa, list) else [],
                     "pt": m.get("PT") or 0, "tt": m.get("TT") or 0, "gs": e.get("GS"), "kid": m.get("KID"),
+                    "armee": next((e.get(k) for k in ("FA", "GA") if isinstance(e.get(k), dict)), None),
                     "oid": m.get("OID"), "lid": _commandant(e.get("UM"))})
     return res, noms
 
@@ -345,37 +425,52 @@ class ModuleDefense:
         if mv["oid"] == ATTAQUANT_KHAN or sa[:1] == [ZONE_KHAN]:
             return                                       # attaque du Khan : defendue par le module Khan, pas une attaque de joueur
         arrivee = t + max(0, mv["tt"] - mv["pt"])
+        compo = composition(mv.get("armee"), self.soldats)
         a = self.attaques.get(mv["mid"])
         if a is not None:                      # mise a jour (le bailli precise l'attaque en approchant)
             a["arrivee"] = arrivee
             if isinstance(mv["gs"], int):
                 a["gs"] = mv["gs"]
+            if compo is not None:
+                a["compo"] = compo
+            if not a["defendue"] and a["arrivee"] > t and decision(self.cfg, a["gs"], a.get("compo")):
+                # 06/12 : l'attaque precisee devient assez grosse -> defendue (jamais l'inverse : soldats peut-etre partis)
+                a["defendue"] = True
+                a["joueur"] = self._a_la_main()
+                a["reprise"] = a["joueur"] and reprise_active(self.cfg) and arrivee - t <= reprise_secondes(self.cfg)
+                if a["reprise"]:
+                    self.reprises.add(a["cid"])
+                self._noter("ATTAQUE PRECISEE sur %s : %s, arrivee dans %s. %s" % (
+                    self._nom_chateau(a["cid"]), texte_taille(self.cfg, a["gs"], a.get("compo")), duree(arrivee - t),
+                    self._suite(a)))
             return
         gs = mv["gs"] if isinstance(mv["gs"], int) else None
-        defendue = gs is None or gs >= self.cfg["seuil"]
+        defendue = decision(self.cfg, gs, compo)
         sa = mv["sa"]
         attaquant = noms.get(sa[4]) if len(sa) > 4 else None
         joueur = self._a_la_main()                       # 04/12 : le joueur joue dans la fenetre du jeu
         reprise = joueur and defendue and reprise_active(self.cfg) and arrivee - t <= reprise_secondes(self.cfg)
-        self.attaques[mv["mid"]] = {"cid": cid, "kid": self.chateaux[cid]["kid"], "arrivee": arrivee, "gs": gs,
-                                    "defendue": defendue, "vue": t, "tardive": arrivee - t <= self.cfg.get("secondes_porte", SECONDES_PORTE),
-                                    "joueur": joueur, "reprise": reprise}
+        a = self.attaques[mv["mid"]] = {"cid": cid, "kid": self.chateaux[cid]["kid"], "arrivee": arrivee, "gs": gs, "compo": compo,
+                                        "defendue": defendue, "vue": t, "tardive": arrivee - t <= self.cfg.get("secondes_porte", SECONDES_PORTE),
+                                        "joueur": joueur, "reprise": reprise}
         if reprise:
             self.reprises.add(cid)
         self.nb_detectees += 1
         qui = "%s%s" % (attaquant or "un joueur", " (%s %d,%d)" % (sa[10], sa[1], sa[2]) if len(sa) > 10 else "")
-        if not defendue:
-            suite = "Moins de %d soldats : rien a faire." % self.cfg["seuil"]
-        elif reprise:
-            suite = ("Tu joues, mais elle arrive dans moins de %s : le bot REPREND LA MAIN pour ce chateau et met les soldats "
-                     "a l'abri." % duree(reprise_secondes(self.cfg)))
-        elif joueur:
-            suite = ("Tu joues dans la fenetre du jeu : le bot n'y touche pas tant que tu as la main (il la defendra a la "
-                     "reprise des modules si elle n'est pas encore arrivee).")
-        else:
-            suite = "Mise a l'abri des soldats."
-        self._noter("ATTAQUE DETECTEE sur %s par %s : %s soldat(s) estime(s), arrivee dans %s. %s"
-                    % (self._nom_chateau(cid), qui, gs if gs is not None else "?", duree(arrivee - t), suite))
+        self._noter("ATTAQUE DETECTEE sur %s par %s : %s, arrivee dans %s. %s"
+                    % (self._nom_chateau(cid), qui, texte_taille(self.cfg, gs, compo), duree(arrivee - t), self._suite(a)))
+
+    def _suite(self, a):
+        """Fin du message d'une attaque detectee / precisee : ce que le bot va faire."""
+        if not a["defendue"]:
+            return texte_pas_defendue(self.cfg, a.get("compo"))
+        if a["reprise"]:
+            return ("Tu joues, mais elle arrive dans moins de %s : le bot REPREND LA MAIN pour ce chateau et met les soldats "
+                    "a l'abri." % duree(reprise_secondes(self.cfg)))
+        if a["joueur"]:
+            return ("Tu joues dans la fenetre du jeu : le bot n'y touche pas tant que tu as la main (il la defendra a la "
+                    "reprise des modules si elle n'est pas encore arrivee).")
+        return "Mise a l'abri des soldats."
 
     # ------------------------------------------------------------------ priorite sur les autres modules
     def _actives(self, t):

@@ -70,7 +70,7 @@ Tourne en local sur le PC de chaque joueur. Les identifiants ne quittent jamais 
 - [x] Module tours : réglages séparés par royaume (mode, soldat, côtés/présélections, échelles, cheval, rayon), commandants communs
 - [x] Module forteresses : assistant (commandants propres, royaumes 1/2/3, réglages par royaume, distance max), forteresses lues sur la carte du jeu avec leur minuteur, soldat le plus rapide, présélections (`src/forteresses.py`), à valider sur le vrai jeu
 - [x] Module achats : à partir d'un seuil de pièces, 10 % du seuil dépensés en engins, répartis par royaume puis par engin (page Achats de l'interface)
-- [x] Module défense : château attaqué -> ses soldats partent en soutien chez le membre de l'alliance en protection le plus proche, puis sont rappelés ; pause des autres modules sur ce monde ; porte de secours (rubis) en option
+- [x] Module défense : château attaqué -> ses soldats partent en soutien chez le membre de l'alliance en protection le plus proche, puis sont rappelés ; pause des autres modules sur ce monde ; porte de secours (rubis) en option ; réaction à partir de X soldats, ou (option, 06/12) X soldats OU / ET Y engins quand le jeu donne le détail de l'attaque
 - [x] Module transferts : ressource spéciale de chaque royaume et bois/pierre en trop envoyés vers les royaumes qui en manquent
 - [x] Module tours : option d'achat automatique d'échelles en bois (moins de 3000 -> 10 000 achetées si plus de 5 M de pièces)
 
