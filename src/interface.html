@@ -93,6 +93,7 @@ input.faux{border-color:var(--err)}
 .segment button{all:unset;cursor:pointer;padding:6px 12px;border-radius:7px;color:#c2c9d6;font-size:13px;white-space:nowrap}
 .segment button:hover{background:var(--panel3)}
 .segment button.on{background:var(--accent);color:#1b1206;font-weight:600}
+.segment button:disabled{opacity:.45;cursor:not-allowed}.segment button:disabled:hover{background:none}
 .segment.cotes button{display:inline-flex;align-items:center;gap:7px}
 .segment.cotes .coche{width:12px;height:12px;border-radius:3px;border:1.5px solid #8b95a7;box-sizing:border-box;flex:none}
 .segment.cotes button.on .coche{border-color:#1b1206;background:#1b1206 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.2 2.2 4.8-5' fill='none' stroke='%23e3a94e' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/10px no-repeat}
@@ -722,7 +723,8 @@ body.sans-defilement{overflow:hidden}
         <div class="carte">
           <h2>Quand réagir</h2>
           <p class="aide">Quand une attaque part vers un de tes châteaux, le jeu l'annonce avec une estimation du nombre de soldats
-            (ton bailli la précise en approchant ; le bot décide dès l'apparition de l'attaque). À partir du nombre ci-dessous,
+            (ton bailli la précise en approchant ; le bot décide dès l'apparition de l'attaque, et la défend aussi si elle devient
+            assez grosse en approchant). À partir du nombre ci-dessous,
             <b>tous les soldats du château attaqué</b> (pas les engins) partent en soutien chez le membre de l'alliance
             <b>en protection</b> le plus proche, sur le même monde. Ils sont rappelés dès que l'attaque est passée.
             Pendant ce temps, les autres modules sont en pause sur ce monde seulement.</p>
@@ -730,6 +732,12 @@ body.sans-defilement{overflow:hidden}
             <label class="champ">Réagir à partir de (soldats dans l'attaque)<input type="number" id="d-seuil" min="1" placeholder="ex. 500"></label>
           </div>
           <div class="segment" id="d-seuil-rapide" style="margin-top:10px"></div>
+          <div class="grille g3" style="margin-top:16px">
+            <div class="champ">Engins de l'attaque<label class="interrupteur" style="margin-top:6px"><input type="checkbox" id="d-engins"><i></i>Tenir compte aussi des engins</label></div>
+            <label class="champ">À partir de (engins dans l'attaque)<input type="number" id="d-seuil-engins" min="1" placeholder="ex. 50"></label>
+            <div class="champ">Condition<div class="segment" id="d-condition" style="margin-top:6px"></div></div>
+          </div>
+          <p class="aide" style="margin:8px 0 0" id="d-engins-aide"></p>
           <div class="grille g3" style="margin-top:16px">
             <label class="champ">N'envoyer un type de soldat qu'à partir de<input type="number" id="d-min" min="1" placeholder="ex. 100"></label>
           </div>
@@ -888,7 +896,7 @@ function choixCotes(valeur, choisir){
   return el("div",{style:"display:flex;gap:10px;align-items:center;flex-wrap:wrap"}, boite, aide);
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
-const VERSION = "2026-12-04-annuler1";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2026-12-06-engins1";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
 const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null};      // formulaires en cours
 const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false};
@@ -1530,13 +1538,15 @@ $("#a-enregistrer").addEventListener("click", async () => {
 /* ------------------------------------------------------------------ module defense */
 function etatDefense(c){ c = copie(c); c = c || {}; const cr = {}; for(const k of [0,1,2,3]) cr[k] = (c.commandants_royaumes||{})[k] != null ? String(c.commandants_royaumes[k]) : "";
   return {seuil: c.seuil != null ? String(c.seuil) : "", porte: !!c.porte, secondes_porte: String(c.secondes_porte || 30), cmds: cr,
-          min_par_type: String(c.min_par_type || 100), reprise: c.reprise !== false, reprise_secondes: String(c.reprise_secondes || 60)}; }
+          min_par_type: String(c.min_par_type || 100), reprise: c.reprise !== false, reprise_secondes: String(c.reprise_secondes || 60),
+          engins: c.engins === true, seuil_engins: String(c.seuil_engins || 50), condition_engins: c.condition_engins === "et" ? "et" : "ou"}; }
 function erreursDefense(d){
   const err = [], s = +d.seuil, sp = +d.secondes_porte;
   if(!/^\d+$/.test(String(d.seuil).trim()) || s < 1) err.push("Indique à partir de combien de soldats dans l'attaque le bot réagit (1 ou plus).");
   if(!/^\d+$/.test(String(d.secondes_porte).trim()) || sp < 5 || sp > 600) err.push("Porte : entre 5 et 600 secondes avant l'arrivée.");
   if(!/^\d+$/.test(String(d.min_par_type).trim()) || +d.min_par_type < 1) err.push("Indique à partir de combien de soldats un type est envoyé (1 ou plus).");
   if(!/^\d+$/.test(String(d.reprise_secondes).trim()) || +d.reprise_secondes < 10 || +d.reprise_secondes > 600) err.push("Reprise de la main : entre 10 et 600 secondes.");
+  if(d.engins && (!/^\d+$/.test(String(d.seuil_engins).trim()) || +d.seuil_engins < 1)) err.push("Indique à partir de combien d'engins dans l'attaque le bot réagit (1 ou plus).");
   for(const k of [0,1,2,3]){ const v = String(d.cmds[k]||"").trim(); if(v && (!/^\d+$/.test(v) || +v < 1 || +v > 99)) err.push("Commandant du " + NOMS[k] + " : un numéro entre 1 et 99 (ou vide)."); }
   return err;
 }
@@ -1548,6 +1558,17 @@ function dessinerDefense(){
   $("#d-porte").checked = d.porte; $("#d-sec").disabled = !d.porte;
   if(document.activeElement !== $("#d-reprise-sec")) $("#d-reprise-sec").value = d.reprise_secondes;
   $("#d-reprise").checked = d.reprise; $("#d-reprise-sec").disabled = !d.reprise;
+  // 06/12 : engins de l'attaque (soldats OU engins / soldats ET engins)
+  $("#d-engins").checked = d.engins; $("#d-seuil-engins").disabled = !d.engins;
+  if(document.activeElement !== $("#d-seuil-engins")) $("#d-seuil-engins").value = d.seuil_engins;
+  $("#d-condition").replaceChildren(...[["ou", "soldats OU engins"], ["et", "soldats ET engins"]].map(([v, txt]) => el("button",{type:"button",
+    class: d.condition_engins === v ? "on" : "", disabled: !d.engins, onclick:() => { d.condition_engins = v; changer("defense"); }}, txt)));
+  const ns = /^\d+$/.test(String(d.seuil).trim()) ? fmtN(+d.seuil) : "X", ne = /^\d+$/.test(String(d.seuil_engins).trim()) ? fmtN(+d.seuil_engins) : "Y";
+  $("#d-engins-aide").textContent = !d.engins ? "Engins pas pris en compte : le bot réagit sur le nombre de soldats seulement."
+    : (d.condition_engins === "ou" ? "Le bot réagit dès qu'il y a au moins " + ns + " soldats OU au moins " + ne + " engins dans l'attaque."
+                                   : "Le bot réagit seulement s'il y a au moins " + ns + " soldats ET au moins " + ne + " engins dans l'attaque.")
+      + " Le jeu ne donne le nombre d'engins que quand il connaît le détail de l'attaque : tant qu'il ne l'a pas, le bot décide sur les soldats seulement ;"
+      + " dès que le détail arrive, il applique cette condition (une attaque déjà défendue le reste).";
   const zc = $("#d-cmds");
   if(!zc.children.length) for(const k of [0,1,2,3]){
     const i = el("input",{type:"number", min:"1", max:"99", placeholder:"au choix du bot", id:"d-cmd-"+k});
@@ -1559,12 +1580,14 @@ function dessinerDefense(){
   $("#d-seuil-rapide").replaceChildren(...[100, 500, 1000, 5000].map(v => el("button",{type:"button", class: +d.seuil === v ? "on" : "",
     onclick:() => { d.seuil = String(v); changer("defense"); }}, fmtN(v) + " soldats")));
 }
-$("#d-seuil").addEventListener("input", e => { etat.defense.seuil = e.target.value.trim(); changer("defense", false); });
+$("#d-seuil").addEventListener("input", e => { etat.defense.seuil = e.target.value.trim(); changer("defense", false); dessinerDefense(); });
 $("#d-min").addEventListener("input", e => { etat.defense.min_par_type = e.target.value.trim(); changer("defense", false); });
 $("#d-sec").addEventListener("input", e => { etat.defense.secondes_porte = e.target.value.trim(); changer("defense", false); });
 $("#d-porte").addEventListener("change", e => { etat.defense.porte = e.target.checked; changer("defense"); });
 $("#d-reprise").addEventListener("change", e => { etat.defense.reprise = e.target.checked; changer("defense"); });
 $("#d-reprise-sec").addEventListener("input", e => { etat.defense.reprise_secondes = e.target.value.trim(); changer("defense", false); });
+$("#d-engins").addEventListener("change", e => { etat.defense.engins = e.target.checked; changer("defense"); });
+$("#d-seuil-engins").addEventListener("input", e => { etat.defense.seuil_engins = e.target.value.trim(); changer("defense", false); dessinerDefense(); });
 $("#d-annuler").addEventListener("click", () => { etat.defense = etatDefense(serveur.config.defense); sale.defense = false; dessinerDefense(); marquer("defense"); pastilles(); $("#d-erreurs").replaceChildren(); });
 $("#d-enregistrer").addEventListener("click", async () => {
   const liste = $("#d-erreurs"); liste.replaceChildren();
@@ -1573,7 +1596,9 @@ $("#d-enregistrer").addEventListener("click", async () => {
   try{
     const cr = {}; for(const k of [0,1,2,3]) if(String(d.cmds[k]||"").trim()) cr[k] = +d.cmds[k];
     const r = await api("/api/config/defense", {seuil: +d.seuil, porte: d.porte, secondes_porte: +d.secondes_porte, commandants_royaumes: cr, min_par_type: +d.min_par_type,
-                                                 reprise: d.reprise, reprise_secondes: +d.reprise_secondes});
+                                                 reprise: d.reprise, reprise_secondes: +d.reprise_secondes, engins: d.engins,
+                                                 seuil_engins: /^\d+$/.test(String(d.seuil_engins).trim()) ? +d.seuil_engins : 50,
+                                                 condition_engins: d.condition_engins});
     serveur.config.defense = r.config; sale.defense = false; marquer("defense", "Enregistré dans config.json.", "ok"); pastilles(); dessinerModules();
   }catch(ex){
     marquer("defense", "Pas enregistré : corrige les points ci-dessous.", "err");
