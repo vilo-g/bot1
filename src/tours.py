@@ -951,6 +951,61 @@ def armees_du_joueur(jaa, gli, gam):
     return res
 
 
+def vagues_pete_engin(cfg, nb_remplies):
+    """07/12 : vagues « pete-engin » (index : 0 = vague 1). Reglage "petes" = numeros de vagues 1, 2, 3 et 4 (4 = vagues 4 et
+    suivantes), en remplissage automatique seulement, parmi les vagues remplies. Une vague pete-engin part avec 1 seul soldat
+    sur chaque cote choisi (pour faire partir les engins de la cible) ; il reste toujours au moins une vague pleine (sinon la
+    derniere vague remplie est pleine)."""
+    p = cfg.get("petes")
+    if cfg.get("mode") == "presets" or not isinstance(p, list):
+        return set()
+    ok = {n for n in p if isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= NB_VAGUES_BASE}
+    idx = {i for i in range(nb_remplies) if min(i + 1, NB_VAGUES_BASE) in ok}
+    if idx and len(idx) >= nb_remplies:
+        idx.discard(nb_remplies - 1)
+    return idx
+
+
+def remplir_petes(stock, ordre, cotes, petes):
+    """07/12 : vagues pete-engin : 1 soldat sur chaque cote choisi, le 1er de `ordre` encore en stock (le meme type que les
+    vagues pleines). -> ({index: vague}, stock_restant, manques, unites_utilisees)."""
+    stock = dict(stock)
+    res, manques, utilisees = {}, [], []
+    for i in sorted(petes):
+        vague = {c: {"T": [], "U": []} for c in ("L", "R", "M")}
+        for c in ("M", "L", "R"):
+            if c not in cotes:
+                continue
+            wid = next((w for w in ordre if stock.get(w, 0) >= 1), None)
+            if wid is None:
+                manques.append("vague %d (pete-engin), %s : plus aucun soldat en stock" % (i + 1, combat.NOMS_COTES[c]))
+                continue
+            stock[wid] -= 1
+            vague[c]["U"].append([wid, 1])
+            if wid not in utilisees:
+                utilisees.append(wid)
+        res[i] = vague
+    return res, stock, manques, utilisees
+
+
+def assembler_vagues(nb_vagues, nb_remplies, petes, vagues_petes, pleines, manques_pleines):
+    """07/12 : vagues dans l'ordre : pete-engin a leur place, pleines dans les autres vagues remplies, puis vides. Les numeros
+    de vague des manques des vagues pleines (comptees 1, 2, ... entre elles) sont remis a leur vrai numero."""
+    vagues, it, numeros = [], iter(pleines), []
+    for i in range(nb_vagues):
+        if i in petes:
+            vagues.append(vagues_petes[i])
+        elif i < nb_remplies:
+            vagues.append(next(it, None) or {c: {"T": [], "U": []} for c in ("L", "R", "M")})
+            numeros.append(i + 1)
+        else:
+            vagues.append({c: {"T": [], "U": []} for c in ("L", "R", "M")})
+    def vrai(m):
+        k = int(m.group(1))
+        return "vague %d" % (numeros[k - 1] if 1 <= k <= len(numeros) else k)
+    return vagues, [re.sub(r"^vague (\d+)", vrai, t) for t in manques_pleines]
+
+
 def construire_attaque(cfg, adi, pos, tour, kid, chateau, effets, appris, cheval_inconnu_ok=False, presets=None, fiches_outils=None,
                        zone=combat.ZONE_TOUR, unites=None, niveau_joueur=None, cour=True):
     """Prepare le paquet cra du commandant numero `pos` sur la tour `tour` (entree de carte [2,x,y,-1,niv,minuteur,kid]).
@@ -979,6 +1034,7 @@ def construire_attaque(cfg, adi, pos, tour, kid, chateau, effets, appris, cheval
     # vagues a remplir (reglage "vagues_remplies", 1 a 4 ; absent ou 4 = toutes) : les suivantes partent vides
     vr = cfg.get("vagues_remplies")
     nb_remplies = min(nb_vagues, vr) if isinstance(vr, int) and not isinstance(vr, bool) and 1 <= vr < NB_VAGUES_BASE else nb_vagues
+    petes = vagues_pete_engin(cfg, nb_remplies)        # 07/12 : vagues pete-engin (1 soldat par cote choisi)
     vide = lambda: {c: {"T": [], "U": []} for c in ("L", "R", "M")}     # noqa: E731
     soldat_affiche = cfg.get("soldat", ID_SOLDAT)
     stock = combat.inventaire_depuis_adi(adi.get("gui", {}).get("I", []))
@@ -1025,19 +1081,24 @@ def construire_attaque(cfg, adi, pos, tour, kid, chateau, effets, appris, cheval
     elif cfg.get("soldats_ordre") or len(deplier(soldats_de(cfg))) > 1:
         # plusieurs unites, la 1re d'abord, completee par les suivantes : forteresses (la plus rapide d'abord) ou tours (ordre choisi ;
         # un soldat a niveaux compte pour tous ses niveaux, le plus haut d'abord)
-        vagues, stock, manques, utilisees = combat.remplir_cotes_complets(
-            stock, cfg.get("soldats_ordre") or deplier(soldats_de(cfg)), combat.COTES[cfg["cotes"]], niv, nb_remplies, bonus_f, bonus_a,
+        ordre = cfg.get("soldats_ordre") or deplier(soldats_de(cfg))
+        vp, stock, mp, up = remplir_petes(stock, ordre, combat.COTES[cfg["cotes"]], petes)
+        pleines, stock, manques, utilisees = combat.remplir_cotes_complets(
+            stock, ordre, combat.COTES[cfg["cotes"]], niv, nb_remplies - len(petes), bonus_f, bonus_a,
             NB_ECHELLES if cfg.get("echelles") else 0, ID_ECHELLE)
-        vagues += [vide() for _ in range(nb_vagues - nb_remplies)]
-        if not any(vg[c]["U"] for vg in vagues for c in "LRM"):
+        vagues, manques = assembler_vagues(nb_vagues, nb_remplies, petes, vp, pleines, manques)
+        manques = mp + manques
+        if not any(vg[c]["U"] for vg in pleines for c in "LRM"):
             raise PlusDeSoldats("Plus aucun soldat offensif en stock dans le royaume %s." % kid)
-        soldat_affiche = "+".join(str(u) for u in utilisees)
+        soldat_affiche = "+".join(str(u) for u in utilisees + [u for u in up if u not in utilisees])
     else:
-        vagues, stock, manques = combat.remplir_cotes(
-            stock, cfg.get("soldat", ID_SOLDAT), combat.COTES[cfg["cotes"]], niv, nb_remplies,
+        vp, stock, mp, _ = remplir_petes(stock, [cfg.get("soldat", ID_SOLDAT)], combat.COTES[cfg["cotes"]], petes)
+        pleines, stock, manques = combat.remplir_cotes(
+            stock, cfg.get("soldat", ID_SOLDAT), combat.COTES[cfg["cotes"]], niv, nb_remplies - len(petes),
             NB_ECHELLES if cfg.get("echelles") else 0, ID_ECHELLE, bonus_f, bonus_a)
-        vagues += [vide() for _ in range(nb_vagues - nb_remplies)]
-        if not any(vg[c]["U"] for vg in vagues for c in "LRM"):
+        vagues, manques = assembler_vagues(nb_vagues, nb_remplies, petes, vp, pleines, manques)
+        manques = mp + manques
+        if not any(vg[c]["U"] for vg in pleines for c in "LRM"):
             raise PlusDeSoldats("Plus aucun soldat de l'unite %d en stock dans le royaume %s." % (cfg.get("soldat", ID_SOLDAT), kid))
     # cour (30/11) : remplie au maximum, avec les soldats qui restent une fois les vagues pleines (jamais pris aux vagues)
     dans_cour = []
@@ -1064,7 +1125,7 @@ def construire_attaque(cfg, adi, pos, tour, kid, chateau, effets, appris, cheval
     infos = {"pos": pos, "kid": kid, "lid": cmd["ID"], "nom": cmd.get("N", ""), "niveau": niv, "niveau_brut": niv_brut, "victoires": victoires,
              "bilan": bilan_commandant(cmd),
              "distance": distance, "cheval": opt, "cheval_inconnu": cheval_inconnu, "soldat": soldat_affiche,
-             "vagues_remplies": nb_remplies,
+             "vagues_remplies": nb_remplies, "petes": sorted(i + 1 for i in petes),
              "mode": "P (preselections)" if cfg.get("mode") == "presets" else "R %s" % cfg.get("cotes"), "vagues": nb_vagues, "vagues_en_plus": extra, "manques": manques,
              "plafond_flanc": combat.soldats_flanc(niv, bonus_f), "plafond_front": combat.soldats_centre(niv, bonus_a),
              "cour": sum(q for _, q in dans_cour)}
@@ -1083,7 +1144,9 @@ def texte_niveau(info):
 def texte_vagues(info):
     """'4 vague(s)' ou '2 vague(s) remplie(s) sur 4'."""
     r = info.get("vagues_remplies", info["vagues"])
-    return "%d vague(s)" % info["vagues"] if r >= info["vagues"] else "%d vague(s) remplie(s) sur %d" % (r, info["vagues"])
+    t = "%d vague(s)" % info["vagues"] if r >= info["vagues"] else "%d vague(s) remplie(s) sur %d" % (r, info["vagues"])
+    p = info.get("petes")
+    return t + (" dont pete-engin : %s" % ",".join(str(n) for n in p) if p else "")
 
 
 def analyser_duree(texte):

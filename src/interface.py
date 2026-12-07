@@ -52,7 +52,7 @@ DOSSIER_IMAGES = os.path.join(ICI, "images")
 NOMS_UNITES = {215: "Vierge à bouclier", 2069: "Guerrier à arc court relique", 2029: "Guerrier à hache relique",
                6: "Frondeur vétéran", 35: "Lanceur de kunai renégat",
                10: "Horreur mortelle vétéran", 9: "Horreur démoniaque vétéran"}     # noms avec accents pour la page
-VERSION = "2026-12-06-engins1"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
+VERSION = "2026-12-07-pete1"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
 ETAT_PERIME = 30            # secondes : sans nouvelle du bot depuis plus longtemps, on le considere arrete
 JOURNAUX = {"bot": lambda: bot.FICHIER_CONSOLE, "tours": lambda: tours.FICHIER_JOURNAL,
             "forteresses": lambda: forteresses.FICHIER_JOURNAL}
@@ -283,6 +283,14 @@ def normaliser_forteresses(data, ancienne=None, autres=None):
         v = _entier(src.get("vagues_remplies"), "%s, vagues à remplir" % nom, 1, 4, erreurs)
         if v is not None:
             b["vagues_remplies"] = v
+        # 07/12 : vagues pète-engin (1 seul soldat par côté choisi), parmi les vagues remplies
+        p = src.get("petes", [])
+        if not isinstance(p, list) or not all(isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= 4 for n in p):
+            erreurs.append("%s, vagues pète-engin : numéros de vague 1 à 4." % nom)
+        else:
+            b["petes"] = sorted(set(p))
+            if v is not None and b.get("mode") == "auto" and not forteresses.petes_valides(b):
+                erreurs.append("%s : garde au moins une vague pleine (toutes les vagues remplies sont en pète-engin)." % nom)
         regl[str(k)] = b
     cfg["reglages"] = regl
     r = data.get("reserve") or {}

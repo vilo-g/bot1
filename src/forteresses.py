@@ -316,7 +316,29 @@ def lignes_reglages(b):
     vr = b.get("vagues_remplies", 4)
     l.append("vagues remplies : %s (maximum de soldats, le plus rapide d'abord puis les suivants)"
              % ("toutes" if vr >= 4 else "%d, les autres vides" % vr))
+    p = petes_actives(b)
+    if p:
+        l.append("vagues pete-engin : %s (1 seul soldat, le meme que les vagues pleines, sur chaque cote choisi)"
+                 % ", ".join("4 et suivantes" if n == 4 else str(n) for n in p))
     return l
+
+
+def petes_actives(b):
+    """07/12 : vagues pete-engin qui servent (remplissage automatique, parmi les vagues remplies)."""
+    p = b.get("petes")
+    if b.get("mode") != "auto" or not isinstance(p, list):
+        return []
+    vr = b.get("vagues_remplies", 4)
+    return sorted(n for n in set(p) if isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= min(vr, 4))
+
+
+def petes_valides(b):
+    """Reglage "petes" : liste de numeros 1 a 4 sans doublon ; il doit rester au moins une vague pleine."""
+    p = b.get("petes", [])
+    if not isinstance(p, list) or len(set(p)) != len(p) or not all(
+            isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= 4 for n in p):
+        return False
+    return len(petes_actives(b)) < min(b.get("vagues_remplies", 4), 4)
 
 
 def resume_config(cfg):
@@ -343,6 +365,8 @@ def reglages_valides(b):
         if b.get("par_direction") and not distances_valides(b.get("distances")):
             return False
         if "vagues_remplies" in b and (b["vagues_remplies"] not in (1, 2, 3, 4) or isinstance(b["vagues_remplies"], bool)):
+            return False
+        if "petes" in b and not petes_valides(b):
             return False
         if b["mode"] == "auto" and b["cotes"] not in combat.COTES:
             return False

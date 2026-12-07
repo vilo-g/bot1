@@ -28,8 +28,22 @@ partir du 2e :
 | 4 | Distance maximale | cases, du château de départ à la forteresse (les plus éloignées sont ignorées) | `distance_max` |
 | — | Distance par direction (interface seulement, 02/12) | une distance pour chacun des 4 quarts autour du château ; voir plus bas | `par_direction`, `distances` |
 | 5 | Nombre de vagues à remplir | `1`, `2`, `3` (les suivantes partent vides) ou `4` (toutes, avec les vagues en plus du commandant) ; absent = toutes | `vagues_remplies` |
+| — | (R) Vagues pète-engin (interface seulement, 07/12) | bouton « Pète-engin » sur une vague remplie : elle part avec **1 seul soldat** sur chaque côté choisi ; voir plus bas | `petes` (numéros 1 à 4, 4 = vagues 4 et suivantes) |
 
 Pas de question sur les échelles (jamais utilisées : `echelles` = `false`), ni sur le soldat (`soldat` = `"rapide"`), ni sur une API.
+
+**Vagues pète-engin** (07/12, remplissage automatique) : dans « Vagues à remplir », chaque vague remplie a un bouton
+« Pète-engin ». Une vague pète-engin part avec **1 seul soldat** sur chaque côté choisi (flanc gauche, centre, flanc droit),
+du même type que les vagues pleines (le plus rapide en stock, sinon le suivant), sans engin ni échelle : elle fait partir
+les engins de défense de la forteresse, et les vagues pleines qui suivent perdent moins de soldats. Exemple : toutes les
+vagues (4 et +), vagues 1 et 2 en pète-engin -> vagues 1 et 2 avec 1 soldat, vagues 3, 4 et suivantes pleines.
+- il reste toujours **au moins une vague pleine** (le bouton de la dernière vague pleine est grisé) ; si un commandant a
+  moins de vagues que prévu et qu'elles seraient toutes en pète-engin, la dernière part pleine ;
+- les soldats des vagues pète-engin sont pris d'abord ; s'il n'en reste plus assez pour une vague pleine, pas d'attaque
+  (comme quand le stock est vide) ;
+- « Vague 4 et + » en pète-engin = toutes les vagues à partir de la 4e ;
+- seulement en remplissage automatique (avec les présélections du jeu, fais une présélection avec 1 soldat) ;
+- console : `... 5 vague(s) dont pete-engin : 1,2`.
 
 ```json
 "forteresses": {
