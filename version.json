@@ -1,8 +1,7 @@
 {
-  "version": 18,
-  "date": "06/12/2026",
+  "version": 19,
+  "date": "07/12/2026",
   "nouveautes": [
-    "Défense : tu peux tenir compte aussi des engins de l'attaque (page Défense, « Quand réagir »). Choisis un nombre d'engins et la condition : « soldats OU engins » (le bot met tes soldats à l'abri dès qu'il y a assez de l'un ou de l'autre) ou « soldats ET engins » (seulement s'il y a les deux). Le jeu ne donne le nombre d'engins que quand il connaît le détail de l'attaque : avant, le bot décide sur les soldats seulement, comme d'habitude.",
-    "Défense : une attaque que le jeu précise en approchant et qui devient assez grosse est maintenant défendue (avant, la décision était prise une seule fois, à l'apparition de l'attaque). Une attaque déjà défendue le reste."
+    "Forteresses : vagues « pète-engin ». Dans « Vagues à remplir », chaque vague remplie a un bouton « Pète-engin » : cette vague part avec 1 seul soldat sur chaque côté choisi (le même type que les vagues pleines), pour faire partir les engins de la forteresse avant tes vagues pleines et perdre moins de soldats. Exemple : vagues 1 et 2 en pète-engin, vagues 3, 4 et suivantes pleines. Il reste toujours au moins une vague pleine."
   ]
 }
