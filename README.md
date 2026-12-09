@@ -72,7 +72,7 @@ Tourne en local sur le PC de chaque joueur. Les identifiants ne quittent jamais 
 - [x] Module achats : à partir d'un seuil de pièces, 10 % du seuil dépensés en engins, répartis par royaume puis par engin (page Achats de l'interface)
 - [x] Module défense : château attaqué -> ses soldats partent en soutien chez le membre de l'alliance en protection le plus proche, puis sont rappelés ; pause des autres modules sur ce monde ; porte de secours (rubis) en option ; réaction à partir de X soldats, ou (option, 06/12) X soldats OU / ET Y engins quand le jeu donne le détail de l'attaque
 - [x] Module transferts : ressource spéciale de chaque royaume et bois/pierre en trop envoyés vers les royaumes qui en manquent
-- [x] Module recrutement, option fête (09/12) : garde une fête en cours (accélération du recrutement de tout le compte), payée en nourriture par le château principal d'un royaume du module Tours seulement si sa production de nourriture est positive et qu'il en a assez (à valider sur le vrai jeu)
+- [x] Module recrutement, option fête (09/12) : achète la fête dès que possible (accélération du recrutement de tout le compte, les achats s'empilent), payée en nourriture par le château principal d'un royaume du module Tours seulement si sa production de nourriture est positive et qu'il en a assez (à valider sur le vrai jeu)
 - [x] Module tours : option d'achat automatique d'échelles en bois (moins de 3000 -> 10 000 achetées si plus de 5 M de pièces)
 
 ## Attention

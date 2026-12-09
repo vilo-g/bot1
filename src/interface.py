@@ -638,10 +638,8 @@ def normaliser_recrutement(data, ancienne=None):
             t = f.get("type", recrutement.FETE_DEFAUT)
             if not isinstance(t, int) or isinstance(t, bool) or (fetes and t not in fetes):
                 erreurs.append("Fête : choisis une fête payée en nourriture.")
-            h = _entier(f.get("heures", recrutement.FETE_HEURES), "Fête, prolonger quand il reste moins de (heures)", 1,
-                        recrutement.FETE_HEURES_MAX, erreurs)
-            if h is not None and not any("Fête :" in e for e in erreurs):
-                cfg["fete"] = {"actif": f.get("actif") is True, "type": t, "heures": h}
+            else:
+                cfg["fete"] = {"actif": f.get("actif") is True, "type": t}
     cfg["commandants"] = []
     if erreurs:
         raise ErreurSaisie(erreurs)

@@ -840,9 +840,8 @@ body.sans-defilement{overflow:hidden}
         <div class="carte">
           <h2>Fête (accélération du recrutement)</h2>
           <div class="grille g3">
-            <div class="champ">Fête<label class="interrupteur" style="margin-top:6px"><input type="checkbox" id="rc-fete"><i></i>Garder une fête en cours</label></div>
+            <div class="champ">Fête<label class="interrupteur" style="margin-top:6px"><input type="checkbox" id="rc-fete"><i></i>Acheter la fête dès que possible</label></div>
             <label class="champ">Fête achetée<select id="rc-fete-type"></select></label>
-            <label class="champ">Prolonger quand il reste moins de (heures)<input type="number" id="rc-fete-heures" min="1" max="72" placeholder="ex. 1"></label>
           </div>
           <p class="aide" style="margin:10px 0 0" id="rc-fete-aide"></p>
         </div>
@@ -1677,7 +1676,7 @@ function etatRecrutement(c){ c = copie(c); c = c || {};
   for(const k of CLES_RC){ const r = (c.reglages || {})[k] || {}; reg[k] = {soldats:(r.soldats || []).map(e => ({...e})), engins:(r.engins || []).map(e => ({...e}))}; }
   const f = c.fete || {};
   return {royaumes:[...(c.royaumes || [])], avant_postes:[...(c.avant_postes || [])], reglages:reg,
-          fete:{actif: f.actif === true, type: Number.isInteger(f.type) ? f.type : 8, heures: String(f.heures || 1)}}; }
+          fete:{actif: f.actif === true, type: Number.isInteger(f.type) ? f.type : 8}}; }
 function clesChoisies(r){ return [...r.royaumes, ...r.avant_postes.map(n => "ap" + n)]; }
 function nomRc(k){
   if(typeof k === "number") return "Royaume " + NOMS[k];
@@ -1689,8 +1688,6 @@ function erreursRecrutement(r){
   if(!r.royaumes.length && !r.avant_postes.length) e.push("Choisis au moins un royaume ou un avant-poste.");
   for(const k of clesChoisies(r)) if(!r.reglages[k].soldats.length && !r.reglages[k].engins.length)
     e.push(nomRc(k) + " : choisis au moins un type de soldat ou d'engin.");
-  if(r.fete.actif && (!/^\d+$/.test(String(r.fete.heures).trim()) || +r.fete.heures < 1 || +r.fete.heures > 72))
-    e.push("Fête : prolonger quand il reste moins de 1 à 72 heures.");
   return e;
 }
 function dessinerRecrutement(){
@@ -1734,20 +1731,19 @@ function dessinerFete(){
   const sel = $("#rc-fete-type");
   sel.replaceChildren(...(fetes.length ? fetes : [{type:f.type, bonus:0, duree:0, nourriture:0, min:0}]).map(x =>
     el("option",{value:String(x.type), selected: x.type === f.type}, fetes.length ? texteFete(x) : "type " + x.type)));
-  sel.disabled = !f.actif; $("#rc-fete-heures").disabled = !f.actif;
-  if(document.activeElement !== $("#rc-fete-heures")) $("#rc-fete-heures").value = f.heures;
+  sel.disabled = !f.actif;
   const roy = (((serveur.config || {}).tours || {}).royaumes || []).filter(k => NOMS[k] !== undefined);
-  const h = /^\d+$/.test(String(f.heures).trim()) ? +f.heures : 1;
   $("#rc-fete-aide").textContent = !f.actif
     ? "Le bot n'achète pas de fête."
-    : "Il n'y a qu'une fête pour tout le compte : elle accélère le recrutement dans tous tes châteaux. Le bot la prolonge (ou en achète une) quand il reste moins de "
-      + h + " h. Elle est payée par le château principal d'un royaume du module Tours ("
+    : "Il n'y a qu'une fête pour tout le compte : elle accélère le recrutement dans tous tes châteaux, et chaque achat s'ajoute au temps qui reste."
+      + " Le bot en achète une dès qu'il peut, payée par le château principal d'un royaume du module Tours ("
       + (roy.length ? roy.map(k => NOMS[k]).join(", ") : "aucun pour l'instant : rien ne sera acheté")
-      + "), seulement s'il produit plus de nourriture que ses troupes n'en mangent et en a assez ; sinon rien n'est acheté (pas de pénurie). Jamais de fête en rubis.";
+      + "), seulement s'il produit plus de nourriture que ses troupes n'en mangent et en a assez ; sinon rien n'est acheté (pas de pénurie). Jamais de fête en rubis."
+      + " Le jeu limite le temps de fête cumulé : quand il refuse, le bot réessaie toutes les heures ; décoche alors l'option.";
 }
 $("#rc-fete").addEventListener("change", e => { etat.recrutement.fete.actif = e.target.checked; changer("recrutement"); });
 $("#rc-fete-type").addEventListener("change", e => { etat.recrutement.fete.type = +e.target.value; changer("recrutement"); });
-$("#rc-fete-heures").addEventListener("input", e => { etat.recrutement.fete.heures = e.target.value.trim(); changer("recrutement", false); dessinerFete(); });
+
 $("#rc-annuler").addEventListener("click", () => { etat.recrutement = etatRecrutement(serveur.config.recrutement); sale.recrutement = false; dessinerRecrutement(); marquer("recrutement"); pastilles(); $("#rc-erreurs").replaceChildren(); });
 $("#rc-enregistrer").addEventListener("click", async () => {
   const liste = $("#rc-erreurs"); liste.replaceChildren();
@@ -1756,7 +1752,7 @@ $("#rc-enregistrer").addEventListener("click", async () => {
   try{
     const reg = {}; for(const k of clesChoisies(r)) reg[k] = r.reglages[k];
     const rep = await api("/api/config/recrutement", {royaumes:r.royaumes, avant_postes:r.avant_postes, reglages:reg,
-                                                       fete:{actif:r.fete.actif, type:r.fete.type, heures: /^\d+$/.test(String(r.fete.heures).trim()) ? +r.fete.heures : 1}});
+                                                       fete:{actif:r.fete.actif, type:r.fete.type}});
     serveur.config.recrutement = rep.config; sale.recrutement = false; marquer("recrutement", "Enregistré dans config.json.", "ok"); pastilles(); dessinerModules();
   }catch(ex){
     marquer("recrutement", "Pas enregistré : corrige les points ci-dessous.", "err");
