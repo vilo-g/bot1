@@ -142,6 +142,27 @@ château qu'un soutien envoyé par la page du jeu). Console :
 
 Plus aucune confirmation : dès que le bot est lancé, les modules attaquent tout seuls (`--confirmer` pour redemander **OUI** avant la première attaque de chaque module, pour une vérification).
 
+## Recrutement : la fête (09/12)
+
+Page Recrutement, carte « Fête (accélération du recrutement) » : interrupteur « Garder une fête en cours », fête achetée
+(seulement celles payées en nourriture ; par défaut +800 %, 6 h, 150 000 nourriture, niveau 70 et plus) et « Prolonger
+quand il reste moins de (heures) ».
+- Il n'y a **qu'une fête pour tout le compte** (code du jeu : une seule fête, son type et son temps restant) : elle accélère
+  le recrutement dans tous tes châteaux. Le château choisi dans la fenêtre du jeu ne sert qu'à payer la nourriture.
+- Le bot lit la fête en cours (`boi`) ; quand il reste moins de X h (10 min de marge), il la prolonge avec **son** type
+  (comme le bouton « Prolonger » du jeu), ou en achète une s'il n'y en a pas (`bfs`). Il peut en acheter plusieurs d'affilée
+  pour revenir au-dessus de X h. Une fête en rubis en cours n'est jamais prolongée.
+- **Qui paie** : le château principal d'un royaume choisi dans le module **Tours**, seulement si sa **production nette de
+  nourriture est positive** (production moins ce que mangent ses troupes : le chiffre que le jeu affiche en rouge quand il
+  est négatif) **et** s'il a la nourriture. Plusieurs possibles : celui qui en a le plus. Aucun : pas d'achat, la console
+  dit pourquoi château par château (`chateau feu : production de nourriture -200/h (negative : penurie)`), nouvel essai
+  dans 15 min.
+- Console : `FETE PROLONGEE : +800 % recrutement, 6 h 00 min, 150 000 nourriture, payee par le chateau vert (production de
+  nourriture +5 000/h, 500 000 -> 350 000 en stock) ; fin dans 6 h 30 min.` Une fête achetée à la main est vue : pas de
+  double achat.
+- La fête passe dans le module Recrutement (il faut le cocher) ; vérifiée à son heure, même si le recrutement des
+  châteaux n'a lieu que toutes les heures.
+
 ## Priorité : les forteresses d'abord
 
 Chaque module a une priorité (`LANCEUR_PRIORITE`, plus petit = plus prioritaire) : **forteresses 0**, tours 10. Les futurs
@@ -197,6 +218,7 @@ Puis l'ajouter à la liste `MODULES` en haut de `src/bot.py` : il apparaît dans
 
 ## À valider sur le vrai jeu
 
+- Fête du recrutement (09/12) : commandes `boi` / `bfs` et champs de nourriture de `dcl` lus dans le code du jeu, testées sur un faux jeu.
 - Pause, réponses cachées, château rouvert, attaques, soutiens et déplacements à la main (04-05/12) : testés dans un vrai Chrome avec un faux socket
   (messages binaires lus par FileReader comme le jeu) et sur un faux jeu ; à vérifier sur le vrai jeu : plus aucune fenêtre
   d'attaque ouverte par le bot, vue qui ne saute plus de château, décorations posées dans le château affiché.

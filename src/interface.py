@@ -52,7 +52,7 @@ DOSSIER_IMAGES = os.path.join(ICI, "images")
 NOMS_UNITES = {215: "Vierge à bouclier", 2069: "Guerrier à arc court relique", 2029: "Guerrier à hache relique",
                6: "Frondeur vétéran", 35: "Lanceur de kunai renégat",
                10: "Horreur mortelle vétéran", 9: "Horreur démoniaque vétéran"}     # noms avec accents pour la page
-VERSION = "2026-12-07-pete1"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
+VERSION = "2026-12-09-fete1"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
 ETAT_PERIME = 30            # secondes : sans nouvelle du bot depuis plus longtemps, on le considere arrete
 JOURNAUX = {"bot": lambda: bot.FICHIER_CONSOLE, "tours": lambda: tours.FICHIER_JOURNAL,
             "forteresses": lambda: forteresses.FICHIER_JOURNAL}
@@ -598,7 +598,8 @@ def normaliser_recrutement(data, ancienne=None):
     erreurs = []
     cat = catalogue_recrutement()
     cfg = {k: v for k, v in (ancienne if isinstance(ancienne, dict) else {}).items()
-           if k not in ("royaumes", "avant_postes", "reglages", "soldats", "engins", "quantite_soldats", "quantite_engins", "aide")}
+           if k not in ("royaumes", "avant_postes", "reglages", "soldats", "engins", "quantite_soldats", "quantite_engins", "aide",
+                        "fete")}
     roy = data.get("royaumes", [])
     aps = data.get("avant_postes", [])
     if (not isinstance(roy, list) or not all(isinstance(k, int) and k in tours.ROYAUMES for k in roy)
@@ -627,10 +628,38 @@ def normaliser_recrutement(data, ancienne=None):
         if not bloc["soldats"] and not bloc["engins"]:
             erreurs.append("%s : choisis au moins un type de soldat ou d'engin." % nom_k)
         cfg["reglages"][str(k)] = bloc
+    # 09/12 : fete (acceleration du recrutement), payee par un chateau des royaumes du module Tours
+    f = data.get("fete", (ancienne if isinstance(ancienne, dict) else {}).get("fete"))
+    if f is not None:
+        if not isinstance(f, dict) or not isinstance(f.get("actif", False), bool):
+            erreurs.append("Fête : réglage invalide.")
+        else:
+            fetes = {e["type"]: e for e in liste_fetes()}
+            t = f.get("type", recrutement.FETE_DEFAUT)
+            if not isinstance(t, int) or isinstance(t, bool) or (fetes and t not in fetes):
+                erreurs.append("Fête : choisis une fête payée en nourriture.")
+            h = _entier(f.get("heures", recrutement.FETE_HEURES), "Fête, prolonger quand il reste moins de (heures)", 1,
+                        recrutement.FETE_HEURES_MAX, erreurs)
+            if h is not None and not any("Fête :" in e for e in erreurs):
+                cfg["fete"] = {"actif": f.get("actif") is True, "type": t, "heures": h}
     cfg["commandants"] = []
     if erreurs:
         raise ErreurSaisie(erreurs)
     return cfg
+
+
+_fetes = []
+
+
+def liste_fetes():
+    """09/12 : fetes payees en nourriture (items.json), pour la page Recrutement."""
+    if not _fetes:
+        try:
+            _fetes.append(recrutement.charger_fetes())
+        except (OSError, ValueError, KeyError):
+            return []
+    return [{"type": k, "bonus": f["bonus"], "duree": f["duree"], "nourriture": f["nourriture"], "min": f["min"], "max": f["max"]}
+            for k, f in sorted(_fetes[0].items(), key=lambda x: (x[1]["min"], x[1]["nourriture"] or 0)) if f["nourriture"]]
 
 
 NOMS_MATERIAUX = {1: "Bois raffiné", 2: "Pierre raffinée", 3: "Vis", 4: "Poudre noire", 5: "Scie", 6: "Perceuse",
@@ -1065,7 +1094,7 @@ def tout_etat():
                        "niveaux_max_mondes": {str(k): v for k, v in montee.NIVEAUX_MAX.items()},
                        "passes": [[c, montee.NOMS_PASSES[c]] for c in montee.PASSES]},
             "materiaux": catalogue_materiaux(),
-            "recrutement": dict(catalogue_recrutement(), avant_postes=avant_postes_connus()),
+            "recrutement": dict(catalogue_recrutement(), avant_postes=avant_postes_connus(), fetes=liste_fetes()),
             "prix_porte_max": defense.PRIX_PORTE_MAX,
             "engins": [{"id": w, "nom": achats.NOMS_ENGINS[w], "prix": prix[w],
                         "image": "images/engins/%d.png" % w if os.path.exists(os.path.join(DOSSIER_IMAGES, "engins", "%d.png" % w)) else None}
