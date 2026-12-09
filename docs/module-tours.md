@@ -154,6 +154,20 @@ Option `deplacement_accelere` (interface, module tours) : le bot achète le dép
 - Avant le 03/12, un achat fait à la main après le lancement faisait redemander le prix toutes les 5 minutes (`le jeu ne
   donne pas le prix (code 1)`).
 
+## Vente automatique de l'équipement (09/12, option)
+
+Page Tours, carte « Vendre l'équipement automatiquement » : 6 cases, dans l'ordre et les couleurs du filtre du jeu
+(relique bleu, unique rouge, légendaire orange, épique violet, rare vert, commun gris). Toutes les 10 minutes (après les
+attaques), le bot lit l'inventaire (`gei`) et vend un par un les objets des raretés cochées (`seq` avec `EID`, `LID: -1`,
+`LFID: -1`, comme le bouton de vente du jeu), 0,5 s entre deux ventes.
+- Jamais : les objets portés par les commandants (ils ne sont pas dans l'inventaire), les **héros**, les objets avec une
+  **gemme** sertie, les objets **améliorés** ;
+- rareté comme le jeu : 1 commun, 2 rare, 3 épique, 4 légendaire, 5 relique (aussi le type 3 = relique), le reste unique ;
+- jamais avant une attaque de forteresse (elle passe d'abord) ; rien en simulation ; seulement le module tours ;
+- console : `EQUIPEMENT VENDU : 5 objet(s) (epique 2, rare 1, commun 2) ; pieces : 1 007 500.` ; un refus du jeu arrête
+  la vente jusqu'au passage suivant (`vente d'equipement refusee par le jeu (code ...)`).
+- Réglage : `"vente_equipement": ["epique", "rare", "commun"]` (absent ou vide = rien n'est vendu).
+
 ## Boucle
 
 Lecture de la carte par couronnes (`gaa`, voir plus bas) → tours libres (`type 2`, sans propriétaire, minuteur ≤ 0) triées par distance → un commandant libre
