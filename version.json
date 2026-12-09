@@ -1,7 +1,8 @@
 {
-  "version": 19,
-  "date": "07/12/2026",
+  "version": 20,
+  "date": "09/12/2026",
   "nouveautes": [
-    "Forteresses : vagues « pète-engin ». Dans « Vagues à remplir », chaque vague remplie a un bouton « Pète-engin » : cette vague part avec 1 seul soldat sur chaque côté choisi (le même type que les vagues pleines), pour faire partir les engins de la forteresse avant tes vagues pleines et perdre moins de soldats. Exemple : vagues 1 et 2 en pète-engin, vagues 3, 4 et suivantes pleines. Il reste toujours au moins une vague pleine."
+    "Recrutement : option « Fête » (page Recrutement). Le bot garde une fête en cours pour accélérer le recrutement : il la prolonge quand il reste moins de X heures (fête au choix, payée en nourriture ; par défaut +800 %, 6 h, 150 000 nourriture). Elle est payée par le château principal d'un royaume du module Tours, seulement s'il produit plus de nourriture que ses troupes n'en mangent et en a assez : sinon rien n'est acheté (pas de pénurie). Jamais de fête en rubis.",
+    "Forteresses : vagues « pète-engin » (version 19) : 1 seul soldat par côté choisi sur les vagues que tu marques, pour faire partir les engins de la forteresse avant tes vagues pleines."
   ]
 }
