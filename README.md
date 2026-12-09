@@ -74,6 +74,7 @@ Tourne en local sur le PC de chaque joueur. Les identifiants ne quittent jamais 
 - [x] Module transferts : ressource spéciale de chaque royaume et bois/pierre en trop envoyés vers les royaumes qui en manquent
 - [x] Module recrutement, option fête (09/12) : achète la fête dès que possible (accélération du recrutement de tout le compte, les achats s'empilent), payée en nourriture par le château principal d'un royaume du module Tours seulement si sa production de nourriture est positive et qu'il en a assez (à valider sur le vrai jeu)
 - [x] Module tours : option d'achat automatique d'échelles en bois (moins de 3000 -> 10 000 achetées si plus de 5 M de pièces)
+- [x] Module tours : option de vente automatique de l'équipement par rareté (09/12 ; jamais les héros, objets avec gemme ou améliorés, ni ceux portés par les commandants)
 
 ## Attention
 

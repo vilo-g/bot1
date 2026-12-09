@@ -95,6 +95,44 @@ PRIX_DEPLACEMENT_MAX = 2500
 VERIF_DEPLACEMENT = 300           # verification toutes les 5 min tant qu'il n'est pas achete
 RESET_DEPLACEMENT = (8, 30)       # heure locale de fin de l'effet (nouvelle journee d'achat)
 
+# Vente automatique de l'equipement (option "vente_equipement" du module tours, 09/12). Code du jeu (Game.bundle.js) :
+#   gei {} -> {"I": [objet, ...]} : l'inventaire (les objets portes par les commandants n'y sont pas) ; objet = [0 id,
+#   1 emplacement (6 = heros), 2 type de commandant, 3 rarete, 4 image, 5 bonus, 6 id unique, 7 ensemble, 8 amelioration,
+#   9 duree, 10 gemme (-1 = aucune), 11 type (1 = unique, 3 = relique)]
+#   rarete (BasicEquipmentVO.parseRarityID) : 1/11 commun, 2/12 rare, 3/13 epique, 4/14 legendaire, 5 relique, autre unique
+#   seq {"EID": id, "LID": -1, "EX": 0, "LFID": -1} : vend un objet de l'inventaire -> {"gli", "gcu" (pieces), "esl"}
+RARETES_EQUIPEMENT = ("relique", "unique", "legendaire", "epique", "rare", "commun")     # l'ordre des cases du jeu
+NOMS_RARETES = {"relique": "relique", "unique": "unique", "legendaire": "legendaire", "epique": "epique", "rare": "rare",
+                "commun": "commun"}
+VENTE_INTERVALLE = 600          # inventaire relu toutes les 10 min
+VENTE_PAUSE = 0.5               # secondes entre deux ventes
+
+
+def rarete_equipement(e):
+    """Objet de l'inventaire (gei) -> rarete, comme le jeu ; type 3 = relique."""
+    if len(e) >= 12 and e[11] == 3:
+        return "relique"
+    return {1: "commun", 11: "commun", 2: "rare", 12: "rare", 3: "epique", 13: "epique", 4: "legendaire", 14: "legendaire",
+            5: "relique"}.get(e[3] if len(e) > 3 else None, "unique")
+
+
+def a_vendre(e, raretes):
+    """Objet de l'inventaire a vendre ? Rarete cochee ; jamais un heros, un objet avec une gemme ou un objet ameliore."""
+    if not isinstance(e, list) or len(e) < 4 or not isinstance(e[0], int) or isinstance(e[0], bool):
+        return False
+    if e[1] == 6:                                                   # heros
+        return False
+    if len(e) > 10 and isinstance(e[10], int) and e[10] != -1:      # gemme sertie
+        return False
+    if len(e) > 8 and isinstance(e[8], int) and e[8] > 0:           # ameliore
+        return False
+    return rarete_equipement(e) in raretes
+
+
+def vente_valide(v):
+    return v is None or (isinstance(v, list) and len(set(v)) == len(v) and all(r in RARETES_EQUIPEMENT for r in v))
+
+
 # Achat automatique d'echelles en bois (option "achat_echelles" du module tours) : message sbp, comme l'armurier du jeu
 ECHELLES_SEUIL = 3000           # en dessous, le bot en rachete dans le chateau de depart du royaume
 ECHELLES_LOT = 10000            # quantite rachetee d'un coup...
@@ -567,6 +605,10 @@ def resume_config(cfg):
                  % (ECHELLES_SEUIL, ECHELLES_LOT, PIECES_RESERVE // 1000000))
     if cfg.get("remplir_cour"):
         l.append("cour : remplie au maximum a chaque attaque, avec les soldats qui restent une fois les vagues pleines")
+    if cfg.get("vente_equipement"):
+        l.append("equipement vendu automatiquement (toutes les %d min) : %s ; jamais les heros, les objets avec une gemme ou "
+                 "ameliores, ni ceux portes par les commandants" % (VENTE_INTERVALLE // 60, ", ".join(
+                     NOMS_RARETES[r] for r in RARETES_EQUIPEMENT if r in cfg["vente_equipement"])))
     return l
 
 
@@ -612,6 +654,8 @@ def config_valide(cfg):
         if not commandants_valides(cfg["commandants"]) or not cfg["royaumes"] or not all(k in ROYAUMES for k in cfg["royaumes"]):
             return False
         if len(set(cfg["royaumes"])) != len(cfg["royaumes"]):
+            return False
+        if not vente_valide(cfg.get("vente_equipement")):
             return False
         return all(reglages_valides(cfg["reglages"].get(str(k))) for k in cfg["royaumes"])
     except (KeyError, TypeError, AttributeError):
@@ -1286,6 +1330,8 @@ class ModuleTours:
         self.cour_refusee = False  # cour refusee pour COUR_REFUSEE_MAX commandants : cour vide pour tout ce lancement
         self.echelles = {}         # royaume -> echelles en bois dans le chateau de depart (lu dans adi / sbp)
         self.achat_pause = {}      # royaume -> instant avant lequel on ne retente pas d'acheter des echelles
+        self.vente_prochaine = 0    # 09/12 : prochaine lecture de l'inventaire (vente automatique de l'equipement)
+        self.nb_vendus = 0
         self.refus_suite = []      # commandants des refus consecutifs (tous commandants confondus)
         # armees encore en route au lancement precedent : gardees dans captures/etat_<module>.json (pas de journal = tests : rien)
         if fichier_etat is JOURNAL_DEFAUT:
@@ -2039,6 +2085,55 @@ class ModuleTours:
         except T.ErreurCDP:
             pass
 
+    # ---------------------------------------------------------------- vente automatique de l'equipement (09/12)
+    async def _vendre_equipement(self):
+        """Option "vente_equipement" (raretes cochees) : toutes les 10 min, lit l'inventaire et vend les objets de ces raretes
+        (jamais un heros, un objet avec une gemme ou ameliore ; les objets portes par les commandants ne sont pas dans
+        l'inventaire). Jamais avant une attaque de forteresse ; jamais en simulation."""
+        raretes = self.cfg.get("vente_equipement") if self.NOM_MODULE == "TOURS" else None
+        if not raretes or self.simulation or self.horloge() < self.vente_prochaine:
+            return
+        self.vente_prochaine = self.horloge() + VENTE_INTERVALLE
+        if self.partage.urgence_prioritaire(self.NOM_MODULE):
+            self.vente_prochaine = self.horloge() + 30
+            return
+        try:
+            await self._vider()
+            await self.jeu.envoyer("gei", {})
+            rep = await self.jeu.attendre("gei", 10)
+            d = T.json_ou_none(rep[2]) if rep and rep[1] == 0 else None
+            if not isinstance(d, dict) or not isinstance(d.get("I"), list):
+                self._attente_msg("vente-gei", "   vente d'equipement : inventaire pas lu (pas de reponse du jeu), nouvel essai dans 10 min.")
+                return
+            objets = [e for e in d["I"] if a_vendre(e, raretes)]
+            vendus, avant = {}, self.partage.pieces
+            for e in objets:
+                if self.partage.urgence_prioritaire(self.NOM_MODULE):
+                    self.vente_prochaine = self.horloge() + 30   # une forteresse d'abord : la suite au passage suivant
+                    break
+                await self._vider()
+                await self.jeu.envoyer("seq", {"EID": e[0], "LID": -1, "EX": 0, "LFID": -1})
+                r = await self.jeu.attendre("seq", 10)
+                if not r or r[1] != 0:
+                    self._attente_msg("vente-refus", "   vente d'equipement refusee par le jeu (%s) ; nouvel essai dans 10 min."
+                                      % ("code %s" % r[1] if r else "pas de reponse"))
+                    break
+                x = T.json_ou_none(r[2])
+                if isinstance(x, dict) and isinstance(x.get("gcu"), dict):
+                    self._noter_pieces(x["gcu"])
+                rarete = rarete_equipement(e)
+                vendus[rarete] = vendus.get(rarete, 0) + 1
+                await asyncio.sleep(VENTE_PAUSE)
+            if vendus:
+                n = sum(vendus.values())
+                self.nb_vendus += n
+                apres = self.partage.pieces
+                self._noter("EQUIPEMENT VENDU : %d objet(s) (%s)%s." % (n, ", ".join(
+                    "%s %d" % (NOMS_RARETES[r], vendus[r]) for r in RARETES_EQUIPEMENT if r in vendus),
+                    " ; pieces : %s" % f"{apres:,}".replace(",", " ") if isinstance(apres, int) and apres != avant else ""))
+        except T.ErreurCDP:
+            pass
+
     # ---------------------------------------------------------------- achat automatique d'echelles en bois
     async def _acheter_echelles(self, royaumes=None):
         """Option "achat_echelles" : dans chaque royaume des tours ou le chateau de depart a moins de ECHELLES_SEUIL echelles,
@@ -2222,6 +2317,7 @@ class ModuleTours:
         attente = await self._cycle()
         await self._deplacement_accelere()
         await self._acheter_echelles()
+        await self._vendre_equipement()
         return attente
 
     async def _cycle(self):
