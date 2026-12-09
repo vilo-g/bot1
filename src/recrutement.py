@@ -23,7 +23,8 @@ Messages du jeu (capture du 13/11) :
          ne l'envoie pas : le bot le mesure a la baisse du stock apres chaque fabrication (cout exact de l'engin + reduction
          appliquee aux autres engins) -> il ne lance que ce que le stock permet
   gpc -> {"A": [{"AID", "KID", "U": {"U": [unites debloquees], "L": [verrouillees]}}]}
-Fete (09/12, option "fete") : la fete accelere le recrutement de TOUT le compte (une seule fete en cours, que l'on prolonge) ;
+Fete (09/12, option "fete") : la fete accelere le recrutement de TOUT le compte (une seule fete en cours, que l'on prolonge :
+  les achats s'empilent, le bot achete des que possible ; le jeu limite le temps cumule et refuse alors l'achat) ;
   le chateau choisi ne sert qu'a payer la nourriture. Code du jeu (Game.bundle.js) :
   boi {} -> {..., "bfs": {"T": type de fete, "RT": secondes restantes}} (pas de "bfs" : pas de fete en cours)
   bfs {"T": type, "CID": chateau qui paie, "KID": son royaume, "PO": -1, "PWR": 0} -> {"T", "RT"} (prolonge la fete en cours)
@@ -55,11 +56,8 @@ BONUS_AIDE = 1.2                           # l'aide de l'alliance ajoute 20 % au
 CODE_SANS_BATIMENT = 87                    # "Le batiment requis pour ceci n'existe pas" (13/11) : vaut pour CE niveau de soldat
                                            # (ex. niveau 11 pas debloque), pas forcement pour la caserne -> niveau en dessous
 FETE_DEFAUT = 8                            # 09/12 : fete achetee par defaut (+800 %, 6 h, 150 000 nourriture, niveau 70 et plus)
-FETE_HEURES = 1                            # prolongee quand il reste moins de 1 h
-FETE_HEURES_MAX = 72
-FETE_ATTENTE = 900                         # pas achetee (nourriture, production negative, refus) : nouvel essai 15 min apres
-FETE_MARGE = 600                           # achetee quand il reste moins de `heures` - 10 min (sinon, avec 12 h et des fetes de
-                                           # 6 h, les secondes passees entre deux achats en feraient acheter une 3e)
+FETE_ATTENTE = 900                         # pas achetee (nourriture, production negative) : nouvel essai 15 min apres
+FETE_REFUS = 3600                          # achat refuse par le jeu (limite de temps cumule atteinte ?) : nouvel essai 1 h apres
 MEMOIRE_NIVEAU = 7 * 86400                 # un niveau appris est reessaye plus haut au bout de 7 jours
 FICHIER_MEMOIRE = os.path.join(tours.DOSSIER_CAPTURES, "recrutement.json")
 PAUSE = 3600                    # verification de chaque chateau au lancement puis toutes les heures (19/11 : toutes les 5 min,
@@ -218,9 +216,14 @@ def fete_valide(f):
         return True
     if not isinstance(f, dict) or not isinstance(f.get("actif", False), bool):
         return False
-    t, h = f.get("type", FETE_DEFAUT), f.get("heures", FETE_HEURES)
-    return (isinstance(t, int) and not isinstance(t, bool) and t >= 0 and isinstance(h, int) and not isinstance(h, bool)
-            and 1 <= h <= FETE_HEURES_MAX)
+    t = f.get("type", FETE_DEFAUT)
+    return isinstance(t, int) and not isinstance(t, bool) and t >= 0
+
+
+def texte_reste(s):
+    """Temps restant de la fete (les fetes s'empilent : peut faire des mois)."""
+    s = int(max(0, s))
+    return "%d j %02d h" % (s // 86400, s % 86400 // 3600) if s >= 86400 else duree(s)
 
 
 def lire_fete(payload):
@@ -320,8 +323,8 @@ def resume_config(cfg):
         lignes.append("%s - %s" % (nom_monde(k) + " (chateau principal)" if isinstance(k, int) else nom_lieu(k), " ; ".join(morceaux)))
     lignes.append("plus haut niveau debloque, emplacements remplis au maximum, aide de l'alliance demandee a chaque fois")
     f = fete_cfg(cfg)
-    lignes.append(("fete : type %d, prolongee quand il reste moins de %d h, payee par le chateau d'un royaume du module Tours "
-                   "dont la production de nourriture est positive (sinon pas d'achat)" % (f.get("type", FETE_DEFAUT), f.get("heures", FETE_HEURES)))
+    lignes.append(("fete : type %d achetee des que possible (les fetes s'empilent), payee par le chateau d'un royaume du module "
+                   "Tours dont la production de nourriture est positive et qui a la nourriture (sinon pas d'achat)" % f.get("type", FETE_DEFAUT))
                   if f else "fete : pas achetee par le bot")
     return lignes
 
@@ -602,29 +605,22 @@ class ModuleRecrutement:
 
     # ------------------------------------------------------------------ fete (09/12)
     async def _fete(self):
-        """Garde une fete en cours : quand il reste moins de `heures`, la prolonge (ou en achete une), payee par le chateau d'un
-        royaume du module Tours dont la production de nourriture est positive et qui a la nourriture. -> secondes avant le
-        prochain passage de la fete, ou None si l'option n'est pas cochee."""
+        """Achete / prolonge la fete DES QUE POSSIBLE (les fetes s'empilent ; le jeu limite le temps cumule et refuse alors
+        l'achat). Payee par le chateau principal d'un royaume du module Tours dont la production de nourriture est positive et
+        qui a la nourriture. -> secondes avant le prochain passage de la fete, ou None si l'option n'est pas cochee."""
         f = fete_cfg(self.cfg)
         if f is None:
             return None
         t = self.horloge()
         if t < self.fete_prochaine:
             return self.fete_prochaine - t
-        seuil = f.get("heures", FETE_HEURES) * 3600 - FETE_MARGE
         rep = await self._demander("boi", {}, delai=10)
         lu = lire_fete(rep[2]) if rep and rep[1] == 0 else None
         if lu is None and self.fete_fin <= t:
-            self._dire_une_fois("fete", "FETE : etat de la fete pas lu (pas de reponse du jeu), nouvel essai dans 10 min.")
-            self.fete_prochaine = t + 600
-            return 600
+            return self._fete_attendre(t, "FETE : etat de la fete pas lu (pas de reponse du jeu), nouvel essai dans 10 min.", 600)
         typ, reste = lu or (None, 0)
         if self.fete_fin - t > reste:                      # deja connue (achat du bot, ou message du jeu)
             typ, reste = self.fete_type if typ is None else typ, self.fete_fin - t
-        if reste > seuil:
-            self.fete_prochaine = t + reste - seuil
-            self._dire_une_fois("fete", "FETE : en cours, encore %s ; prolongee quand il restera %s." % (duree(reste), duree(seuil)))
-            return reste - seuil
         typ = typ if reste > 0 and typ in self.fetes else f.get("type", FETE_DEFAUT)    # en cours : on la prolonge
         fete = self.fetes.get(typ)
         if fete is None:
@@ -639,31 +635,49 @@ class ModuleRecrutement:
         vivres = nourriture_chateaux(rep[2]) if rep and rep[1] == 0 else {}
         if not vivres:
             return self._fete_attendre(t, "FETE : nourriture des chateaux pas lue (pas de reponse du jeu), nouvel essai dans 15 min.")
-        bons, raisons = [], []
+        bons, raisons, sig = [], [], []
         for kid, c in sorted(self.payeurs.items()):
             v = vivres.get(c["id"])
             nom = "chateau %s" % ROYAUMES.get(kid, kid)
             if v is None or v["net"] is None:
                 raisons.append("%s : production de nourriture pas donnee par le jeu" % nom)
+                sig.append((kid, "?"))
             elif v["net"] <= 0:
                 raisons.append("%s : production de nourriture %s/h (negative : penurie)" % (nom, fmt_n(v["net"])))
+                sig.append((kid, "-"))
             elif v["stock"] < fete["nourriture"]:
                 raisons.append("%s : %s nourriture, il en faut %s" % (nom, fmt_n(v["stock"]), fmt_n(fete["nourriture"])))
+                sig.append((kid, "stock"))
             else:
                 bons.append((v["stock"], v["net"], kid, c))
         if not bons:
-            return self._fete_attendre(t, "FETE : pas achetee (%s) ; nouvel essai dans 15 min." % " ; ".join(raisons))
+            # message seulement quand la situation change (pas a chaque passage parce que les stocks bougent)
+            if self.dits.get("fete_sig") != sig:
+                self.dits["fete_sig"] = sig
+                self.dits.pop("fete", None)
+                self.sortie("FETE : pas achetee pour l'instant (%s) ; le bot reessaie toutes les 15 min%s." % (
+                    " ; ".join(raisons), ", fete en cours encore %s" % texte_reste(reste) if reste > 0 else ""))
+            self.fete_prochaine = t + FETE_ATTENTE
+            return FETE_ATTENTE
         stock, net, kid, c = max(bons, key=lambda b: (b[0], b[1]))
         action = "prolongee" if reste > 0 else "achetee"
         if self.simulation:
             self.sortie("FETE (simulation) : serait %s (%s), payee par le chateau %s." % (action, texte_fete(fete), ROYAUMES.get(kid, kid)))
             self.fete_fin = t + reste + fete["duree"]
-            self.fete_prochaine = max(t + 5, self.fete_fin - seuil)
-            return self.fete_prochaine - t
+            self.fete_prochaine = t + FETE_ATTENTE
+            return FETE_ATTENTE
         rep = await self._demander("bfs", {"T": typ, "CID": c["id"], "KID": c["kid"], "PO": -1, "PWR": 0}, delai=10)
         if not rep or rep[1] != 0:
-            return self._fete_attendre(t, "FETE : achat refuse par le jeu (%s) ; nouvel essai dans 15 min." % (
-                "code %s" % rep[1] if rep else "pas de reponse"))
+            code = rep[1] if rep else None
+            if self.dits.get("fete_refus", "") != code:       # une seule fois tant que le jeu refuse de la meme facon
+                self.dits["fete_refus"] = code
+                self.sortie("FETE : achat refuse par le jeu (%s)%s. Le bot reessaie toutes les heures ; si c'est la limite, tu "
+                            "peux decocher l'option." % ("code %s" % code if rep else "pas de reponse",
+                                                         " : la limite de temps de la fete est peut-etre atteinte "
+                                                         "(fete en cours encore %s)" % texte_reste(reste) if reste > 0 else ""))
+            self.fete_prochaine = t + FETE_REFUS
+            return FETE_REFUS
+        self.dits.pop("fete_refus", None)
         apres = lire_fete(rep[2])
         self.fete_type = typ
         self.fete_fin = t + (apres[1] if apres and apres[1] > 0 else reste + fete["duree"])
@@ -671,9 +685,9 @@ class ModuleRecrutement:
         self.dits.pop("fete", None)
         self.sortie("FETE %s : %s, payee par le chateau %s (production de nourriture +%s/h, %s -> %s en stock) ; fin dans %s."
                     % (action.upper(), texte_fete(fete), ROYAUMES.get(kid, kid), fmt_n(net), fmt_n(stock),
-                       fmt_n(stock - fete["nourriture"]), duree(self.fete_fin - t)))
-        self.fete_prochaine = max(t + 5, self.fete_fin - seuil)
-        return self.fete_prochaine - t
+                       fmt_n(stock - fete["nourriture"]), texte_reste(self.fete_fin - t)))
+        self.fete_prochaine = t + 5                        # encore assez de nourriture ? une autre tout de suite
+        return 5
 
     def _fete_attendre(self, t, texte, attente=FETE_ATTENTE):
         self._dire_une_fois("fete", texte)
@@ -1019,9 +1033,8 @@ async def lanceur_demarrer(jeu, cfg, ressources, args, partage, sortie=print, li
     payeurs = {}
     if fete_cfg(cfg):                                   # 09/12 : la fete est payee par un chateau des royaumes du module Tours
         payeurs = chateaux_principaux(chateaux, royaumes_tours())
-        sortie("FETE : prolongee quand il reste moins de %d h (%s), payee par %s s'il produit plus de nourriture qu'il n'en "
-               "consomme et en a assez." % (cfg["fete"].get("heures", FETE_HEURES),
-                                            texte_fete(ressources["fetes"][cfg["fete"].get("type", FETE_DEFAUT)])
+        sortie("FETE : achetee des que possible (%s), payee par %s s'il produit plus de nourriture qu'il n'en "
+               "consomme et en a assez." % (texte_fete(ressources["fetes"][cfg["fete"].get("type", FETE_DEFAUT)])
                                             if cfg["fete"].get("type", FETE_DEFAUT) in ressources.get("fetes", {}) else "type inconnu",
                                             " ou ".join("le chateau %s" % ROYAUMES[k] for k in sorted(payeurs)) or "AUCUN chateau "
                                             "(pas de royaume dans le module Tours : pas d'achat)"))
