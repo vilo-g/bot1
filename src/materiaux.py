@@ -247,7 +247,7 @@ class ModuleMateriaux:
             if b is None:
                 self._dire_une_fois((p, "abs"), "   %s : batiment absent du compte, rien n'y est fabrique." % NOMS_PARTIES[p])
                 continue
-            if b.get("KID") in (getattr(self.partage, "royaumes_bloques", None) or ()):
+            if b.get("KID") in tours.royaumes_attaques(self.partage):     # 10/12 : pas pendant un canto programme
                 continue
             if (self.cfg.get(p) or {}).get("acheter"):
                 b = await self._acheter(p, b, cq)

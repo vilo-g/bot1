@@ -155,6 +155,34 @@ château qu'un soutien envoyé par la page du jeu). Console :
 
 Plus aucune confirmation : dès que le bot est lancé, les modules attaquent tout seuls (`--confirmer` pour redemander **OUI** avant la première attaque de chaque module, pour une vérification).
 
+## Défense : canto programmé (10/12)
+
+Page Défense, carte « Canto programmé » : **tous les jours à l'heure choisie** (heure du PC), le bot met à l'abri **tous les
+soldats** des châteaux choisis, pendant la durée choisie (**1 à 12 h**), puis les rappelle. Le module Défense doit être coché.
+
+- **Châteaux** : le château principal de chaque monde coché (vert, sables, glacier, feu) et les avant-postes du vert cochés
+  (avant-poste 1, 2, 3 : du plus ancien au plus récent).
+- **Où vont les soldats** : comme pour une attaque, chez le membre de l'alliance en protection le plus proche, avec un
+  commandant libre, en soutien pour toute la durée du canto (jamais de porte de secours pour un canto).
+- **Armées en route** : à l'heure, les modules qui envoient des soldats dans ces mondes (Tours, Forteresses, Événements,
+  Tours lev max, Khan) se mettent **en pause** ; le bot attend le retour des attaques déjà parties, puis envoie tous les
+  soldats ensemble (un avant-poste sans armée en route part tout de suite).
+- **Pendant le canto** : Recrutement, Achats, Matériaux et Transferts **continuent** ; les soldats recrutés pendant le canto
+  restent au château (pas de nouvel envoi). Une vraie attaque sur un de ces châteaux pendant le canto : les soldats restés
+  au château partent à l'abri comme d'habitude, et tout le monde est rappelé à la fin du canto.
+- **Fin** : rappel de tous les soldats à l'heure de fin ; les modules repartent quand ils sont rentrés.
+- **Bot lancé après l'heure** (2 min de tolérance) : sans la case « Si le bot est lancé après l'heure », pas de canto ce
+  jour-là (le prochain est le lendemain) ; avec la case, canto tout de suite jusqu'à l'heure de fin prévue. Une relance
+  toute seule après une coupure internet, ou tes clics dans la fenêtre du jeu à l'heure du canto (la défense attend que tu
+  aies fini), ne comptent pas comme un lancement après l'heure : le canto part dès que possible.
+- **Relance pendant un canto** : le canto en cours est noté dans `captures/etat_canto.json` ; après une relance (coupure,
+  plantage, bot relancé à la main), le bot le reprend sans renvoyer les soldats et les rappelle à l'heure de fin.
+
+Console : `CANTO PROGRAMME : chateau (x,y) au vert, avant-poste (x,y) au vert -> soldats a l'abri jusqu'a 20:00 (12 h 00 min)
+...`, `PAUSE des modules qui envoient des soldats au vert (canto programme jusqu'a 20:00 ; recrutement, achats, materiaux et
+transferts continuent).`, `SOLDATS A L'ABRI : ... (trajet ..., canto jusqu'a 20:00)`, puis `FIN DU CANTO sur ... : soldats
+rappeles (retour dans ...)` et `REPRISE des modules au vert : canto fini, soldats rentres.`
+
 ## Recrutement : la fête (09/12)
 
 Page Recrutement, carte « Fête (accélération du recrutement) » : interrupteur « Acheter la fête dès que possible » et fête
