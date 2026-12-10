@@ -1,9 +1,9 @@
 {
-  "version": 20,
-  "date": "09/12/2026",
+  "version": 21,
+  "date": "10/12/2026",
   "nouveautes": [
-    "Recrutement : option « Fête » (page Recrutement). Le bot achète la fête qui accélère le recrutement dès qu'il peut : chaque achat s'ajoute au temps qui reste (fête au choix, payée en nourriture ; par défaut +800 %, 6 h, 150 000 nourriture). Elle est payée par le château principal d'un royaume du module Tours, seulement s'il produit plus de nourriture que ses troupes n'en mangent et en a assez : sinon rien n'est acheté (pas de pénurie). Jamais de fête en rubis. Quand le jeu refuse (limite de temps de fête atteinte), le bot réessaie toutes les heures : décoche alors l'option.",
-    "Tours : vente automatique de l'équipement (page Tours). Coche les raretés à vendre (relique, unique, légendaire, épique, rare, commun, dans les couleurs du jeu) : toutes les 10 minutes, le bot vend les objets de ces raretés de ton inventaire. Jamais les objets portés par tes commandants, les héros, les objets avec une gemme ni ceux que tu as améliorés.",
-    "Forteresses : vagues « pète-engin » (version 19) : 1 seul soldat par côté choisi sur les vagues que tu marques, pour faire partir les engins de la forteresse avant tes vagues pleines."
+    "Lancement et relance : le bot met l'onglet du jeu au premier plan (comme un clic dessus) avant de le charger, et ressort la fenêtre de Chrome si elle était réduite. En arrière-plan, Chrome ralentissait l'onglet et le jeu chargeait mal. Tu peux changer d'onglet une fois le bot prêt.",
+    "Quand le bot ouvre Chrome lui-même, le jeu tourne normalement même si son onglet ou sa fenêtre est caché.",
+    "Relance après une coupure : un onglet qui ne répond pas n'arrête plus le bot, et une reconnexion ratée alors qu'internet marche est réessayée (3 fois de suite au plus) au lieu d'arrêter le bot."
   ]
 }

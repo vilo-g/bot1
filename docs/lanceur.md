@@ -53,6 +53,19 @@ deux `.bat` en même temps : le deuxième couperait la session du premier.
    `COUPURE DE LA CONNEXION INTERNET`. Avant, le 04/12 : tours, forteresses et matériaux s'étaient arrêtés sur
    `ConnectionClosedError` à 06:53, le PC est resté muet 9 minutes (veille ?), la coupure n'a été vue qu'à 07:02, et
    ces trois modules, arrêtés « bien avant la coupure », n'ont pas été relancés.
+8. **Onglet du jeu au premier plan** (10/12) : au lancement et à chaque relance, le bot prend l'onglet du jeu (celui de
+   goodgamestudios, pas le premier onglet venu) et le met au premier plan comme un clic dessus, **avant** de le
+   recharger : fenêtre de Chrome ressortie si elle était réduite, onglet réveillé s'il était en veille. En arrière-plan,
+   Chrome ralentit l'onglet et le jeu chargeait mal (relance du 10/12 à 03:32 ratée). Console : `onglet du jeu mis au
+   premier plan pour qu'il charge bien`. Tu peux changer d'onglet une fois le bot prêt. Quand le bot (ou
+   `lancer_chrome.bat`) ouvre Chrome lui-même, il ajoute `--disable-background-timer-throttling
+   --disable-backgrounding-occluded-windows --disable-renderer-backgrounding` : le jeu tourne normalement même caché
+   (seulement si Chrome n'était pas déjà ouvert).
+   - un onglet qui ne répond pas en 8 s (onglet en veille) est laissé de côté au lieu d'arrêter le bot (avant :
+     `ERREUR INATTENDUE (TimeoutError)` dans `sessions` / `Runtime.enable`) ;
+   - une relance qui échoue alors qu'internet marche (Chrome lent, onglet qui ne répond pas) est réessayée 30 s après,
+     3 fois de suite au plus (`La reconnexion n'a pas abouti (...) : nouvel essai dans 30 s (1/3).`) ; jamais pour un mot
+     de passe refusé ou un mauvais monde.
 
 ## Jouer dans la fenêtre du jeu pendant que le bot tourne (04/12)
 
