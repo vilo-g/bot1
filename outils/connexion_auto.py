@@ -255,6 +255,12 @@ def chrome_joignable():
         return None
 
 
+# 10/12 : le jeu tourne normalement meme quand son onglet ou sa fenetre est cache (Chrome ralentit sinon les onglets en
+# arriere-plan : le jeu y charge mal). Seulement quand le bot (ou lancer_chrome.bat) ouvre Chrome lui-meme.
+OPTIONS_CHROME = ["--disable-background-timer-throttling", "--disable-backgrounding-occluded-windows",
+                  "--disable-renderer-backgrounding"]
+
+
 def lancer_chrome(url, profil, sortie=print):
     """Ouvre le Chrome reserve au bot (meme profil que lancer_chrome.bat) s'il n'est pas deja ouvert."""
     info = chrome_joignable()
@@ -264,7 +270,7 @@ def lancer_chrome(url, profil, sortie=print):
     if not exe:
         raise T.ErreurCDP("Chrome est introuvable : lance outils/lancer_chrome.bat puis relance ce script.")
     sortie("Ouverture de Chrome (profil du bot : %s)..." % profil)
-    subprocess.Popen([exe, "--remote-debugging-port=9222", "--user-data-dir=" + profil, url])
+    subprocess.Popen([exe, "--remote-debugging-port=9222", "--user-data-dir=" + profil] + OPTIONS_CHROME + [url])
     for _ in range(60):
         info = chrome_joignable()
         if info:
@@ -723,10 +729,37 @@ async def connexion_canevas(nav, jeu, page, pseudo, mdp, calib, sortie, delai_je
 
 
 async def session_page(nav):
-    for s in await nav.sessions():
-        if nav.infos.get(s, ("",))[0] == "page":
-            return s
-    return None
+    """Onglet du jeu (10/12 : celui de goodgamestudios d'abord, pas le premier onglet venu), sinon le premier onglet."""
+    pages = [s for s in await nav.sessions() if nav.infos.get(s, ("",))[0] == "page"]
+    jeu = [s for s in pages if "goodgamestudios" in nav.infos.get(s, ("", ""))[1]]
+    return (jeu or pages or [None])[0]
+
+
+async def premier_plan(nav, page, id_onglet):
+    """10/12 : met l'onglet du jeu au premier plan, comme un clic dessus : Chrome ralentit (ou met en veille) un onglet en
+    arriere-plan et le jeu y charge mal. Fenetre de Chrome ressortie si elle etait reduite, onglet reveille s'il etait en
+    veille. -> True si l'onglet a ete active. Jamais bloquant."""
+    ok = False
+    if id_onglet:
+        try:
+            await nav.call("Target.activateTarget", {"targetId": id_onglet}, timeout=8)
+            ok = True
+        except (T.ErreurCDP, asyncio.TimeoutError):
+            pass
+        try:
+            w = await nav.call("Browser.getWindowForTarget", {"targetId": id_onglet}, timeout=8)
+            if (w.get("bounds") or {}).get("windowState") == "minimized":
+                await nav.call("Browser.setWindowBounds", {"windowId": w["windowId"], "bounds": {"windowState": "normal"}}, timeout=8)
+        except (T.ErreurCDP, asyncio.TimeoutError, KeyError, TypeError):
+            pass
+    if page:
+        for m, p in (("Page.setWebLifecycleState", {"state": "active"}), ("Page.bringToFront", {})):
+            try:
+                await nav.call(m, p, page, timeout=8)
+                ok = ok or m == "Page.bringToFront"
+            except (T.ErreurCDP, asyncio.TimeoutError):
+                pass
+    return ok
 
 
 async def taper(nav, page, texte):

@@ -56,6 +56,7 @@ import materiaux    # noqa: E402
 import montee       # noqa: E402
 import evenements   # noqa: E402
 import khan         # noqa: E402
+import connexion_auto  # noqa: E402  (dossier outils, mis dans le chemin par tours)
 from tours import ArretModule, demander, duree  # noqa: E402
 
 MODULES = [tours, forteresses, achats, defense, transferts, recrutement, materiaux, montee, evenements, khan]  # ordre = numero affiche (1 tours, 2 forteresses, 3 achats, 4 defense, 5 transferts)
@@ -78,6 +79,8 @@ VEILLE_RESEAU = 5                       # s entre deux tests d'internet pendant 
 FENETRE_COUPURE = 120                   # s : internet coupe dans les 2 min avant la fermeture du jeu = coupure de connexion
 RESEAU_STABLE = 20                      # s de connexion revenue (sans nouvelle coupure) avant de relancer
 RELANCES_MAX = 6                        # relances automatiques au plus en 1 h (wifi qui clignote : pas de boucle sans fin)
+RECONNEXIONS_RATEES_MAX = 3             # 10/12 : relance qui echoue alors qu'internet marche : nouvel essai, 3 fois de suite au plus
+ATTENTE_RECONNEXION = 30                # secondes avant ce nouvel essai
 PAUSE_ATTENTE = 2                       # s entre deux tests d'internet pendant la coupure
 
 # Pause quand le joueur joue dans la fenetre du jeu (04/12)
@@ -1160,18 +1163,32 @@ async def principal(args):
                 return diag
 
         a_lancer = prets
+        ratees = 0                                                       # 10/12 : relances ratees de suite (internet marche)
         while True:
             try:
                 coupure = await une_connexion(a_lancer)
-            except tours.T.ErreurCDP as e:
+                ratees = 0
+            except (tours.T.ErreurCDP, asyncio.TimeoutError) as e:
                 if not (relancer and coupures) or arret():
+                    if isinstance(e, asyncio.TimeoutError):
+                        raise tours.T.ErreurCDP("Chrome ne repond pas (pas de reponse a temps).") from e
                     raise
+                texte = str(e) or "pas de reponse de Chrome a temps"
                 if isinstance(e, tours.T.ConnexionChromePerdue):          # 04/12 : Chrome perdu pendant la reconnexion
-                    sortie("La reconnexion n'a pas abouti (%s) : nouvel essai." % e)
-                elif await internet_ok():
-                    raise
+                    sortie("La reconnexion n'a pas abouti (%s) : nouvel essai." % texte)
+                elif not await internet_ok():
+                    sortie("La reconnexion n'a pas abouti (%s) : internet est de nouveau coupe, j'attends qu'il revienne." % texte)
+                elif isinstance(e, connexion_auto.ErreurMonde) or "refuse" in texte.lower():
+                    raise                                                 # mauvais monde / mot de passe refuse : pas de nouvel essai
                 else:
-                    sortie("La reconnexion n'a pas abouti (%s) : internet est de nouveau coupe, j'attends qu'il revienne." % e)
+                    # 10/12 : internet marche mais la relance a echoue (Chrome lent, onglet du jeu qui ne repond pas) : nouvel
+                    # essai au lieu d'arreter le bot, 3 fois de suite au plus
+                    ratees += 1
+                    if ratees > RECONNEXIONS_RATEES_MAX:
+                        raise tours.T.ErreurCDP("la reconnexion a echoue %d fois de suite (%s)" % (ratees, texte)) from e
+                    sortie("La reconnexion n'a pas abouti (%s) : nouvel essai dans %d s (%d/%d)."
+                           % (texte, ATTENTE_RECONNEXION, ratees, RECONNEXIONS_RATEES_MAX))
+                    await asyncio.sleep(ATTENTE_RECONNEXION)
                 coupure = {"t": time.time()}
             if coupure is None:
                 break

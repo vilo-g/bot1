@@ -8,4 +8,5 @@ if not exist "%CHROME%" (
   pause
   exit /b 1
 )
-start "" "%CHROME%" --remote-debugging-port=9222 --user-data-dir="%~dp0..\profil-chrome" "https://empire.goodgamestudios.com/"
+rem (les 3 options --disable-... : le jeu tourne normalement meme quand son onglet ou sa fenetre est cache)
+start "" "%CHROME%" --remote-debugging-port=9222 --user-data-dir="%~dp0..\profil-chrome" --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-renderer-backgrounding "https://empire.goodgamestudios.com/"

@@ -46,6 +46,9 @@ class ErreurCDP(Exception):
     pass
 
 
+DELAI_ONGLET = 8              # 10/12 : un onglet qui ne repond pas en 8 s est laisse de cote (sessions)
+
+
 class ConnexionChromePerdue(ErreurCDP):
     """04/12 : la connexion du bot a Chrome (protocole de debogage) est fermee d'un coup : PC en veille, Chrome ferme ou
     plante, changement de reseau... Ce n'est pas un bug d'un module : tout le bot se reconnecte (relance apres coupure)."""
@@ -139,17 +142,20 @@ class Navigateur:
         return m.get("result", {})
 
     async def sessions(self):
-        """Se rattache aux pages, iframes ET workers (le jeu peut vivre dans un worker)."""
+        """Se rattache aux pages, iframes ET workers (le jeu peut vivre dans un worker).
+        10/12 : un onglet qui ne repond pas (onglet en arriere-plan mis en veille par Chrome, page qui charge) est laisse de
+        cote cette fois-ci (essaye de nouveau au prochain appel) au lieu d'arreter le bot."""
         r = await self.call("Target.getTargets")
         for t in r.get("targetInfos", []):
             if t.get("type") in ("page", "iframe", "worker", "shared_worker") and t["targetId"] not in self.attaches:
                 try:
                     a = await self.call("Target.attachToTarget",
-                                        {"targetId": t["targetId"], "flatten": True})
+                                        {"targetId": t["targetId"], "flatten": True}, timeout=DELAI_ONGLET)
                     self.attaches[t["targetId"]] = a["sessionId"]
                     self.infos[a["sessionId"]] = (t.get("type"), str(t.get("url", "")).split("?")[0][:90])
-                except ErreurCDP:
-                    pass
+                except (ErreurCDP, asyncio.TimeoutError) as ex:
+                    if isinstance(ex, ConnexionChromePerdue):
+                        raise
         # workers lances par une page : on demande a chaque page/iframe de nous les rattacher
         for sid in list(self.attaches.values()):
             if sid in self.auto or self.infos.get(sid, ("",))[0] not in ("page", "iframe"):
@@ -157,18 +163,24 @@ class Navigateur:
             self.auto.add(sid)
             try:
                 await self.call("Target.setAutoAttach",
-                                {"autoAttach": True, "waitForDebuggerOnStart": False, "flatten": True}, sid)
-            except ErreurCDP:
-                pass
+                                {"autoAttach": True, "waitForDebuggerOnStart": False, "flatten": True}, sid, timeout=DELAI_ONGLET)
+            except asyncio.TimeoutError:
+                self.auto.discard(sid)
+            except ErreurCDP as ex:
+                if isinstance(ex, ConnexionChromePerdue):
+                    raise
         await asyncio.sleep(0.6)
         # Runtime.enable : le navigateur nous liste alors tous les contextes (iframes du meme site comprises)
         for sid in list(self.attaches.values()):
             if sid not in self.runtime_actif:
                 self.runtime_actif.add(sid)
                 try:
-                    await self.call("Runtime.enable", {}, sid)
-                except ErreurCDP:
-                    pass
+                    await self.call("Runtime.enable", {}, sid, timeout=DELAI_ONGLET)
+                except asyncio.TimeoutError:
+                    self.runtime_actif.discard(sid)
+                except ErreurCDP as ex:
+                    if isinstance(ex, ConnexionChromePerdue):
+                        raise
         return list(dict.fromkeys(self.attaches.values()))
 
 

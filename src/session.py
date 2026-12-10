@@ -68,21 +68,30 @@ class SessionBot:
         self.sortie("[1/4] Ouverture de Chrome...")
         profil = os.path.join(RACINE, "profil-chrome")
         info = C.lancer_chrome(self.url, profil, lambda *_: None)
-        self.ws = await websockets.connect(info["webSocketDebuggerUrl"], max_size=None)
-        self.nav = T.Navigateur(self.ws)
-        await self.nav.demarrer()
-        self.page = await C.session_page(self.nav)
-        if self.page is None:
-            await self.nav.call("Target.createTarget", {"url": self.url})
-            await asyncio.sleep(3)
+        try:
+            self.ws = await websockets.connect(info["webSocketDebuggerUrl"], max_size=None)
+            self.nav = T.Navigateur(self.ws)
+            await self.nav.demarrer()
             self.page = await C.session_page(self.nav)
-        elif "goodgamestudios" not in self.nav.infos.get(self.page, ("", ""))[1] and self.url == C.URL_JEU:
-            await self.nav.call("Page.navigate", {"url": self.url}, self.page)
-            await asyncio.sleep(3)
-        else:
-            await self.nav.call("Page.reload", {"ignoreCache": False}, self.page)   # repart de zero : flags de connexion propres
-            await asyncio.sleep(2)
-        self.id_onglet = next((tid for tid, sid in self.nav.attaches.items() if sid == self.page), None)
+            if self.page is None:
+                await self.nav.call("Target.createTarget", {"url": self.url})
+                await asyncio.sleep(3)
+                self.page = await C.session_page(self.nav)
+            self.id_onglet = next((tid for tid, sid in self.nav.attaches.items() if sid == self.page), None)
+            # 10/12 : onglet du jeu au premier plan (comme un clic dessus) AVANT de le recharger : en arriere-plan, Chrome le
+            # ralentit et le jeu charge mal. Tu peux changer d'onglet une fois le bot pret.
+            if await C.premier_plan(self.nav, self.page, self.id_onglet):
+                self.sortie("   onglet du jeu mis au premier plan pour qu'il charge bien (tu pourras changer d'onglet une fois le bot pret).")
+            if "goodgamestudios" not in self.nav.infos.get(self.page, ("", ""))[1] and self.url == C.URL_JEU:
+                await self.nav.call("Page.navigate", {"url": self.url}, self.page)
+                await asyncio.sleep(3)
+            else:
+                await self.nav.call("Page.reload", {"ignoreCache": False}, self.page)   # repart de zero : flags de connexion propres
+                await asyncio.sleep(2)
+        except asyncio.TimeoutError:
+            # 10/12 : Chrome ne repond pas (onglet occupe, PC qui sort de veille) : erreur connue, la relance automatique reessaie
+            await self.deconnecter()
+            raise T.ErreurCDP("Chrome ne repond pas a l'ouverture de l'onglet du jeu (pas de reponse a temps).")
         self._armer_filet()
         self.jeu = T.Jeu(self.nav)
         try:
