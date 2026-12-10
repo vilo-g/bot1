@@ -52,7 +52,7 @@ DOSSIER_IMAGES = os.path.join(ICI, "images")
 NOMS_UNITES = {215: "Vierge à bouclier", 2069: "Guerrier à arc court relique", 2029: "Guerrier à hache relique",
                6: "Frondeur vétéran", 35: "Lanceur de kunai renégat",
                10: "Horreur mortelle vétéran", 9: "Horreur démoniaque vétéran"}     # noms avec accents pour la page
-VERSION = "2026-12-09-vente1"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
+VERSION = "2026-12-10-canto1"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
 ETAT_PERIME = 30            # secondes : sans nouvelle du bot depuis plus longtemps, on le considere arrete
 JOURNAUX = {"bot": lambda: bot.FICHIER_CONSOLE, "tours": lambda: tours.FICHIER_JOURNAL,
             "forteresses": lambda: forteresses.FICHIER_JOURNAL}
@@ -499,7 +499,26 @@ def normaliser_defense(data, ancienne=None):
     erreurs = []
     cfg = {k: v for k, v in ancienne.items() if k not in ("seuil", "porte", "secondes_porte", "commandants_royaumes", "min_par_type",
                                                           "reprise", "reprise_secondes", "engins", "seuil_engins",
-                                                          "condition_engins")}
+                                                          "condition_engins", "canto")}
+    # 10/12 : canto programme (heure, duree, chateaux, bot lance apres l'heure)
+    c = data.get("canto", ancienne.get("canto"))
+    if c is not None:
+        if not isinstance(c, dict):
+            erreurs.append("Canto programmé : réglage invalide.")
+        else:
+            cc = {"actif": c.get("actif") is True, "heure": str(c.get("heure") or "08:00"), "en_retard": c.get("en_retard") is True,
+                  "royaumes": sorted(set(c.get("royaumes") or [])) if isinstance(c.get("royaumes", []), list) else None,
+                  "avant_postes": sorted(set(c.get("avant_postes") or [])) if isinstance(c.get("avant_postes", []), list) else None}
+            d = _entier(c.get("duree", defense.CANTO_DUREE_MAX), "Canto programmé, durée (heures)", 1, defense.CANTO_DUREE_MAX, erreurs)
+            if d is not None:
+                cc["duree"] = d
+                if defense.heure_canto(cc) is None:
+                    erreurs.append("Canto programmé : heure au format 08:00.")
+                elif not defense.canto_valide(cc):
+                    erreurs.append("Canto programmé : choisis au moins un monde ou un avant-poste." if cc["actif"]
+                                   else "Canto programmé : mondes ou avant-postes invalides.")
+                else:
+                    cfg["canto"] = cc
     mp = _entier(data.get("min_par_type", defense.MIN_PAR_TYPE), "Soldats minimum par type", 1, defense.SEUIL_MAX, erreurs)
     if mp is not None:
         cfg["min_par_type"] = mp

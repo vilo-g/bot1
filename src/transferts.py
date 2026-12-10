@@ -262,7 +262,7 @@ class ModuleTransferts:
         self.occupes = {k for k, rs in restant.items() if rs > 0}     # un seul envoi a la fois par royaume cible
         if not ouverts:
             ouverts = set(stocks)
-        plan = plan_transferts(stocks, ouverts, en_route, self._tours(), getattr(self.partage, "royaumes_bloques", ()) or (),
+        plan = plan_transferts(stocks, ouverts, en_route, self._tours(), tours.royaumes_attaques(self.partage),
                                self.cfg.get("min_envoi", MIN_ENVOI), reserves={0: self._reserve_vert()})
         for cid, src, dst, g in plan:
             if self.partage.urgence_prioritaire(self.NOM_MODULE):

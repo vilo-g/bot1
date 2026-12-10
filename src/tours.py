@@ -129,6 +129,13 @@ def a_vendre(e, raretes):
     return rarete_equipement(e) in raretes
 
 
+def royaumes_attaques(partage):
+    """10/12 : royaumes ou une vraie attaque est en cours (module defense). Pendant un canto programme, seuls les modules qui
+    envoient des soldats sont en pause (royaumes_bloques) : recrutement, achats, materiaux et transferts continuent."""
+    r = getattr(partage, "royaumes_attaques", None)
+    return r if r is not None else (getattr(partage, "royaumes_bloques", None) or ())
+
+
 def vente_valide(v):
     return v is None or (isinstance(v, list) and len(set(v)) == len(v) and all(r in RARETES_EQUIPEMENT for r in v))
 

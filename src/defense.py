@@ -40,6 +40,7 @@ annonce puis confirmation). Armees du bot : cra (armee partie : AAM.M, SA = chat
 AAM.UM.L.ID = commandant), cat (armee sur la cible, retour : A.M avec D = 1, TA = chateau ou elle rentre, TT = duree du
 retour), mrm (mouvement termine : l'armee est rentree).
 """
+import datetime
 import json
 import math
 import os
@@ -77,6 +78,97 @@ REPRISE_SECONDES = 60               # 04/12 : le joueur joue ; une attaque qui a
 REPRISE_MIN, REPRISE_MAX = 10, 600
 SEUIL_ENGINS = 50                   # 06/12 : defaut du nombre d'engins de l'attaque (option engins)
 CONDITIONS_ENGINS = ("ou", "et")
+
+
+# ---------------------------------------------------------------------- canto programme (10/12, option "canto")
+# Tous les jours a une heure choisie, pendant 1 a 12 h : les soldats des chateaux choisis (chateau principal de chaque
+# royaume coche, avant-postes coches) partent a l'abri comme pour une attaque (chez le membre de l'alliance en protection le
+# plus proche), apres le retour des armees en route ; rappeles a la fin. Pendant ce temps, les modules qui envoient des
+# soldats dans ces mondes (tours, forteresses, evenements, Tours lev max, Khan) sont en pause ; recrutement, achats,
+# materiaux et transferts continuent (les soldats recrutes pendant le canto restent au chateau).
+CANTO_DUREE_MAX = 12
+CANTO_GRACE = 120                   # bot lance jusqu'a 2 min apres l'heure : pas "en retard"
+FICHIER_CANTO = os.path.join(tours.DOSSIER_CAPTURES, "etat_canto.json")   # canto en cours (reprise apres une relance)
+LANCE_A = None                      # premier demarrage du module dans ce programme : une relance apres une coupure (meme
+                                    # programme) n'est pas un "bot lance apres l'heure"
+TYPES_PRINCIPAUX = (1, 12)
+TYPE_AVANT_POSTE = 4
+AVANT_POSTES = (1, 2, 3)
+
+
+def canto_cfg(cfg):
+    c = cfg.get("canto")
+    return c if isinstance(c, dict) and c.get("actif") is True else None
+
+
+def heure_canto(c):
+    """"08:00" -> (8, 0), ou None."""
+    h = c.get("heure") if isinstance(c, dict) else None
+    try:
+        hh, mm = str(h).split(":")
+        hh, mm = int(hh), int(mm)
+        return (hh, mm) if 0 <= hh <= 23 and 0 <= mm <= 59 and len(str(h)) == 5 else None
+    except (ValueError, TypeError):
+        return None
+
+
+def canto_valide(c):
+    if c is None:
+        return True
+    if not isinstance(c, dict) or not isinstance(c.get("actif", False), bool) or not isinstance(c.get("en_retard", False), bool):
+        return False
+    d, r, a = c.get("duree", CANTO_DUREE_MAX), c.get("royaumes", []), c.get("avant_postes", [])
+    if not (isinstance(d, int) and not isinstance(d, bool) and 1 <= d <= CANTO_DUREE_MAX):
+        return False
+    if not (isinstance(r, list) and all(isinstance(k, int) and not isinstance(k, bool) and k in ROYAUMES for k in r)
+            and isinstance(a, list) and all(isinstance(n, int) and not isinstance(n, bool) and n in AVANT_POSTES for n in a)):
+        return False
+    return not c.get("actif") or (heure_canto(c) is not None and bool(r or a))
+
+
+def debut_jour(t, h, m, jours=0):
+    j = datetime.datetime.fromtimestamp(t).date() + datetime.timedelta(days=jours)
+    return datetime.datetime(j.year, j.month, j.day, h, m).timestamp()
+
+
+def fenetre_canto(c, t):
+    """(debut, fin) du canto en cours a l'instant t (heure locale du PC), ou None."""
+    hm = heure_canto(c)
+    if hm is None:
+        return None
+    for jours in (0, -1):                               # celui d'aujourd'hui, ou celui d'hier qui passe minuit
+        debut = debut_jour(t, hm[0], hm[1], jours)
+        fin = debut + c.get("duree", CANTO_DUREE_MAX) * 3600
+        if debut <= t < fin:
+            return debut, fin
+    return None
+
+
+def prochain_canto(c, t):
+    hm = heure_canto(c)
+    d = debut_jour(t, hm[0], hm[1])
+    return d if d > t else debut_jour(t, hm[0], hm[1], 1)
+
+
+def chateaux_canto(c, chateaux):
+    """Chateaux du canto : chateau principal de chaque royaume coche + avant-postes coches (numerotes comme dans la page
+    Recrutement : par ordre de creation)."""
+    liste = list(chateaux)
+    res = []
+    for kid in c.get("royaumes", []):
+        du = [x for x in liste if x["kid"] == kid]
+        p = [x for x in du if x.get("type") in TYPES_PRINCIPAUX] or du
+        if p:
+            res.append(p[0]["id"])
+    aps = sorted((x for x in liste if x["kid"] == 0 and x.get("type") == TYPE_AVANT_POSTE), key=lambda x: x["id"])
+    for n in c.get("avant_postes", []):
+        if 1 <= n <= len(aps) and aps[n - 1]["id"] not in res:
+            res.append(aps[n - 1]["id"])
+    return res
+
+
+def hm(t):
+    return time.strftime("%H:%M", time.localtime(t))
 
 
 def engins_actifs(cfg):
@@ -186,6 +278,8 @@ def config_valide(cfg):
         if not isinstance(cfg.get("reprise", True), bool) or not (isinstance(rs, int) and not isinstance(rs, bool)
                                                                   and REPRISE_MIN <= rs <= REPRISE_MAX):
             return False
+        if not canto_valide(cfg.get("canto")):
+            return False
         return (isinstance(s, int) and not isinstance(s, bool) and 1 <= s <= SEUIL_MAX and isinstance(p, bool)
                 and isinstance(sp, int) and not isinstance(sp, bool) and 5 <= sp <= 600 and isinstance(cr, dict)
                 and all(str(k).isdigit() and isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= 99 for k, v in cr.items()))
@@ -227,6 +321,15 @@ def resume_config(cfg):
                       "(le bot la defend)" % duree(reprise_secondes(cfg)))
     else:
         lignes.append("quand tu joues dans la fenetre du jeu : la defense attend (aucune reprise de la main)")
+    c = canto_cfg(cfg)
+    if c:
+        lignes.append("canto programme : tous les jours a %s pendant %d h (%s) ; modules qui envoient des soldats en pause dans "
+                      "ces mondes, armees en route attendues ; bot lance apres l'heure : %s"
+                      % (c["heure"], c.get("duree", CANTO_DUREE_MAX), ", ".join(
+                          [nom_monde(k) for k in c.get("royaumes", [])] + ["avant-poste %d" % n for n in c.get("avant_postes", [])]),
+                         "canto tout de suite pour le temps qui reste" if c.get("en_retard") else "pas de canto ce jour-la"))
+    else:
+        lignes.append("canto programme : non")
     return lignes
 
 
@@ -320,7 +423,20 @@ class ModuleDefense:
         self.recus = []            # messages gam, mrm, cra, cat pas encore lus
         self._copies = set()       # sans ecouteur (tests) : cra/cat deja lus dans la boite du jeu (laisses aux autres modules)
         self.bloques_avant = set()
+        self.bloques_canto_avant = set()
         self.reprises = set()      # 04/12 : chateaux repris en main pendant que le joueur jouait (attaque apparue au dernier moment)
+        # 10/12 : canto programme
+        global LANCE_A
+        if LANCE_A is None and not simulation:
+            LANCE_A = horloge()
+        self.canto_lance_a = horloge() if simulation else LANCE_A   # demarrage du bot : "lance apres l'heure" ?
+        self.canto = None                       # canto en cours : {"debut", "fin", "cids"}
+        self.canto_fait = set()                 # debuts de canto deja traites (fait ou saute)
+        self.canto_ecrit = None
+        self.fichier_canto = None if simulation else FICHIER_CANTO
+        if not hasattr(self.partage, "royaumes_attaques"):
+            self.partage.royaumes_attaques = set()   # royaumes attaques seulement (sans les cantos) : modules sans soldats
+        self._canto_relire()
         if isinstance(getattr(jeu, "ecouteurs", None), list):
             jeu.ecouteurs.append(self._ecouter)   # voit les attaques meme pendant le passage d'un autre module
 
@@ -334,7 +450,8 @@ class ModuleDefense:
 
     def _nom_chateau(self, cid):
         c = self.chateaux[cid]
-        return "%s (%d,%d) au %s" % (tours.TYPES_CHATEAU.get(c["type"], "chateau"), c["x"], c["y"], nom_monde(c["kid"]))
+        nom = "avant-poste" if c["type"] == TYPE_AVANT_POSTE else tours.TYPES_CHATEAU.get(c["type"], "chateau")
+        return "%s (%d,%d) au %s" % (nom, c["x"], c["y"], nom_monde(c["kid"]))
 
     async def _demander(self, cmd, donnees, attendu=None, delai=10):
         await self.jeu.vider()
@@ -455,6 +572,11 @@ class ModuleDefense:
                                         "joueur": joueur, "reprise": reprise}
         if reprise:
             self.reprises.add(cid)
+        if defendue and self._en_canto(cid):
+            # 10/12 : chateau en canto (soldats deja partis) : les soldats restes (recrutes depuis) partent aussi, comme pour
+            # une attaque normale ; tous sont rappeles a la fin du canto
+            self.vide_a.pop(cid, None)
+            self.abri_ok.discard(cid)
         self.nb_detectees += 1
         qui = "%s%s" % (attaquant or "un joueur", " (%s %d,%d)" % (sa[10], sa[1], sa[2]) if len(sa) > 10 else "")
         self._noter("ATTAQUE DETECTEE sur %s par %s : %s, arrivee dans %s. %s"
@@ -564,17 +686,131 @@ class ModuleDefense:
         return cid in self.envois and not any(a["cid"] == cid for a in self._actives(t))
 
     def _maj_pauses(self, t):
-        bloques = {a["kid"] for a in self._actives(t) if a["cid"] not in self.couverts}
-        bloques |= {self.chateaux[c]["kid"] for c in self.envois}
-        bloques |= {self.chateaux[c]["kid"] for c, fin in self.retours.items() if fin > t}
-        for kid in sorted(bloques - self.bloques_avant):
+        cantos = set(self.canto["cids"]) if self.canto else set()
+        attaques = {a["kid"] for a in self._actives(t) if a["cid"] not in self.couverts and not a.get("canto")}
+        attaques |= {self.chateaux[c]["kid"] for c in self.envois if c not in cantos}
+        attaques |= {self.chateaux[c]["kid"] for c, fin in self.retours.items() if fin > t and c not in cantos}
+        canto = {self.chateaux[c]["kid"] for c in cantos if c in self.chateaux}
+        bloques = attaques | canto
+        avant_att = self.bloques_avant - self.bloques_canto_avant
+        for kid in sorted(attaques - avant_att):
             self._noter("PAUSE des autres modules au %s (attaque en cours)." % nom_monde(kid))
-        for kid in sorted(self.bloques_avant - bloques):
-            self._noter("REPRISE des autres modules au %s : attaque passee, soldats rentres." % nom_monde(kid))
+        for kid in sorted((canto - attaques) - self.bloques_avant):
+            self._noter("PAUSE des modules qui envoient des soldats au %s (canto programme jusqu'a %s ; recrutement, achats, "
+                        "materiaux et transferts continuent)." % (nom_monde(kid), hm(self.canto["fin"])))
+        for kid in sorted(avant_att - attaques):
+            if kid in canto:
+                self._noter("REPRISE du recrutement, des achats, materiaux et transferts au %s : attaque passee (canto toujours "
+                            "en cours jusqu'a %s)." % (nom_monde(kid), hm(self.canto["fin"])))
+            else:
+                self._noter("REPRISE des autres modules au %s : attaque passee, soldats rentres." % nom_monde(kid))
+        for kid in sorted(self.bloques_canto_avant - bloques):
+            self._noter("REPRISE des modules au %s : canto fini, soldats rentres." % nom_monde(kid))
         self.bloques_avant = bloques
+        self.bloques_canto_avant = canto - attaques
         self.partage.royaumes_bloques.clear()
         self.partage.royaumes_bloques.update(bloques)
+        self.partage.royaumes_attaques.clear()
+        self.partage.royaumes_attaques.update(attaques)
         self.partage.chateaux_vides = set(self.envois)       # soldats partis a l'abri (module Khan : attaque du Khan perdue)
+
+    # ------------------------------------------------------------------ canto programme (10/12)
+    def _en_canto(self, cid):
+        return bool(self.canto) and cid in self.canto["cids"]
+
+    def _canto_seul(self, cid, t):
+        """Le chateau n'a que le canto (pas de vraie attaque en cours) : messages du canto."""
+        return self._en_canto(cid) and not any(a["cid"] == cid and not a.get("canto") for a in self._actives(t))
+
+    def _canto_attaque(self, cid, fin, t):
+        self.attaques["canto-%d" % cid] = {"cid": cid, "kid": self.chateaux[cid]["kid"], "arrivee": fin, "gs": None, "compo": None,
+                                           "defendue": True, "vue": t, "tardive": False, "joueur": False, "reprise": False,
+                                           "canto": True}
+
+    def _canto(self, t):
+        """Demarre le canto a son heure, le termine quand les soldats sont rentres (rappel : comme apres une attaque)."""
+        if self.canto is not None:
+            cids = self.canto["cids"]
+            if (t >= self.canto["fin"] + MARGE_RAPPEL and not any(c in self.envois for c in cids)
+                    and not any(self.retours.get(c, 0) > t for c in cids)):
+                self.canto = None
+                self._canto_sauver()
+            return
+        c = canto_cfg(self.cfg)
+        if c is None:
+            return
+        w = fenetre_canto(c, t)
+        if w is None or w[0] in self.canto_fait:
+            return
+        debut, fin = w
+        self.canto_fait.add(debut)
+        if self.canto_lance_a > debut + CANTO_GRACE and not c.get("en_retard"):
+            self._noter("CANTO PROGRAMME de %s pas fait aujourd'hui : le bot a ete lance apres l'heure (case « bot lance apres "
+                        "l'heure » pas cochee). Prochain : %s." % (hm(debut), time.strftime("%d/%m %H:%M", time.localtime(prochain_canto(c, t)))))
+            self._canto_sauver()
+            return
+        cids = [x for x in chateaux_canto(c, self.chateaux.values()) if x in self.chateaux]
+        if not cids:
+            self._noter("CANTO PROGRAMME : aucun des chateaux choisis n'est sur le compte : rien a faire.")
+            self._canto_sauver()
+            return
+        self.canto = {"debut": debut, "fin": fin, "cids": cids}
+        for cid in cids:
+            self._canto_attaque(cid, fin, t)
+        retard = (" (bot lance apres l'heure : pour le temps qui reste)" if self.canto_lance_a > debut + CANTO_GRACE else
+                  " (commence en retard : pour le temps qui reste)" if t - debut > CANTO_GRACE else "")
+        self._noter("CANTO PROGRAMME%s : %s -> soldats a l'abri jusqu'a %s (%s), apres le retour des armees en route."
+                    % (retard, ", ".join(self._nom_chateau(x) for x in cids),
+                       hm(fin), duree(fin - t)))
+        self._canto_sauver()
+
+    def _canto_sauver(self):
+        """Canto en cours dans un fichier : apres une relance (coupure, plantage), le bot le reprend (rappel a la fin compris)."""
+        if not self.fichier_canto:
+            return
+        d = {"fait": sorted(self.canto_fait)[-10:]}
+        if self.canto:
+            d["canto"] = dict(self.canto, envois={str(c): self.envois.get(c, []) for c in self.canto["cids"]})
+        texte = json.dumps(d, sort_keys=True)
+        if texte == self.canto_ecrit:
+            return
+        try:
+            tmp = self.fichier_canto + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write(texte)
+            os.replace(tmp, self.fichier_canto)
+            self.canto_ecrit = texte
+        except OSError:
+            pass
+
+    def _canto_relire(self):
+        if not self.fichier_canto:
+            return
+        try:
+            with open(self.fichier_canto, encoding="utf-8") as f:
+                d = json.load(f)
+        except (OSError, ValueError):
+            return
+        t = self.horloge()
+        self.canto_fait = {x for x in d.get("fait") or [] if isinstance(x, (int, float))}
+        c = d.get("canto")
+        if not isinstance(c, dict) or not isinstance(c.get("fin"), (int, float)) or c["fin"] + MARGE_RAPPEL + 3600 < t:
+            return
+        cids = [x for x in c.get("cids") or [] if x in self.chateaux]
+        if not cids:
+            return
+        self.canto = {"debut": c.get("debut", t), "fin": c["fin"], "cids": cids}
+        for cid in cids:
+            if c["fin"] + MARGE_RAPPEL > t:
+                self._canto_attaque(cid, c["fin"], t)
+            env = [e for e in (c.get("envois") or {}).get(str(cid)) or [] if isinstance(e, dict) and isinstance(e.get("mid"), int)]
+            if env:
+                self.envois[cid] = env
+                self.vide_a[cid] = t                    # deja vide : les soldats recrutes depuis restent au chateau
+                self.abri_ok.add(cid)
+                for e in env:
+                    self.partage.libre_a[e["pos"]] = max(self.partage.libre_a.get(e["pos"], 0), e["depart"] + 12 * 3600)
+        self._noter("CANTO PROGRAMME en cours repris (%s, jusqu'a %s)." % (", ".join(self._nom_chateau(x) for x in cids), hm(c["fin"])))
 
     # ------------------------------------------------------------------ passage
     async def cycle(self):
@@ -584,6 +820,7 @@ class ModuleDefense:
                 await rel()                              # retours d'armees (cat, mrm) vus a temps, meme si rien d'autre ne lit
         self._absorber()
         t = self.horloge()
+        self._canto(t)                                   # 10/12 : canto programme (demarrage a l'heure, fin)
         par_chateau = self._par_chateau(t)
         geres = self._geres()                            # 04/12 : le joueur joue -> seulement les chateaux repris en main
         agir = {cid: liste for cid, liste in par_chateau.items() if geres(cid)}
@@ -598,6 +835,10 @@ class ModuleDefense:
             self._noter_attente(cid, attente)
             if envoyer:
                 await self._mettre_a_l_abri(cid, max(a["arrivee"] for a in liste), premiere, prefere=prefere)
+            reelles = [a["arrivee"] for a in liste if not a.get("canto")]
+            if not reelles:
+                continue                                 # canto seul : jamais de porte
+            premiere = min(reelles)
             reste = premiere - self.horloge()
             # porte seulement si le module n'a PAS reussi a vider le chateau (aucun protege, infos ou envoi refuses, plus de
             # commandant, attaque vue trop tard pour finir l'envoi) ; jamais quand tous les soldats sont partis.
@@ -625,7 +866,10 @@ class ModuleDefense:
             del self.attente_note[cid]
         self.porte_note &= set(par_chateau)
         self.couverts &= {a["cid"] for a in self._actives(t)}
+        self._canto(t)
         self._maj_pauses(t)
+        if self.canto:
+            self._canto_sauver()
         return PAUSE_ATTAQUE if (par_chateau or self.envois) else PAUSE_CALME
 
     def _noter_attente(self, cid, attente):
@@ -640,7 +884,10 @@ class ModuleDefense:
             return
         self.attente_note[cid] = cle
         dans = duree(max(0, derniere - self.horloge()))
-        if principal:
+        if principal and self._canto_seul(cid, self.horloge()):
+            self._noter("   %s : canto : %d armee(s) en route (la derniere rentre dans %s) : tous les soldats partiront ensemble "
+                        "a son retour." % (self._nom_chateau(cid), nb, dans))
+        elif principal:
             self._noter("   %s : %d armee(s) du bot rentrent avant l'attaque (la derniere dans %s) : tous les soldats partiront "
                         "ensemble a son retour." % (self._nom_chateau(cid), nb, dans))
         else:
@@ -812,10 +1059,12 @@ class ModuleDefense:
                                 wn[1] -= q
                     reste = [wn for wn in reste if wn[1] > 0]
                     self.nb_abris += 1
+                    canto = self._canto_seul(cid, t)
                     self._noter("SOLDATS A L'ABRI%s : %d soldat(s) de %s partis avec le commandant %d chez %s (%d,%d), a %.1f "
-                                "cases (trajet %s, attaque dans %s)." % (" (armee rentree)" if rattrapage else "", n,
+                                "cases (trajet %s, %s)." % (" (armee rentree)" if rattrapage else "", n,
                                 self._nom_chateau(cid), pos, p["nom"], p["x"], p["y"], dist, duree(tt),
-                                duree(max(0, (premiere if premiere is not None else fin_attaque) - t))))
+                                "canto jusqu'a %s" % hm(self.canto["fin"]) if canto else
+                                "attaque dans %s" % duree(max(0, (premiere if premiere is not None else fin_attaque) - t))))
                     break                                          # ce commandant est parti : le suivant complete
                 raison = "code %s" % rep[1] if rep else "pas de reponse"
                 essais += 1
@@ -839,7 +1088,9 @@ class ModuleDefense:
             else:
                 self._reussi(cid, debut)
                 if not rattrapage:
-                    self._noter("   %s est vide : plus rien a envoyer, rappel apres l'attaque." % self._nom_chateau(cid))
+                    self._noter("   %s est vide : plus rien a envoyer, rappel %s." % (
+                        self._nom_chateau(cid), "a la fin du canto (%s)" % hm(self.canto["fin"]) if self._en_canto(cid)
+                        else "apres l'attaque"))
             return True
         self._echec(cid, raison or "refuse")
         self._noter("   ECHEC de l'envoi des soldats de %s (%s) : nouvel essai dans %d s." % (self._nom_chateau(cid), raison,
@@ -880,8 +1131,12 @@ class ModuleDefense:
             fin = max(fin, t + retour)
             self.partage.libre_a[e["pos"]] = t + retour
         self.retours[cid] = fin
-        self._noter("RAPPEL : attaque passee sur %s, soldats rappeles (retour dans %s%s)."
-                    % (self._nom_chateau(cid), duree(fin - t), "" if exact else " environ"))
+        if self._en_canto(cid) and t >= self.canto["fin"]:
+            self._noter("FIN DU CANTO sur %s : soldats rappeles (retour dans %s%s)."
+                        % (self._nom_chateau(cid), duree(fin - t), "" if exact else " environ"))
+        else:
+            self._noter("RAPPEL : attaque passee sur %s, soldats rappeles (retour dans %s%s)."
+                        % (self._nom_chateau(cid), duree(fin - t), "" if exact else " environ"))
 
     async def _ouvrir_porte(self, cid):
         c = self.chateaux[cid]
@@ -968,4 +1223,11 @@ async def lanceur_demarrer(jeu, cfg, ressources, args, partage, sortie=print, li
         cible = await module.protege_le_plus_proche(c["kid"], c["x"], c["y"])
         sortie("  - %s : %s" % (module._nom_chateau(c["id"]), "%s (%d,%d), a %.1f cases" % (cible[1]["nom"], cible[1]["x"], cible[1]["y"], cible[0])
                                 if cible else "AUCUN membre en protection sur ce monde"))
+    c = canto_cfg(cfg)
+    if c:                                                   # 10/12 : canto programme
+        cids = chateaux_canto(c, chateaux)
+        t = time.time()
+        sortie("CANTO PROGRAMME : tous les jours a %s pendant %d h : %s ; prochain : %s." % (
+            c["heure"], c.get("duree", CANTO_DUREE_MAX), ", ".join(module._nom_chateau(x) for x in cids) or "AUCUN chateau trouve",
+            "en cours" if module.canto else time.strftime("%d/%m %H:%M", time.localtime(prochain_canto(c, t)))))
     return module

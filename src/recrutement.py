@@ -593,7 +593,8 @@ class ModuleRecrutement:
                 self._ecouter(rep)
         if not self.verifie:
             self.verifier()
-        bloques = getattr(self.partage, "royaumes_bloques", None) or ()
+        # 10/12 : seulement les royaumes attaques (pendant un canto programme, le recrutement continue)
+        bloques = tours.royaumes_attaques(self.partage)
         for kid in cles_config(self.cfg):
             c = self.chateaux.get(kid)
             if c is None or c["kid"] in bloques or kid in self.exclus:
