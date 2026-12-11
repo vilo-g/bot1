@@ -160,13 +160,18 @@ Page Tours, carte « Vendre l'équipement automatiquement » : 6 cases, dans l'o
 (relique bleu, unique rouge, légendaire orange, épique violet, rare vert, commun gris). Toutes les 10 minutes (après les
 attaques), le bot lit l'inventaire (`gei`) et vend un par un les objets des raretés cochées (`seq` avec `EID`, `LID: -1`,
 `LFID: -1`, comme le bouton de vente du jeu), 0,5 s entre deux ventes.
-- Jamais : les objets portés par les commandants (ils ne sont pas dans l'inventaire), les **héros**, les objets avec une
+- **Héros** (11/12) : case « Vendre aussi les héros (commandants et baillis) de ces raretés » (cochée par défaut) : les héros
+  de commandant et de bailli des raretés cochées sont vendus aussi, comme les pièces (même commande `seq`). Décochée : seules
+  les pièces (casque, armure, arme, artefact...) sont vendues ;
+- Jamais : les objets portés par les commandants et baillis (ils ne sont pas dans l'inventaire), les objets avec une
   **gemme** sertie, les objets **améliorés** ;
 - rareté comme le jeu : 1 commun, 2 rare, 3 épique, 4 légendaire, 5 relique (aussi le type 3 = relique), le reste unique ;
+  héros : 11 commun, 12 rare, 13 épique, 14 légendaire, 15 relique, 10 unique ;
 - jamais avant une attaque de forteresse (elle passe d'abord) ; rien en simulation ; seulement le module tours ;
-- console : `EQUIPEMENT VENDU : 5 objet(s) (epique 2, rare 1, commun 2) ; pieces : 1 007 500.` ; un refus du jeu arrête
+- console : `EQUIPEMENT VENDU : 7 objet(s) (epique 2, rare 2, commun 3 ; dont 2 heros) ; pieces : 1 010 500.` ; un refus du jeu arrête
   la vente jusqu'au passage suivant (`vente d'equipement refusee par le jeu (code ...)`).
-- Réglage : `"vente_equipement": ["epique", "rare", "commun"]` (absent ou vide = rien n'est vendu).
+- Réglage : `"vente_equipement": ["epique", "rare", "commun"]` (absent ou vide = rien n'est vendu) ; `"vente_heros": false`
+  pour garder les héros (absent = vendus).
 
 ## Boucle
 

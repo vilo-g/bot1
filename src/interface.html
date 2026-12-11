@@ -596,8 +596,9 @@ body.sans-defilement{overflow:hidden}
         <div class="carte">
           <h2>Vendre l'équipement automatiquement</h2>
           <p class="aide">Coche les raretés à vendre : toutes les 10 minutes, le bot vend les objets de ces raretés qui sont dans ton
-            inventaire. Jamais les objets portés par tes commandants, les héros, les objets avec une gemme ni ceux que tu as améliorés.</p>
+            inventaire. Jamais les objets portés par tes commandants et baillis, les objets avec une gemme ni ceux que tu as améliorés.</p>
           <div class="raretes" id="t-vente"></div>
+          <label class="interrupteur" style="margin-top:12px"><input type="checkbox" id="t-vente-heros"><i></i>Vendre aussi les héros (commandants et baillis) de ces raretés, pas seulement les pièces</label>
           <p class="aide" id="t-vente-aide" style="margin:10px 0 0"></p>
         </div>
         <div class="carte">
@@ -946,7 +947,7 @@ function choixCotes(valeur, choisir){
   return el("div",{style:"display:flex;gap:10px;align-items:center;flex-wrap:wrap"}, boite, aide);
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
-const VERSION = "2026-12-10-canto1";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2026-12-11-heros1";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
 const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null};      // formulaires en cours
 const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false};
@@ -1005,7 +1006,7 @@ function defautFort(){ return {mode:"auto", cotes:"L", cheval:"F", distance_plum
 function chargerFormulaires(){
   const ct = serveur.config.tours || {}, cf = serveur.config.forteresses || {};
   etat.tours = {commandants: cmdTexte(ct.commandants), royaumes:[...(ct.royaumes||[])], reglages:{}, achat_echelles: !!ct.achat_echelles, deplacement_accelere: !!ct.deplacement_accelere, remplir_cour: !!ct.remplir_cour,
-                vente_equipement: [...(ct.vente_equipement || [])]};
+                vente_equipement: [...(ct.vente_equipement || [])], vente_heros: ct.vente_heros !== false};
   for(const k of [0,1,2,3]) etat.tours.reglages[k] = reglTours((ct.reglages||{})[k]);
   etat.forteresses = {commandants: cmdTexte(cf.commandants), royaumes:[...(cf.royaumes||[])], reglages:{},
     reserve: Object.assign({secondes:0, max:1}, cf.reserve || {})};
@@ -1085,10 +1086,14 @@ function dessinerVente(){
         s.vente_equipement = e.target.checked ? [...new Set([...s.vente_equipement, r])] : s.vente_equipement.filter(x => x !== r);
         changer("tours", false); dessinerVente(); }}), el("span",{}, nom));
   }));
+  if(typeof s.vente_heros !== "boolean") s.vente_heros = true;
+  $("#t-vente-heros").checked = s.vente_heros;
+  $("#t-vente-heros").disabled = !s.vente_equipement.length;
   const ch = RARETES.filter(r => s.vente_equipement.includes(r[0])).map(r => r[1].toLowerCase());
   const garde = RARETES.filter(r => !s.vente_equipement.includes(r[0])).map(r => r[1].toLowerCase());
   $("#t-vente-aide").textContent = !ch.length ? "Rien n'est vendu."
-    : "Vendu : " + ch.join(", ") + (garde.length ? ". Gardé : " + garde.join(", ") + "." : ". Attention : toutes les raretés sont cochées.");
+    : "Vendu : " + ch.join(", ") + (s.vente_heros ? " (pièces et héros)" : " (pièces seulement, héros gardés)")
+      + (garde.length ? ". Gardé : " + garde.join(", ") + "." : ". Attention : toutes les raretés sont cochées.");
 }
 function dessinerTours(){
   const s = etat.tours;
@@ -1141,6 +1146,7 @@ function verifierCommandants(id){
 $("#t-achat").addEventListener("change", e => { etat.tours.achat_echelles = e.target.checked; changer("tours", false); });
 $("#t-deplacement").addEventListener("change", e => { etat.tours.deplacement_accelere = e.target.checked; changer("tours", false); });
 $("#t-cour").addEventListener("change", e => { etat.tours.remplir_cour = e.target.checked; changer("tours", false); });
+$("#t-vente-heros").addEventListener("change", e => { etat.tours.vente_heros = e.target.checked; changer("tours", false); dessinerVente(); });
 $("#t-cmd").addEventListener("input", e => { etat.tours.commandants = e.target.value; verifierCommandants("t-cmd"); changer("tours", false); dessinerReserveInfo(); });
 
 /* ------------------------------------------------------------------ unites des tours (images) */
@@ -1447,7 +1453,8 @@ function versServeur(mod){
   const d = {commandants: s.commandants, royaumes: s.royaumes, reglages: regl};
   if(mod === "forteresses") d.reserve = {secondes: +s.reserve.secondes || 0, max: +s.reserve.max || 1};
   if(mod === "tours"){ d.achat_echelles = !!s.achat_echelles; d.deplacement_accelere = !!s.deplacement_accelere; d.remplir_cour = !!s.remplir_cour;
-    d.vente_equipement = RARETES.map(r => r[0]).filter(r => (s.vente_equipement || []).includes(r)); }
+    d.vente_equipement = RARETES.map(r => r[0]).filter(r => (s.vente_equipement || []).includes(r));
+    d.vente_heros = s.vente_heros !== false; }
   return d;
 }
 document.querySelectorAll("[data-enregistrer]").forEach(b => b.addEventListener("click", async () => {
@@ -1473,7 +1480,7 @@ document.querySelectorAll("[data-annuler]").forEach(b => b.addEventListener("cli
   for(const k of Object.keys(s.reglages)) s.reglages[k] = mod === "tours" ? reglTours((c.reglages||{})[k]) : Object.assign(defautFort(), copie((c.reglages||{})[k]) || {});
   if(mod === "forteresses") s.reserve = Object.assign({secondes:0, max:1}, c.reserve || {});
   if(mod === "tours"){ s.achat_echelles = !!c.achat_echelles; s.deplacement_accelere = !!c.deplacement_accelere; s.remplir_cour = !!c.remplir_cour;
-    s.vente_equipement = [...(c.vente_equipement || [])]; }
+    s.vente_equipement = [...(c.vente_equipement || [])]; s.vente_heros = c.vente_heros !== false; }
   sale[mod] = false; mod === "tours" ? dessinerTours() : dessinerFort(); marquer(mod); (mod === "tours" ? $("#t-erreurs") : $("#f-erreurs")).replaceChildren();
 }));
 window.addEventListener("beforeunload", e => { if(sale.tours || sale.forteresses){ e.preventDefault(); e.returnValue = ""; } });
