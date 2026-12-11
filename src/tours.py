@@ -100,6 +100,8 @@ RESET_DEPLACEMENT = (8, 30)       # heure locale de fin de l'effet (nouvelle jou
 #   1 emplacement (6 = heros), 2 type de commandant, 3 rarete, 4 image, 5 bonus, 6 id unique, 7 ensemble, 8 amelioration,
 #   9 duree, 10 gemme (-1 = aucune), 11 type (1 = unique, 3 = relique)]
 #   rarete (BasicEquipmentVO.parseRarityID) : 1/11 commun, 2/12 rare, 3/13 epique, 4/14 legendaire, 5 relique, autre unique
+#   heros (emplacement 6, EquipmentConst de ggs.dll) : 10 unique, 11 commun, 12 rare, 13 epique, 14 legendaire, 15 relique
+#   (affiche relique par le jeu) ; un heros de commandant ou de bailli se vend comme une piece (11/12, option "vente_heros")
 #   seq {"EID": id, "LID": -1, "EX": 0, "LFID": -1} : vend un objet de l'inventaire -> {"gli", "gcu" (pieces), "esl"}
 RARETES_EQUIPEMENT = ("relique", "unique", "legendaire", "epique", "rare", "commun")     # l'ordre des cases du jeu
 NOMS_RARETES = {"relique": "relique", "unique": "unique", "legendaire": "legendaire", "epique": "epique", "rare": "rare",
@@ -113,14 +115,25 @@ def rarete_equipement(e):
     if len(e) >= 12 and e[11] == 3:
         return "relique"
     return {1: "commun", 11: "commun", 2: "rare", 12: "rare", 3: "epique", 13: "epique", 4: "legendaire", 14: "legendaire",
-            5: "relique"}.get(e[3] if len(e) > 3 else None, "unique")
+            5: "relique", 15: "relique"}.get(e[3] if len(e) > 3 else None, "unique")
 
 
-def a_vendre(e, raretes):
-    """Objet de l'inventaire a vendre ? Rarete cochee ; jamais un heros, un objet avec une gemme ou un objet ameliore."""
+def est_heros(e):
+    """Heros (de commandant ou de bailli) : emplacement 6."""
+    return isinstance(e, list) and len(e) > 1 and e[1] == 6
+
+
+def vendre_heros(cfg):
+    """11/12 : les heros des raretes cochees sont vendus aussi (oui par defaut)."""
+    return cfg.get("vente_heros", True) is not False
+
+
+def a_vendre(e, raretes, heros=True):
+    """Objet de l'inventaire a vendre ? Rarete cochee ; heros seulement si heros ; jamais un objet avec une gemme ou un
+    objet ameliore."""
     if not isinstance(e, list) or len(e) < 4 or not isinstance(e[0], int) or isinstance(e[0], bool):
         return False
-    if e[1] == 6:                                                   # heros
+    if est_heros(e) and not heros:
         return False
     if len(e) > 10 and isinstance(e[10], int) and e[10] != -1:      # gemme sertie
         return False
@@ -613,9 +626,10 @@ def resume_config(cfg):
     if cfg.get("remplir_cour"):
         l.append("cour : remplie au maximum a chaque attaque, avec les soldats qui restent une fois les vagues pleines")
     if cfg.get("vente_equipement"):
-        l.append("equipement vendu automatiquement (toutes les %d min) : %s ; jamais les heros, les objets avec une gemme ou "
-                 "ameliores, ni ceux portes par les commandants" % (VENTE_INTERVALLE // 60, ", ".join(
-                     NOMS_RARETES[r] for r in RARETES_EQUIPEMENT if r in cfg["vente_equipement"])))
+        l.append("equipement vendu automatiquement (toutes les %d min) : %s ; %s ; jamais les objets avec une gemme ou "
+                 "ameliores, ni ceux portes par les commandants et baillis" % (VENTE_INTERVALLE // 60, ", ".join(
+                     NOMS_RARETES[r] for r in RARETES_EQUIPEMENT if r in cfg["vente_equipement"]),
+                     "heros (commandants et baillis) compris" if vendre_heros(cfg) else "pas les heros"))
     return l
 
 
@@ -662,7 +676,7 @@ def config_valide(cfg):
             return False
         if len(set(cfg["royaumes"])) != len(cfg["royaumes"]):
             return False
-        if not vente_valide(cfg.get("vente_equipement")):
+        if not vente_valide(cfg.get("vente_equipement")) or not isinstance(cfg.get("vente_heros", True), bool):
             return False
         return all(reglages_valides(cfg["reglages"].get(str(k))) for k in cfg["royaumes"])
     except (KeyError, TypeError, AttributeError):
@@ -2095,8 +2109,8 @@ class ModuleTours:
     # ---------------------------------------------------------------- vente automatique de l'equipement (09/12)
     async def _vendre_equipement(self):
         """Option "vente_equipement" (raretes cochees) : toutes les 10 min, lit l'inventaire et vend les objets de ces raretes
-        (jamais un heros, un objet avec une gemme ou ameliore ; les objets portes par les commandants ne sont pas dans
-        l'inventaire). Jamais avant une attaque de forteresse ; jamais en simulation."""
+        (heros de commandant et de bailli compris si "vente_heros" ; jamais un objet avec une gemme ou ameliore ; les objets
+        portes ne sont pas dans l'inventaire). Jamais avant une attaque de forteresse ; jamais en simulation."""
         raretes = self.cfg.get("vente_equipement") if self.NOM_MODULE == "TOURS" else None
         if not raretes or self.simulation or self.horloge() < self.vente_prochaine:
             return
@@ -2112,8 +2126,8 @@ class ModuleTours:
             if not isinstance(d, dict) or not isinstance(d.get("I"), list):
                 self._attente_msg("vente-gei", "   vente d'equipement : inventaire pas lu (pas de reponse du jeu), nouvel essai dans 10 min.")
                 return
-            objets = [e for e in d["I"] if a_vendre(e, raretes)]
-            vendus, avant = {}, self.partage.pieces
+            objets = [e for e in d["I"] if a_vendre(e, raretes, vendre_heros(self.cfg))]
+            vendus, avant, heros = {}, self.partage.pieces, 0
             for e in objets:
                 if self.partage.urgence_prioritaire(self.NOM_MODULE):
                     self.vente_prochaine = self.horloge() + 30   # une forteresse d'abord : la suite au passage suivant
@@ -2130,13 +2144,15 @@ class ModuleTours:
                     self._noter_pieces(x["gcu"])
                 rarete = rarete_equipement(e)
                 vendus[rarete] = vendus.get(rarete, 0) + 1
+                heros += est_heros(e)
                 await asyncio.sleep(VENTE_PAUSE)
             if vendus:
                 n = sum(vendus.values())
                 self.nb_vendus += n
                 apres = self.partage.pieces
-                self._noter("EQUIPEMENT VENDU : %d objet(s) (%s)%s." % (n, ", ".join(
+                self._noter("EQUIPEMENT VENDU : %d objet(s) (%s%s)%s." % (n, ", ".join(
                     "%s %d" % (NOMS_RARETES[r], vendus[r]) for r in RARETES_EQUIPEMENT if r in vendus),
+                    " ; dont %d heros" % heros if heros else "",
                     " ; pieces : %s" % f"{apres:,}".replace(",", " ") if isinstance(apres, int) and apres != avant else ""))
         except T.ErreurCDP:
             pass

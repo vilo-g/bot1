@@ -52,7 +52,7 @@ DOSSIER_IMAGES = os.path.join(ICI, "images")
 NOMS_UNITES = {215: "Vierge à bouclier", 2069: "Guerrier à arc court relique", 2029: "Guerrier à hache relique",
                6: "Frondeur vétéran", 35: "Lanceur de kunai renégat",
                10: "Horreur mortelle vétéran", 9: "Horreur démoniaque vétéran"}     # noms avec accents pour la page
-VERSION = "2026-12-10-canto1"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
+VERSION = "2026-12-11-heros1"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
 ETAT_PERIME = 30            # secondes : sans nouvelle du bot depuis plus longtemps, on le considere arrete
 JOURNAUX = {"bot": lambda: bot.FICHIER_CONSOLE, "tours": lambda: tours.FICHIER_JOURNAL,
             "forteresses": lambda: forteresses.FICHIER_JOURNAL}
@@ -200,6 +200,11 @@ def normaliser_tours(data, ancienne=None):
         erreurs.append("Vente de l'équipement : raretés inconnues.")
     else:
         cfg["vente_equipement"] = [r for r in tours.RARETES_EQUIPEMENT if r in vente]
+    heros = data.get("vente_heros", ancienne.get("vente_heros", True))         # 11/12 : heros (commandants, baillis) aussi
+    if not isinstance(heros, bool):
+        erreurs.append("Vente des héros : oui ou non.")
+    else:
+        cfg["vente_heros"] = heros
     cfg.setdefault("chateaux", {})
     cfg.setdefault("niveau_min", 0)
     cfg.setdefault("vagues_base", tours.NB_VAGUES_BASE)
