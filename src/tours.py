@@ -42,6 +42,50 @@ FICHIER_ITEMS = os.path.join(DOSSIER_CAPTURES, "items.json")
 FICHIER_CHEVAUX = os.path.join(DOSSIER_CAPTURES, "chevaux.json")
 FICHIER_JOURNAL = os.path.join(DOSSIER_CAPTURES, "journal_tours.txt")
 
+
+def dans_le_bot(chemin):
+    """Chemin dans le dossier du bot ?"""
+    try:
+        c, r = os.path.normcase(os.path.abspath(chemin)), os.path.normcase(RACINE)
+        return c == r or c.startswith(r + os.sep)
+    except (TypeError, ValueError):
+        return False
+
+
+def texte_ecriture_refusee(e, console=False):
+    """18/12 : sur un PC, Windows ("Dossiers controles" de Securite Windows, dossier du bot dans Documents / OneDrive)
+    empechait python de CREER un fichier dans captures ; Python l'affiche "[Errno 2] No such file or directory". Message
+    clair a la place (None si ce n'est pas ce cas). console : texte sans accents."""
+    nom = getattr(e, "filename", None)
+    if not isinstance(e, (FileNotFoundError, PermissionError)) or not isinstance(nom, str) or not dans_le_bot(nom):
+        return None
+    fichier = os.path.relpath(nom, RACINE)
+    if console:
+        return ("ATTENTION : Windows empeche le bot de creer des fichiers dans son dossier (%s). En general c'est la protection "
+                "\"Dossiers controles\" de Securite Windows, parce que le dossier du bot est dans Documents ou OneDrive. Le plus "
+                "simple : deplace le dossier du bot hors de Documents et de OneDrive (par exemple C:\\bot) et relance. Sinon : "
+                "Securite Windows > Protection contre les virus et menaces > Gerer la protection contre les ransomwares > "
+                "Autoriser une application via l'acces controle aux dossiers > ajoute %s" % (fichier, sys.executable))
+    return ("Windows empêche le bot de créer des fichiers dans son dossier (%s). En général c'est la protection « Dossiers "
+            "contrôlés » de Sécurité Windows, parce que le dossier du bot est dans Documents ou OneDrive. Le plus simple : "
+            "déplace le dossier du bot hors de Documents et de OneDrive (par exemple C:\\bot) et relance l'interface. Sinon : "
+            "Sécurité Windows → Protection contre les virus et menaces → Gérer la protection contre les ransomwares → Autoriser "
+            "une application via l'accès contrôlé aux dossiers → ajoute %s" % (fichier, sys.executable))
+
+
+def test_ecriture():
+    """Le bot peut-il creer un fichier dans captures ? None si oui, sinon le message (console) a afficher."""
+    essai = os.path.join(DOSSIER_CAPTURES, ".essai_ecriture")
+    try:
+        os.makedirs(DOSSIER_CAPTURES, exist_ok=True)
+        with open(essai, "w", encoding="utf-8") as f:
+            f.write("ok")
+        os.remove(essai)
+        return None
+    except OSError as e:
+        return texte_ecriture_refusee(e, console=True) or "ATTENTION : le bot ne peut pas ecrire dans %s (%s)." % (
+            DOSSIER_CAPTURES, e)
+
 ID_SOLDAT = 216                 # unite par defaut (Valkyrie pisteuse, du plus haut niveau en stock au plus bas)
 # Unites proposees pour les tours : (numero dans le jeu, nom, type, vitesse, attaque) ; numeros trouves dans items.json et dans le
 # stock du chateau (adi). Images : src/images/unites/<numero>.png. Plusieurs unites : la 1re d'abord, completee par la suivante.

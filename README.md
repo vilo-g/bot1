@@ -35,6 +35,11 @@ Tourne en local sur le PC de chaque joueur. Les identifiants ne quittent jamais 
 - `outils\lancer_bot_forteresses.bat` : module forteresses (forteresses lues sur la carte du jeu, voir
   `docs/module-forteresses.md`). Mêmes options.
 
+Où mettre le dossier du bot : de préférence **hors de Documents et de OneDrive** (par exemple `C:\bot`). Si la protection
+« Dossiers contrôlés » de Sécurité Windows est active, Windows empêche Python de créer des fichiers dans Documents et
+OneDrive (Python l'affiche « No such file or directory ») ; le bot le détecte au démarrage et explique quoi faire (déplacer
+le dossier, ou autoriser python.exe dans la protection contre les ransomwares).
+
 ## Lancer une capture
 
 1. Double-clic sur `outils/lancer_chrome.bat` : ouvre le Chrome réservé au bot.

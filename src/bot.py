@@ -1035,6 +1035,9 @@ async def principal(args):
 
     sortie = ecrire_console
     relancer = bool(getattr(args, "relancer_apres_coupure", False))
+    probleme = tours.test_ecriture()                 # 18/12 : Windows peut bloquer l'ecriture (Documents / OneDrive)
+    if probleme:
+        sortie(probleme)
 
     def arret():
         return os.path.exists(FICHIER_ARRET)

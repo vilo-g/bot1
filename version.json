@@ -1,11 +1,12 @@
 {
   "version": 21,
-  "date": "11/12/2026",
+  "date": "18/12/2026",
   "nouveautes": [
     "Défense : canto programmé. Tous les jours à l'heure choisie, le bot met à l'abri tous les soldats des châteaux et avant-postes choisis, pendant 1 à 12 h, puis les rappelle. Les modules qui envoient des soldats dans ces mondes se mettent en pause et le bot attend le retour des attaques en route ; recrutement, achats, matériaux et transferts continuent.",
     "Tours, vente automatique de l'équipement : le bot vend aussi les héros (commandants et baillis) des raretés cochées, pas seulement les pièces. Case pour les garder si tu préfères.",
     "Lancement et relance : le bot met l'onglet du jeu au premier plan (comme un clic dessus) avant de le charger, et ressort la fenêtre de Chrome si elle était réduite. En arrière-plan, Chrome ralentissait l'onglet et le jeu chargeait mal. Tu peux changer d'onglet une fois le bot prêt.",
     "Quand le bot ouvre Chrome lui-même, le jeu tourne normalement même si son onglet ou sa fenêtre est caché.",
-    "Relance après une coupure : un onglet qui ne répond pas n'arrête plus le bot, et une reconnexion ratée alors qu'internet marche est réessayée (3 fois de suite au plus) au lieu d'arrêter le bot."
+    "Relance après une coupure : un onglet qui ne répond pas n'arrête plus le bot, et une reconnexion ratée alors qu'internet marche est réessayée (3 fois de suite au plus) au lieu d'arrêter le bot.",
+    "Si Windows empêche le bot de créer ses fichiers (protection « Dossiers contrôlés », dossier du bot dans Documents ou OneDrive), le bot le dit clairement et explique quoi faire, au lieu de l'erreur « No such file or directory »."
   ]
 }
