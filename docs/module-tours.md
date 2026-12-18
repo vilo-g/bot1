@@ -13,7 +13,7 @@ par royaume, dans l'ordre des royaumes) :
 
 | # | Question | Réponse | Stockage |
 |---|----------|---------|----------|
-| A | Commandants (communs à tous les royaumes) | `1;3;4;6` (position dans la liste du jeu, le 1er = 1) | `commandants` |
+| A | Commandants (communs à tous les royaumes) | `1;3;4;6` (position dans la liste du jeu, le 1er = 1 ; de 1 à 50, voir « Commandants pas débloqués » dans `docs/lanceur.md`) | `commandants` |
 | B | Royaumes | `3` ou `1;3` ou `0;2;3` (0 vert, 1 sables, 2 glacier, 3 feu) | `royaumes` |
 
 Puis, **pour chaque royaume** (stockés dans `reglages["<royaume>"]`) :

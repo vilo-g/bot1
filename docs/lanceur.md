@@ -34,6 +34,13 @@ deux `.bat` en même temps : le deuxième couperait la session du premier.
    (3 min 20) puis de recharger la page.
 3. **Démarrage de chaque module** : châteaux, présélections, cheval ; pour les forteresses, lecture de la carte.
    Les lignes de chaque module sont précédées de son nom : `[TOURS] ...`, `[FORT] ...`.
+   **Commandants pas débloqués** (18/12) : on peut choisir les numéros 1 à 50 (35 au départ, jusqu'à 50 avec une recherche du
+   jeu). Avant de démarrer les modules, le bot lit la liste des commandants du joueur (`gli`) : un numéro plus grand que leur
+   nombre n'est pas débloqué. Il est retiré pour ce lancement (`config.json` garde le choix) et le module tourne avec les
+   autres ; un module qui n'en a plus aucun ne démarre pas. Console : `[TOURS] ERREUR : commandant(s) 49 pas debloque(s) : ton
+   compte a 35 commandants. Le bot n'attaque pas avec ; il continue avec 1;2;3.`, et une ligne rouge dans le tableau de bord.
+   Débloqués pendant que le bot tourne : pris en compte au prochain lancement. Liste pas lue : le module le voit à sa première
+   attaque avec ce numéro et l'ignore.
 4. **En marche** : le lanceur fait passer le module dont l'heure est venue (chaque module dit dans combien de secondes il
    veut repasser), puis le suivant. Deux modules ne parlent jamais au jeu en même temps.
 5. **Arrêt d'un module** (plus de soldat, 3 refus du serveur, commandants absents...) : les autres continuent.

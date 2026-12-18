@@ -114,7 +114,7 @@ NB_SOLDATS_MAX = 4              # unites choisies au plus par royaume (2 au plus
 ID_ECHELLE = 614                # echelle en bois (valide dans une attaque reelle)
 NB_ECHELLES = 10                # sur la 1re vague de chaque cote choisi
 NB_VAGUES_BASE = 4              # vagues debloquees pour ce compte (+ vagues supplementaires du commandant)
-NB_COMMANDANTS_MAX = 35         # chaque joueur a 35 commandants au plus (numeros 1 a 35 dans la liste du jeu)
+NB_COMMANDANTS_MAX = 50         # 35 commandants, jusqu'a 50 avec une recherche du jeu (18/12) ; pas debloques : commandants_verrouilles
 NB_PRESELECTIONS_MAX = 30       # preselections du jeu : numeros 1 a 30
 NB_PRESELECTIONS_DEMANDEES = 4  # on demande la preselection des vagues 1 a 4 ; la 4e sert pour les suivantes
 CHAMPS_CHEVAL = ("HBW", "PTT")  # champs du paquet cra qui dependent du cheval (jeu : HBW = ..., PTT = ...)
@@ -1032,6 +1032,31 @@ def positions_commandants(adi):
     return sorted(adi.get("gli", {}).get("C", []), key=lambda c: (c.get("VIS", 10 ** 6), c.get("ID", 0)))
 
 
+def texte_verrouille(pos, nb):
+    return "ERREUR : commandant %d pas debloque (ton compte a %d commandants)" % (pos, nb)
+
+
+def commandants_verrouilles(numeros, nb):
+    """18/12 : numeros choisis que le joueur n'a pas debloques. Le jeu n'envoie que les commandants du joueur (35, jusqu'a 50
+    avec la recherche) : un numero plus grand que leur nombre n'existe pas chez lui. nb None (liste pas lue) : aucun."""
+    return [] if nb is None else [p for p in numeros if p > nb]
+
+
+async def lire_nb_commandants(jeu):
+    """Nombre de commandants du joueur (demande gli, 2 essais), ou None si le jeu ne repond pas."""
+    for _ in range(2):
+        try:
+            jeu.recus[:] = [m for m in jeu.recus if m[0] != "gli"]
+            await jeu.envoyer("gli", {})
+            rep = await jeu.attendre("gli", 10)
+        except asyncio.TimeoutError:
+            rep = None
+        d = T.json_ou_none(rep[2]) if rep and rep[1] == 0 else None
+        if isinstance(d, dict) and isinstance(d.get("C"), list) and d["C"]:
+            return len(positions_commandants({"gli": d}))
+    return None
+
+
 def armees_du_joueur(jaa, gli, gam):
     """Reponses du jeu jaa (compte : notre identifiant), gli (commandants), gam (tous les mouvements visibles) -> nos armees
     en mouvement, par numero de commandant : {numero: [{"d", "kid", "ta", "sa", "reste"}]} ; None si une reponse est illisible.
@@ -1127,7 +1152,7 @@ def construire_attaque(cfg, adi, pos, tour, kid, chateau, effets, appris, cheval
         cfg = cfg_royaume(cfg, kid)
     cmds = positions_commandants(adi)
     if not 1 <= pos <= len(cmds):
-        raise ValueError("commandant numero %d absent de la liste (%d commandants)" % (pos, len(cmds)))
+        raise ValueError(texte_verrouille(pos, len(cmds)))
     cmd = cmds[pos - 1]
     tx, ty = tour[1], tour[2]
     distance = math.hypot(tx - chateau[0], ty - chateau[1])
@@ -1287,6 +1312,7 @@ class Partage:
       dernier_envoi  : instant du dernier paquet d'attaque, tous modules confondus (le serveur veut 4 s entre deux attaques)
       reservations   : nom du module -> fonction () -> commandants que CE module garde (les autres modules ne les prennent pas)
       commandants    : nom du module -> liste de ses commandants (pour savoir lesquels sont communs)
+      verrouilles    : nom du lanceur -> commandants choisis mais pas debloques (retires au demarrage, affiches dans l'interface)
       routeur        : None, ou fonction(payload) qui donne chaque message de retour (cat) a tous les modules
       priorites      : nom du module -> priorite (plus petit = plus prioritaire ; forteresses avant tours)
       urgences       : nom du module -> fonction () -> True si ce module a une attaque a faire tout de suite
@@ -1297,6 +1323,8 @@ class Partage:
         self.dernier_envoi = float("-inf")
         self.reservations = {}
         self.commandants = {}
+        self.verrouilles = {}
+        self.nb_commandants = None         # commandants du joueur, lu au demarrage (None : pas lu)
         self.routeur = None
         self.priorites = {}
         self.urgences = {}

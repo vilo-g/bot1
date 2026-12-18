@@ -235,7 +235,7 @@ def construire_attaque(cfg, adi, pos, camp, chateau, effets, appris, camps=None,
     b = tours.cfg_royaume(cfg, KID)
     cmds = tours.positions_commandants(adi)
     if not 1 <= pos <= len(cmds):
-        raise ValueError("commandant numero %d absent de la liste (%d commandants)" % (pos, len(cmds)))
+        raise ValueError(tours.texte_verrouille(pos, len(cmds)))
     cmd = cmds[pos - 1]
     tx, ty = camp[1], camp[2]
     distance = math.hypot(tx - chateau[0], ty - chateau[1])
@@ -1228,7 +1228,7 @@ def construire_corbeaux(cfg, adi, pos, camp, chateau, effets, appris, types_effe
     b = tours.cfg_royaume(cfg, KID)
     cmds = tours.positions_commandants(adi)
     if not 1 <= pos <= len(cmds):
-        raise ValueError("commandant numero %d absent de la liste (%d commandants)" % (pos, len(cmds)))
+        raise ValueError(tours.texte_verrouille(pos, len(cmds)))
     cmd = cmds[pos - 1]
     tx, ty = camp[1], camp[2]
     zone = camp[0] if camp[0] in ZONES_CORBEAUX else ZONES_CORBEAUX[0]
