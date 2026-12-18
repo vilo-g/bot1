@@ -155,6 +155,22 @@ château qu'un soutien envoyé par la page du jeu). Console :
 
 Plus aucune confirmation : dès que le bot est lancé, les modules attaquent tout seuls (`--confirmer` pour redemander **OUI** avant la première attaque de chaque module, pour une vérification).
 
+## Bloqueur de pub (18/12)
+
+À l'ouverture de l'onglet du jeu (avant de le recharger), le bot y bloque les pubs, tant qu'il tourne : Google (gpt.js,
+AdSense, vidéos IMA), Taboola, l'enchère « prebid » (hb.adpone.com) et ses régies (Criteo, PubMatic, Rubicon, Amazon...).
+Sur une capture réelle de la page du jeu, environ 1 requête sur 3 était de la pub. Méthode : `Fetch.enable` sur ces
+adresses seulement (`connexion_auto.DOMAINES_PUB`) ; Chrome les met en attente et le bot les refuse
+(`Fetch.failRequest`, comme une extension de blocage). Le bot ne reçoit rien d'autre.
+- Jamais bloqués : goodgamestudios.com (le jeu), ggs-ep.com (le compte), www.google.com et gstatic.com (captcha),
+  helpshift.com (support), facebook.com (connexion avec Facebook), les statistiques de Goodgame.
+- Seulement l'onglet du jeu, et seulement quand le bot y est attaché : bot arrêté = pubs de retour.
+- Case « Bloquer les pubs dans l'onglet du jeu » (tableau de bord, cochée par défaut) ; décochée : `--sans-bloqueur-pub`.
+  À décocher si une page du jeu ne s'affiche plus.
+- Console : `bloqueur de pub actif dans l'onglet du jeu (...)`, ou `bloqueur de pub pas active (Chrome a refuse) : le jeu
+  marche quand meme, avec les pubs.`
+- Si une régie change d'adresse, l'ajouter à `DOMAINES_PUB`.
+
 ## Défense : canto programmé (10/12)
 
 Page Défense, carte « Canto programmé » : **tous les jours à l'heure choisie** (heure du PC), le bot met à l'abri **tous les

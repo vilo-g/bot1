@@ -315,6 +315,41 @@ ATTENTE_LLI = 8                            # secondes : apres Entree, le jeu doi
 TAILLE = (1920, 880)            # taille de page IMPOSEE = resolution native du jeu (canvas 1920x878)
 FICHIER_CALIB = "calibrage_connexion.json"
 
+# 18/12 : bloqueur de pub de l'onglet du jeu. Domaines vus dans les requetes de la page officielle (decembre 2026) : Google
+# (gpt.js, adsense, video IMA), Taboola, l'enchere "prebid" (hb.adpone.com) et ses regies. Jamais goodgamestudios.com,
+# ggs-ep.com (compte), www.google.com / gstatic.com (captcha), helpshift.com (support), facebook.com (connexion avec Facebook),
+# ni les statistiques de Goodgame : le jeu et la connexion n'y touchent pas.
+DOMAINES_PUB = (
+    "doubleclick.net", "googlesyndication.com", "googleadservices.com", "adtrafficquality.google", "2mdn.net",
+    "imasdk.googleapis.com", "taboola.com", "adpone.com", "criteo.com", "criteo.net", "adform.net", "360yield.com",
+    "pubmatic.com", "bbvms.com", "bluebillywig.com", "rubiconproject.com", "openx.net", "openxcdn.net", "servedbyopenx.org",
+    "media.net", "amazon-adsystem.com", "casalemedia.com", "ad-score.com", "onetag-sys.com", "richaudience.com",
+    "creativecdn.com", "flashtalking.com", "ftstatic.com", "adsafeprotected.com", "doubleverify.com", "quantcount.com",
+    "id5-sync.com", "crwdcntrl.net", "smartadserver.com", "adnxs.com", "rtb-stack.com", "adrta.com", "yellowblue.io",
+    "w55c.net", "smartytech.io", "slinkway.com", "flashnetic.com", "rtbhouse.com", "quantserve.com")
+ADRESSES_PUB = ("*://js-debug.b-cdn.net/*", "*://cdn.jsdelivr.net/npm/prebid*", "*://cdn.jsdelivr.net/gh/prebid/*")
+
+
+def motifs_pub():
+    """Motifs Fetch (joker *) : chaque domaine de pub et ses sous-domaines (avec ou sans numero de port), plus quelques
+    adresses precises."""
+    m = []
+    for d in DOMAINES_PUB:
+        m += ["*://%s/*" % d, "*://*.%s/*" % d, "*://%s:*" % d, "*://*.%s:*" % d]
+    return m + list(ADRESSES_PUB)
+
+
+async def bloquer_pubs(nav, page):
+    """Bloque les pubs dans l'onglet du jeu tant que le bot y est attache (Fetch.enable sur ces adresses seulement : le
+    bot ne recoit que les requetes de pub, qu'il refuse ; Network.setBlockedURLs obligerait a suivre tout le reseau).
+    Renvoie True si c'est actif. Jamais bloquant : si Chrome refuse, le jeu marche avec les pubs."""
+    try:
+        await nav.call("Fetch.enable", {"patterns": [{"urlPattern": m, "requestStage": "Request"} for m in motifs_pub()]},
+                       page, timeout=10)
+        return True
+    except (T.ErreurCDP, asyncio.TimeoutError):
+        return False
+
 
 async def appliquer_taille(nav, page, taille=TAILLE):
     """Force la page a 1920x880 (zoom 1) : c'est la resolution native du jeu, donc la mise en page est la meme

@@ -43,7 +43,7 @@ GUET_PAUSE, GUET_SONDE = 3, 10  # pendant la connexion avec le mot de passe : re
 
 class SessionBot:
     def __init__(self, pseudo=None, mdp=None, sortie=print, url=None, delai_total=420, demander_identifiants=None,
-                 delai_reprise=60):
+                 delai_reprise=60, bloquer_pubs=True):
         """pseudo/mdp : fournis d'avance, ou demandes SEULEMENT si la session enregistree dans Chrome a expire,
         via demander_identifiants() -> (pseudo, mdp)."""
         self.pseudo, self._mdp = pseudo, mdp
@@ -52,6 +52,7 @@ class SessionBot:
         self.sortie = sortie
         self.url = url or C.URL_JEU
         self.delai_total = delai_total
+        self.bloquer_pubs = bloquer_pubs          # 18/12 : bloqueur de pub dans l'onglet du jeu
         self.ws = None
         self.nav = None
         self.jeu = None
@@ -78,6 +79,12 @@ class SessionBot:
                 await asyncio.sleep(3)
                 self.page = await C.session_page(self.nav)
             self.id_onglet = next((tid for tid, sid in self.nav.attaches.items() if sid == self.page), None)
+            # 18/12 : pubs bloquees AVANT de recharger : le jeu charge sans elles (plus leger)
+            if self.bloquer_pubs:
+                if await C.bloquer_pubs(self.nav, self.page):
+                    self.sortie("   bloqueur de pub actif dans l'onglet du jeu (tant que le bot tourne ; case dans le tableau de bord de l'interface).")
+                else:
+                    self.sortie("   bloqueur de pub pas active (Chrome a refuse) : le jeu marche quand meme, avec les pubs.")
             # 10/12 : onglet du jeu au premier plan (comme un clic dessus) AVANT de le recharger : en arriere-plan, Chrome le
             # ralentit et le jeu charge mal. Tu peux changer d'onglet une fois le bot pret.
             if await C.premier_plan(self.nav, self.page, self.id_onglet):

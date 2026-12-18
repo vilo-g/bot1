@@ -35,6 +35,9 @@ Tourne en local sur le PC de chaque joueur. Les identifiants ne quittent jamais 
 - `outils\lancer_bot_forteresses.bat` : module forteresses (forteresses lues sur la carte du jeu, voir
   `docs/module-forteresses.md`). Mêmes options.
 
+Pubs : tant que le bot tourne, il bloque les pubs dans l'onglet du jeu (le jeu charge plus vite) ; case « Bloquer les pubs »
+dans le tableau de bord de l'interface pour les laisser (argument `--sans-bloqueur-pub`).
+
 Où mettre le dossier du bot : de préférence **hors de Documents et de OneDrive** (par exemple `C:\bot`). Si la protection
 « Dossiers contrôlés » de Sécurité Windows est active, Windows empêche Python de créer des fichiers dans Documents et
 OneDrive (Python l'affiche « No such file or directory ») ; le bot le détecte au démarrage et explique quoi faire (déplacer

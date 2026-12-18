@@ -707,6 +707,7 @@ def lire_args(argv=None):
     p.add_argument("--relancer-apres-coupure", action="store_true",
                    help="apres une coupure de la connexion internet, attendre qu'elle revienne puis relancer (meme session)")
     p.add_argument("--config-ok", action="store_true", help="(interface) reprendre les configurations enregistrees sans les redemander")
+    p.add_argument("--sans-bloqueur-pub", action="store_true", help="laisser les pubs dans l'onglet du jeu (bloqueur de pub coupe)")
     p.add_argument("--sans-pause-joueur", action="store_true",
                    help="ne pas mettre les modules en pause quand le joueur clique dans la fenetre du jeu")
     p.add_argument("--pause-joueur", type=secondes_pause, default=PAUSE_JOUEUR,
@@ -1071,7 +1072,7 @@ async def principal(args):
             nonlocal compteur, anciennes, relancer
             veilleur = None
             entrees = []
-            async with SessionBot(sortie=sortie,
+            async with SessionBot(sortie=sortie, bloquer_pubs=not getattr(args, "sans_bloqueur_pub", False),
                                   demander_identifiants=lambda: connexion_bot.demander_identifiants_ecran(args.pseudo)) as jeu:
                 async def vivante():
                     return await connexion_bot._vivante(jeu)
