@@ -18,6 +18,13 @@ Le journal (attaques en or, erreurs en rouge, réservation / priorité en bleu ;
 page **Journal**. En haut à droite : l'état du bot (**Arrêté**, **Connexion**, **Travaille**, **Pause** quand tu joues dans
 la fenêtre du jeu : heure de reprise prévue, le délai choisi après ton dernier clic).
 
+## Fenêtre « Bon à savoir » (18/12)
+
+Bouton **Bon à savoir** en haut à droite, sur toutes les pages : une fenêtre de rubriques repliables (jouer pendant que le
+bot tourne, ce que tu envoies à la main, défense, canto, équipement et fête, problèmes). « Ce que tu envoies à la main » est
+ouverte au départ. Fermer : ×, Échap ou clic à côté. Le texte est dans `BON_A_SAVOIR` (`src/interface.html`) : à mettre à
+jour quand une de ces règles change.
+
 ## Enregistrer
 
 Les réglages sont les mêmes que ceux de l'assistant de la console et vont dans `config.json` (rubriques `tours`,

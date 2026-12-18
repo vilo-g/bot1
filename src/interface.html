@@ -170,6 +170,17 @@ input.faux{border-color:var(--err)}
 .tete-modal{display:flex;align-items:flex-start;gap:12px;margin-bottom:16px}.tete-modal h2{margin:0;font-size:17px}
 .tete-modal .fermer{all:unset;cursor:pointer;margin-left:auto;width:32px;height:32px;border-radius:9px;display:grid;place-items:center;font-size:20px;color:var(--muted);background:var(--panel2)}
 .tete-modal .fermer:hover{color:var(--text)}
+/* fenêtre « Bon à savoir » */
+.bouton-savoir{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:8px;padding:7px 12px;border:1px solid var(--line2);border-radius:10px;background:var(--panel2);font-size:13px;white-space:nowrap}
+.bouton-savoir:hover{border-color:var(--accent);color:var(--accent)}
+.bouton-savoir:focus-visible,.savoir summary:focus-visible,.modal-savoir .fermer:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.bouton-savoir svg{width:16px;height:16px;flex:none}
+.modal.modal-savoir{max-width:720px}
+.savoir{border:1px solid var(--line);border-radius:10px;background:var(--panel2);margin-top:8px}
+.savoir summary{cursor:pointer;padding:12px 14px;font-weight:600;border-radius:10px}
+.savoir summary:hover{color:var(--accent)}
+.savoir ul{margin:0;padding:0 18px 14px 34px;display:grid;gap:8px;line-height:1.5;color:#c7cedb}
+.savoir li b{color:var(--text)}
 .galerie{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px}
 .carte-unite{all:unset;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;padding:14px 12px;border:1px solid var(--line2);border-radius:14px;background:var(--panel2);transition:.12s}
 .carte-unite:hover{border-color:var(--accent);transform:translateY(-2px)}
@@ -481,6 +492,7 @@ body.sans-defilement{overflow:hidden}
       <div class="espace"></div>
       <div class="annonce" role="note"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M12 15h5"/></svg>
         <span><b>Ne ferme pas les fenêtres noires</b> qui s'ouvrent : elles font tourner le bot et cette interface.</span></div>
+      <button type="button" class="bouton-savoir" id="b-savoir" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.500v.5"/></svg>Bon à savoir</button>
       <span class="puce" id="puce-etat">Arrêté</span>
     </header>
     <div class="contenu">
@@ -1182,6 +1194,53 @@ function choixSoldats(b, mod="tours"){
     (liste.length > 1 ? "La 1re unité part d'abord ; s'il en manque, la suivante complète (2 unités au plus par flanc)." : "Ajoute d'autres unités pour compléter quand celle-ci manque.")
     + (aNiveaux ? " Soldat à niveaux : le plus haut niveau en stock part d'abord, complété par le niveau en dessous, et ainsi de suite (chaque niveau prend une case)." : "")));
 }
+// 18/12 : fenêtre « Bon à savoir » : [titre, ouverte au départ, [[début en gras, texte], ...]]
+const BON_A_SAVOIR = [
+  ["Jouer pendant que le bot tourne", false, [
+    ["", "Joue dans la fenêtre Chrome du bot. Si tu te connectes au jeu ailleurs (téléphone, autre navigateur), le bot est déconnecté et s'arrête."],
+    ["", "Dès ton premier clic dans le jeu, le bot se met en pause. Il reprend 60 secondes après ton dernier clic (délai réglable dans le tableau de bord). Seul le Khan continue."],
+    ["", "La défense attend aussi. Exception : si une attaque apparaît pendant que tu joues et arrive dans moins de 60 secondes, le bot reprend la main pour ce château (réglable dans la page Défense)."]]],
+  ["Ce que tu envoies à la main", true, [
+    ["Attaque : ", "le bot ne prend plus ce commandant jusqu'à son retour et te laisse la cible."],
+    ["Soldats vers ton château ou avant-poste : ", "le bot ne prend plus ce commandant jusqu'à son retour."],
+    ["Soutien chez un allié : ", "le bot ne le rappelle jamais. Rappelle-le toi-même, sinon il rentre à la fin de la durée choisie. Le commandant reste pris jusque-là."],
+    ["", "Le bot ne connaît pas les soutiens envoyés quand il était arrêté."]]],
+  ["Défense", false, [
+    ["", "Les soldats du château attaqué partent chez le membre de l'alliance sous protection le plus proche, puis sont rappelés après l'attaque. Les engins restent au château."],
+    ["", "Si des armées rentrent avant l'attaque, le bot les attend pour tout envoyer ensemble."],
+    ["", "Pendant une attaque, les autres modules sont en pause dans ce monde seulement."],
+    ["", "La porte de secours coûte des rubis. Elle ne sert que si tu coches l'option."]]],
+  ["Canto programmé", false, [
+    ["", "Coche aussi le module Défense, sinon le canto ne part pas."],
+    ["", "Pendant le canto, recrutement, achats, matériaux et transferts continuent. Les nouveaux soldats restent au château."]]],
+  ["Équipement et fête", false, [
+    ["", "La vente automatique est définitive : vérifie les raretés cochées. Les objets portés, améliorés ou avec une gemme ne sont jamais vendus."],
+    ["", "La fête est payée en nourriture, jamais en rubis. Décoche-la quand la limite du jeu est atteinte."]]],
+  ["En cas de problème", false, [
+    ["Coupure internet : ", "le bot se relance tout seul si la case est cochée."],
+    ["Le jeu s'affiche mal : ", "décoche « Bloquer les pubs », puis relance le bot."],
+    ["Deux bots sur le même PC : ", "n'en lance jamais deux en même temps."],
+    ["Pour un ami : ", "utilise « Créer la copie pour un ami ». N'envoie jamais ton dossier « bot », il contient ta session de jeu."]]],
+];
+function ouvrirBonASavoir(){
+  const fermer = () => { fond.remove(); document.removeEventListener("keydown", clavier); $("#b-savoir").focus(); };
+  const croix = el("button",{type:"button", class:"fermer", title:"Fermer", "aria-label":"Fermer", onclick:fermer}, "×");
+  const clavier = e => {
+    if(e.key === "Escape"){ fermer(); return; }
+    if(e.key !== "Tab") return;                          // Tab reste dans la fenêtre
+    const l = [...fond.querySelectorAll("button, summary")], bout = e.shiftKey ? l[0] : l[l.length - 1];
+    if(document.activeElement === bout || !fond.contains(document.activeElement)){ e.preventDefault(); (e.shiftKey ? l[l.length - 1] : l[0]).focus(); }
+  };
+  const fond = el("div",{class:"fond-modal", onclick:e => { if(e.target === fond) fermer(); }},
+    el("div",{class:"modal modal-savoir", role:"dialog", "aria-modal":"true", "aria-label":"Bon à savoir"},
+      el("div",{class:"tete-modal"}, el("div",{}, el("h2",{}, "Bon à savoir"),
+        el("p",{class:"aide", style:"margin:2px 0 0"}, "Clique sur un titre pour l'ouvrir ou le fermer.")), croix),
+      BON_A_SAVOIR.map(([titre, ouvert, points]) => el("details", ouvert ? {class:"savoir", open:""} : {class:"savoir"},
+        el("summary",{}, titre), el("ul",{}, points.map(([gras, texte]) => el("li",{}, gras ? el("b",{}, gras) : null, texte)))))));
+  document.body.append(fond); document.addEventListener("keydown", clavier); croix.focus();
+}
+$("#b-savoir").addEventListener("click", ouvrirBonASavoir);
+
 function ouvrirGalerie(b, remplacer, mod="tours"){
   const fermer = () => { fond.remove(); document.removeEventListener("keydown", echap); };
   const echap = e => { if(e.key === "Escape") fermer(); };
