@@ -1308,13 +1308,16 @@ class Gestionnaire(BaseHTTPRequestHandler):
         except ErreurSaisie as e:
             self._json(400, {"erreurs": e.erreurs})
         except (ValueError, OSError) as e:
-            self._json(400, {"erreurs": [str(e)]})
+            self._json(400, {"erreurs": [tours.texte_ecriture_refusee(e) or str(e)]})
 
 
 def lancer_serveur(port=PORT, ouvrir=True):
     serveur = ThreadingHTTPServer(("127.0.0.1", port), Gestionnaire)
     url = "http://127.0.0.1:%d/" % port
     print("INTERFACE DU BOT : %s  (Ctrl+C dans cette fenetre = fermer l'interface ; le bot, lui, continue)" % url)
+    probleme = tours.test_ecriture()                 # 18/12 : Windows peut bloquer l'ecriture (Documents / OneDrive)
+    if probleme:
+        print(probleme)
     if ouvrir:
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()
     try:
