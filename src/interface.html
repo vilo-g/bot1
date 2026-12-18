@@ -652,6 +652,7 @@ body.sans-defilement{overflow:hidden}
           <div class="corps-ev" id="ev-corps-corbeaux" hidden>
           <p class="aide">Le bot attaque les camps des Corbeaux de sang autour de ton château du vert avec les commandants choisis ici, le plus proche libre
             d'abord (un seul commandant par camp). Un camp vaincu disparaît de la carte et revient quelques minutes plus tard : le bot le reprend.
+            Il cherche toujours les 10 camps, dans les 20 cases autour du château.
             Pas de délai à sauter, pas de passe-temps, jamais de rubis.</p>
           <p class="aide">Soldats par vague : le maximum du jeu. Tes compétences de légende sont lues au lancement ; le reste du bonus de chaque commandant
             (général, équipement), le bot l'apprend du jeu à ses premières attaques : quand le jeu répond « trop de soldats », rien ne part et il réessaie aussitôt avec un peu moins.</p>
@@ -1994,7 +1995,7 @@ function etatCorbeaux(n){ n = copie(n);
   return {commandants: cmdTexte(n.commandants), mode: "auto", cotes: codeCotes(n.cotes || "LMR") || "LMR", cheval: n.cheval || "F", distance_plumes: n.distance_plumes ?? 20,
     soldats: (n.soldats || [216]).slice(), soldats_suite: (n.soldats_suite || []).slice(), vagues_engins: String(ve), ouvertes: ve,
     engins, bannieres: {types: (k.types || []).slice(), ordre: k.ordre === "faibles" ? "faibles" : "forts"},
-    rayon: String(n.rayon ?? (info.rayon || 30)), max_attaques: String(n.max_attaques ?? 0), cour: n.remplir_cour ?? true};
+    max_attaques: String(n.max_attaques ?? 0), cour: n.remplir_cour ?? true};
 }
 function erreursCorbeaux(n){
   const e = [], nb = v => /^\d+$/.test(String(v).trim()), info = infoCorbeaux(), place = info.place || 50, vmax = info.vagues_max || 3;
@@ -2021,14 +2022,13 @@ function erreursCorbeaux(n){
     }
   }
   if(n.cheval === "CF" && !(+n.distance_plumes > 0)) e.push("Corbeaux de sang : distance à partir de laquelle utiliser les plumes.");
-  if(!(nb(n.rayon) && +n.rayon >= 5 && +n.rayon <= 100)) e.push("Corbeaux de sang : rayon de recherche des camps, de 5 à 100 cases.");
   if(!nb(n.max_attaques)) e.push("Corbeaux de sang, arrêt : nombre d'attaques entier (0 = aucune limite).");
   return e;
 }
 function corpsCorbeaux(n){
   const eng = l => l.filter(p => p[0]).map(p => [p[0], +p[1]]);
   return {commandants:n.commandants, cotes:n.cotes, cheval:n.cheval, distance_plumes:+n.distance_plumes, soldats:n.soldats, soldats_suite:n.soldats_suite,
-    vagues_engins:+n.vagues_engins, engins:n.engins.slice(0, +n.vagues_engins).map(g => ({flanc:eng(g.flanc), centre:eng(g.centre)})), bannieres:n.bannieres, rayon:+n.rayon, max_attaques:+n.max_attaques, remplir_cour:n.cour};
+    vagues_engins:+n.vagues_engins, engins:n.engins.slice(0, +n.vagues_engins).map(g => ({flanc:eng(g.flanc), centre:eng(g.centre)})), bannieres:n.bannieres, max_attaques:+n.max_attaques, remplir_cour:n.cour};
 }
 function dessinerSous(){
   const ev = etat.evenements, info = (serveur && serveur.evenements) || {};
@@ -2044,8 +2044,7 @@ function dessinerSous(){
 function dessinerCorbeaux(){
   const n = etat.evenements.corbeaux, info = infoCorbeaux(), M = "evenements", place = info.place || 50;
   const champ = (titre, k, attrs) => el("label",{class:"champ"}, titre, el("input", Object.assign({value:n[k], oninput:e => { n[k] = e.target.value.trim(); changer(M, false); }}, attrs)));
-  const lignes = [el("div",{class:"grille g3"}, champ("Commandants", "commandants", {type:"text", placeholder:"ex. 1;2;3"}),
-    champ("Chercher les camps à moins de (cases)", "rayon", {type:"number", min:5, max:100}))];
+  const lignes = [el("div",{class:"grille g3"}, champ("Commandants", "commandants", {type:"text", placeholder:"ex. 1;2;3"}))];
   lignes.push(...lignesCommunes(M, n, false).slice(1));
   const ve = +n.vagues_engins || 1;
   lignes.push(el("div",{class:"ligne haut"}, el("span",{},"Vagues d'engins : soldats"), choixSoldats(n, M)));

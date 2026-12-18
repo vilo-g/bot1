@@ -11,7 +11,7 @@ Reglages (interface, page Evenements) : rubrique "evenements" de config.json
                "presets": [1, 2, 2, 2], "cheval": "F", "passes": ["MS5", "MS4", "MS3"], "max_attaques": 0, "max_tablettes": 0},
    "corbeaux": {"commandants": [1, 2], "cotes": "LMR", "soldats": [216], "soldats_suite": [215], "vagues_engins": 1,
                 "engins": [{"flanc": [[649, 13], [651, 24]], "centre": [[649, 9], [770, 10], [651, 31]]}],   # une grille par vague
-                "bannieres": {"types": [153, 152], "ordre": "forts"}, "cheval": "F", "rayon": 30, "max_attaques": 0},
+                "bannieres": {"types": [153, 152], "ordre": "forts"}, "cheval": "F", "max_attaques": 0},
    "samourais": {...comme "nomades"...},
    "actif": "nomades"}                       # sous-module qui tourne : "nomades", "corbeaux" ou "samourais"
 
@@ -1019,7 +1019,10 @@ def resume_khan(cfg):
 #   50 engins / bannieres acceptes par cote et par vague, flancs compris (camp niveau 70) ; reponse cra "FA" = armee envoyee.
 ZONES_CORBEAUX = (21, 34)
 NIVEAU_CORBEAUX = 70
-RAYON_CORBEAUX = 30            # cases autour du chateau ou chercher les camps (reglable)
+# 18/12 (demande du joueur) : plus de reglage, il y a toujours 10 camps pres du chateau (capture : de 4 a 12 cases). Le bot lit la
+# carte jusqu'a les avoir tous les 10, jamais a plus de 20 cases. Un ancien reglage "rayon" de config.json est ignore.
+RAYON_CORBEAUX = 20            # cases autour du chateau ou chercher les camps
+NB_CAMPS_CORBEAUX = 10         # camps presents en meme temps : une fois tous connus, le bot ne lit plus la carte
 VAGUES_ENGINS_MAX = 3         # 18/11 : 1 a 3 vagues d'engins, chacune avec ses engins
 # Engins des vagues d'engins : identifiant -> (nom du jeu, famille, effet, gloire en %). Noms : fichier de langue francais du jeu
 # (lu le 18/11, cle "<type>_name") ; effets, gloire et limite par vague : items.json (gateBonus, wallBonus, moatBonus,
@@ -1193,8 +1196,8 @@ def corbeaux_valides(c):
             return False
         if not isinstance(c.get("remplir_cour", True), bool):
             return False
-        return all(entier(c.get(k, d)) is not None and lo <= c.get(k, d) <= hi
-                   for k, d, lo, hi in (("rayon", RAYON_CORBEAUX, 5, 100), ("max_attaques", 0, 0, 10 ** 6)))
+        n = c.get("max_attaques", 0)
+        return entier(n) is not None and 0 <= n <= 10 ** 6
     except (AttributeError, TypeError, KeyError):
         return False
 
@@ -1334,8 +1337,8 @@ def construire_corbeaux(cfg, adi, pos, camp, chateau, effets, appris, types_effe
 def resume_corbeaux(cfg):
     b = tours.cfg_royaume(cfg, KID)
     e, k = cfg["engins"], cfg["bannieres"]
-    return ["CORBEAUX DE SANG : camps du royaume vert a moins de %d cases du chateau, le plus proche libre d'abord ; commandants %s "
-            "(le module tours ne les prend pas ; les forteresses peuvent en garder)" % (b["rayon"], ";".join(str(p) for p in cfg["commandants"])),
+    return ["CORBEAUX DE SANG : les %d camps du royaume vert a moins de %d cases du chateau, le plus proche libre d'abord ; commandants %s "
+            "(le module tours ne les prend pas ; les forteresses peuvent en garder)" % (NB_CAMPS_CORBEAUX, b["rayon"], ";".join(str(p) for p in cfg["commandants"])),
             "armee : cotes %s, soldats des vagues d'engins : %s, des vagues de bannieres : %s" % (
                 combat.texte_cotes(b["cotes"]), ";".join(map(str, b["soldats"])), ";".join(map(str, cfg.get("soldats_suite") or [])) or "les memes"),
             " ; ".join("vague %d d'engins : flanc %s, centre %s" % ((i + 1,) + tuple(
@@ -1349,8 +1352,8 @@ def resume_corbeaux(cfg):
 
 
 class ModuleCorbeaux(tours.ModuleTours):
-    """Attaques des camps des Corbeaux de sang : la mecanique du module tours (carte lue couronne par couronne autour du chateau,
-    cible la plus proche libre, verifiee juste avant le depart), sur les camps de type 21 / 34 au lieu des tours."""
+    """Attaques des camps des Corbeaux de sang : la mecanique du module tours (cible la plus proche libre, verifiee juste
+    avant le depart), sur les camps de type 21 / 34 au lieu des tours. Carte : lue jusqu'a connaitre les 10 camps (_chercher_camps)."""
     NOM_MODULE = "NOMADES"         # = LANCEUR_CLE du module Evenements : priorite et reservations du lanceur commun
     NOM_CIBLE = "camp"
     ATTENTE_APRES_ATTAQUE = 60     # apres l'arrivee : le camp vaincu a disparu ; la carte est relue avant de le reprendre
@@ -1418,11 +1421,41 @@ class ModuleCorbeaux(tours.ModuleTours):
         return None                    # pas de minuteur : un camp vaincu revient quelques minutes plus tard (la carte est relue)
 
     def texte_carte(self, kid, libres=None):
-        rayon = self._reglages(kid)["rayon"]
-        lu = min(rayon, self.cran.get(kid, 0) * tours.LARGEUR_CRAN)
         n = sum(1 for k in self._tours_connues() if k[0] == kid)
-        return "%s : %s%d camp(s) connu(s), carte lue jusqu'a %d cases sur %d" % (
-            tours.ROYAUMES[kid], "%d libre(s) sur " % libres if libres is not None else "", n, lu, rayon)
+        return "%s : %s%d camp(s) connu(s) sur %d, a moins de %d cases" % (
+            tours.ROYAUMES[kid], "%d libre(s) sur " % libres if libres is not None else "", n, NB_CAMPS_CORBEAUX,
+            self._reglages(kid)["rayon"])
+
+    def _nb_presents(self):
+        """Camps encore sur la carte : ceux que le bot connait, sauf ceux ou notre armee est deja arrivee (vaincus)."""
+        t = self.horloge()
+        return sum(1 for cle in self._tours_connues() if cle not in self.en_route or self.en_route[cle][1] > t)
+
+    async def _chercher_camps(self, maxi=None, complet=False):
+        """Lit la carte autour du chateau, zone la plus proche d'abord, jusqu'a connaitre les 10 camps (ou `maxi` zones lues). Les
+        10 connus : aucune lecture. Une zone deja lue n'est relue qu'apres RELIRE_TOURS s (camp vaincu qui revient).
+        complet (lancement) : jamais interrompue, sinon "aucun camp" arreterait le module a tort."""
+        lues = ratees = 0
+        for kid in self._royaumes_actifs():
+            for z in [z for zones in self._couronnes(kid) for z in zones]:
+                if self._nb_presents() >= NB_CAMPS_CORBEAUX or (maxi is not None and lues >= maxi):
+                    return
+                if not complet and self.partage.urgence_prioritaire(self.NOM_MODULE):
+                    return                                    # un module prioritaire attend : la suite au prochain passage
+                if z in self.cache.get(kid, {}) and self.horloge() - self.cache[kid][z][0] < tours.RELIRE_TOURS:
+                    continue
+                lues += 1
+                ratees = 0 if await self._lire_zone(kid, z) else ratees + 1
+                if not complet and ratees >= tours.ZONES_RATEES_MAX:
+                    return                                    # le jeu ne repond plus a la carte : nouvel essai au prochain passage
+
+    async def _rafraichir_proches(self):
+        """Debut d'un passage (un commandant est pret) : cherche les camps qui manquent. S'il y en a deja de libres, quelques
+        zones seulement, pour attaquer sans attendre ; la suite au passage suivant."""
+        await self._chercher_camps(tours.ZONES_RELUES_PAR_PASSAGE if self._tours_libres() else None)
+
+    async def candidates(self, besoin):
+        return self._tours_libres()         # la recherche est faite par _rafraichir_proches ; jamais plus loin que 20 cases
 
     async def _verifier_tour(self, cand):
         """Relit la zone du camp juste avant l'attaque : il a pu etre vaincu (il disparait) depuis la lecture."""
@@ -1659,6 +1692,8 @@ class ModuleCorbeaux(tours.ModuleTours):
         self.libre_a[pos] = arrivee + tt + 1
         self.arrivees += 1
         self.engagees[cle] = self.horloge() + self.ATTENTE_APRES_ATTAQUE
+        for _, entrees in self.cache.get(cle[0], {}).values():
+            entrees.pop(cle[1:], None)          # camp vaincu : plus compte parmi les 10, le bot cherche ou il revient
         self._sauver_etat()
         self._noter("   commandant %d : arrive sur le camp (%d,%d), retour en %d s -> libre dans %s"
                     % (pos, sa[1], sa[2], tt, duree(self.libre_a[pos] - self.horloge())))
@@ -1680,22 +1715,21 @@ class ModuleCorbeaux(tours.ModuleTours):
                 "pause": "plus assez de soldats ou d'engins pour la vague 1" if self.sans_stock.get(KID, 0) > t else ""}
 
     async def preparer(self):
-        """Cherche les camps autour du chateau (couronne par couronne) : aucun dans le rayon = l'evenement n'est pas en cours, ou
+        """Cherche les 10 camps autour du chateau (20 cases au plus) : aucun = l'evenement n'est pas en cours, ou
         ce n'est pas le bon sous-module (demande du joueur : le bot doit s'en rendre compte et arreter ce module)."""
         lu = await self._lire_legende()
         if self.cfg.get("remplir_cour", True) and not await self._lire_niveau():
             self._noter("   niveau du joueur pas lu (le jeu n'a pas repondu) : la cour restera vide jusqu'au premier combat.")
-        n = len(self._couronnes(KID))
-        while not self._tours_connues() and self.cran.get(KID, 0) < n:
-            await self._lire_cran(KID)
+        await self._chercher_camps(complet=True)
         camps = sorted(self._tours_connues(), key=lambda k: math.hypot(k[1] - self.sources[KID]["x"], k[2] - self.sources[KID]["y"]))
         if not camps:
             self.fini = True
             raise ArretModule("CORBEAUX DE SANG : aucun camp des Corbeaux de sang a moins de %d cases de ton chateau du vert. "
                               "L'evenement n'est pas en cours, ou ce n'est pas le bon sous-module : dans la page Evenements, active "
                               "celui de l'evenement en cours (Nomades ou Corbeaux de sang)." % self._reglages(KID)["rayon"])
-        self._noter("CORBEAUX DE SANG : %d camp(s) vu(s) pres du chateau (le plus proche en (%d,%d)) ; carte lue jusqu'a %d cases."
-                    % (len(camps), camps[0][1], camps[0][2], min(self._reglages(KID)["rayon"], self.cran.get(KID, 0) * tours.LARGEUR_CRAN)))
+        self._noter("CORBEAUX DE SANG : %d camp(s) vu(s) sur %d a moins de %d cases du chateau (le plus proche en (%d,%d))%s."
+                    % (len(camps), NB_CAMPS_CORBEAUX, self._reglages(KID)["rayon"], camps[0][1], camps[0][2],
+                       "" if len(camps) >= NB_CAMPS_CORBEAUX else " ; le bot continue de chercher les autres"))
         g = self.legende
         self._noter("   competences de legende%s : +%d %% de soldats sur les flancs, +%d %% au centre, +%d outils par flanc, +%d vague(s) ; "
                     "le reste du bonus de chaque commandant est appris du jeu (%d commandant(s) deja connu(s))."
@@ -1736,7 +1770,7 @@ def config_corbeaux(tout):
         raise ArretModule("Evenements : les reglages des Corbeaux de sang sont invalides ou absents. Regle-les dans l'interface "
                           "(page Evenements).")
     ct = tout.get("tours") if isinstance(tout.get("tours"), dict) else {}
-    bloc = {"mode": "auto", "cheval": c["cheval"], "echelles": False, "rayon": c.get("rayon", RAYON_CORBEAUX),
+    bloc = {"mode": "auto", "cheval": c["cheval"], "echelles": False, "rayon": RAYON_CORBEAUX,
             "cotes": combat.normaliser_cotes(c["cotes"]), "soldats": list(c["soldats"]), "soldat": c["soldats"][0]}
     if c["cheval"] == "CF":
         bloc["distance_plumes"] = c["distance_plumes"]
