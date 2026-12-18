@@ -505,6 +505,7 @@ body.sans-defilement{overflow:hidden}
             <div><h3 id="etat-titre">Bot arrêté</h3><p id="etat-detail">Choisis les modules ci-dessous puis démarre.</p></div>
           </div>
           <div class="chiffres" id="chiffres"></div>
+          <ul class="erreurs" id="etat-alertes"></ul>
         </div>
         <div class="carte">
           <h2>Lancer le bot</h2>
@@ -584,8 +585,8 @@ body.sans-defilement{overflow:hidden}
       <section class="page" id="page-tours">
         <div class="carte">
           <h2>Commandants</h2>
-          <p class="aide">Numéros dans la liste des commandants du jeu (le 1er = 1), séparés par des ;</p>
-          <input type="text" id="t-cmd" placeholder="ex. 1;2;3;4;5;6;7;8 (numéros 1 à 35)" style="max-width:420px">
+          <p class="aide">Numéros dans la liste des commandants du jeu (le 1er = 1), séparés par des ; (35, ou jusqu'à 50 avec la recherche du jeu). Un commandant pas débloqué n'est pas utilisé.</p>
+          <input type="text" id="t-cmd" placeholder="ex. 1;2;3;4;5;6;7;8 (numéros 1 à 50)" style="max-width:420px">
           <div class="msg-champ" id="t-cmd-err"></div>
         </div>
         <div class="carte">
@@ -710,7 +711,7 @@ body.sans-defilement{overflow:hidden}
         <div class="carte">
           <h2>Commandants <span class="puce or">prioritaire</span></h2>
           <p class="aide">Numéros dans la liste du jeu, séparés par des ; Un commandant peut aussi être dans la liste des tours.</p>
-          <input type="text" id="f-cmd" placeholder="ex. 1;2;3;9 (numéros 1 à 35)" style="max-width:420px">
+          <input type="text" id="f-cmd" placeholder="ex. 1;2;3;9 (numéros 1 à 50)" style="max-width:420px">
           <div class="msg-champ" id="f-cmd-err"></div>
         </div>
         <div class="carte">
@@ -1136,7 +1137,8 @@ function dessinerTours(){
   if(!s.royaumes.length) blocs.append(el("p",{class:"aide", style:"margin-top:14px"}, "Coche au moins un royaume."));
   pastilles();
 }
-/* verification des commandants pendant la frappe : 1 a 35, separes par des ; sans doublon */
+/* verification des commandants pendant la frappe : 1 a 50, separes par des ; sans doublon */
+const CMD_MAX = 50;   // 35, jusqu'a 50 avec une recherche du jeu (18/12)
 function erreurCommandants(texte){
   const t = String(texte || "").trim();
   if(!t) return "Écris au moins un numéro de commandant.";
@@ -1146,7 +1148,7 @@ function erreurCommandants(texte){
   for(const p of parts){
     if(!/^\d+$/.test(p)) return "« " + p + " » n'est pas un numéro.";
     const n = +p;
-    if(n < 1 || n > 35) return "« " + p + " » : les numéros vont de 1 à 35 (35 commandants au plus).";
+    if(n < 1 || n > CMD_MAX) return "« " + p + " » : les numéros vont de 1 à " + CMD_MAX + " (" + CMD_MAX + " commandants au plus).";
     if(vus.has(n)) return "Le commandant " + n + " est écrit deux fois.";
     vus.add(n);
   }
@@ -2636,8 +2638,8 @@ function erreursMontee(m){
   const e = [];
   for(const [k, n] of [["x","X"],["y","Y"]]) if(!/^\d+$/.test(String(m[k]).trim()) || +m[k] > 2000) e.push("Coordonnée " + n + " de la tour : un nombre entre 0 et 2000.");
   const cm = cmdListe(m.commandants);
-  if(!cm.length || cm.some(x => x < 1 || x > 35) || new Set(cm).size !== cm.length || String(m.commandants).split(";").some(x => !/^\s*\d+\s*$/.test(x)))
-    e.push("Commandants dédiés : numéros de 1 à 35 séparés par des ; (ex. 20;21;22).");
+  if(!cm.length || cm.some(x => x < 1 || x > CMD_MAX) || new Set(cm).size !== cm.length || String(m.commandants).split(";").some(x => !/^\s*\d+\s*$/.test(x)))
+    e.push("Commandants dédiés : numéros de 1 à " + CMD_MAX + " séparés par des ; (ex. 20;21;22).");
   if(!/^\d+$/.test(String(m.niveau_vise).trim()) || +m.niveau_vise < 1 || +m.niveau_vise > nivMax(m.kid))
     e.push("Niveau visé : entre 1 et " + nivMax(m.kid) + " (niveau maximum d'une tour " + DU[m.kid] + ").");
   if(!m.passes.length) e.push("Coche au moins un passe-temps.");
@@ -2773,6 +2775,9 @@ function dessinerEtat(){
   $("#pied-texte").textContent = libelle;
   const pe = $("#puce-etat"); pe.textContent = enPause ? "Pause" : marche ? "Travaille" : coupure ? "Coupure" : attente ? "Connexion" : "Arrêté"; pe.className = "puce" + (enPause ? " or" : marche ? " ok" : attente ? " or" : "");
   const ch = $("#chiffres"); ch.replaceChildren();
+  $("#etat-alertes").replaceChildren(...(marche ? Object.entries(b.verrouilles || {}) : []).map(([nom, l]) => el("li",{},
+    (NOMS_MODULES[nom] || nom[0].toUpperCase() + nom.slice(1)) + " : commandant(s) " + l.join(", ") + " pas débloqué(s), ton compte en a " + b.nb_commandants + ". "
+    + ((b.modules || []).includes(nom) && (b.sans_commandant || []).includes(nom) ? "Aucun autre choisi : le module n'a pas démarré." : "Le bot attaque avec les autres."))));
   if(marche){
     if(b.pieces != null) ch.append(el("div",{class:"chiffre"}, el("small",{}, "Pièces du compte"), el("b",{}, fmtN(b.pieces))));
     for(const [nom, n] of Object.entries(b.achats || {})) ch.append(el("div",{class:"chiffre"}, el("small",{}, "Achats d'engins"), el("b",{}, String(n)),

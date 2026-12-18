@@ -740,6 +740,31 @@ async def preparer(args, lire_sync=None, sortie=print, modules=None):
     return prets
 
 
+async def retirer_verrouilles(jeu, prets, partage, sortie=print):
+    """18/12 : commandants choisis mais pas debloques (35 au depart, jusqu'a 50 avec une recherche du jeu) : retires de la
+    configuration de CE lancement (config.json garde le choix), avec un message d'erreur ; le module tourne avec les autres.
+    Un module qui n'en a plus aucun ne demarre pas. Liste du jeu pas lue : rien n'est retire, chaque module le voit a sa
+    premiere attaque avec ce numero (tours.texte_verrouille)."""
+    if not any(cfg.get("commandants") for _, cfg, _ in prets):
+        return prets
+    nb = partage.nb_commandants = await tours.lire_nb_commandants(jeu)
+    res = []
+    for m, cfg, ressources in prets:
+        verrouilles = tours.commandants_verrouilles(cfg.get("commandants") or [], nb)
+        if verrouilles:
+            partage.verrouilles[m.LANCEUR_NOM] = verrouilles
+            gardes = [p for p in cfg["commandants"] if p not in verrouilles]
+            sortie("[%s] ERREUR : commandant(s) %s pas debloque(s) : ton compte a %d commandants. Le bot n'attaque pas avec ; %s."
+                   % (m.LANCEUR_ETIQUETTE, ";".join(map(str, verrouilles)), nb,
+                      "il continue avec %s" % ";".join(map(str, gardes)) if gardes else "aucun autre commandant choisi"))
+            if not gardes:
+                sortie("[%s] MODULE NON DEMARRE : aucun des commandants choisis n'est debloque." % m.LANCEUR_ETIQUETTE)
+                continue
+            cfg = dict(cfg, commandants=gardes)               # copie : apres une relance, la liste du jeu est relue
+        res.append((m, cfg, ressources))
+    return res
+
+
 async def demarrer(jeu, prets, args, sortie=print, lire=None):
     """APRES la connexion : demarre chaque module (dans l'ordre choisi) -> liste d'Entree pour l'ordonnanceur."""
     partage = tours.Partage()
@@ -747,6 +772,7 @@ async def demarrer(jeu, prets, args, sortie=print, lire=None):
         partage.compte = str(tours.lire_config().get("pseudo") or "")
     except Exception:
         pass
+    prets = await retirer_verrouilles(jeu, prets, partage, sortie)
     for m, cfg, _ in prets:
         partage.commandants[m.LANCEUR_CLE] = list(cfg["commandants"])
         partage.priorites[m.LANCEUR_CLE] = getattr(m, "LANCEUR_PRIORITE", PRIORITE_DEFAUT)
@@ -850,6 +876,8 @@ def battement_etat(modules, debut, horloge=time.time, fichier=None, tous_les=3, 
         except Exception:
             pause = None
         ecrire_etat({"etat": "en_marche", "pid": os.getpid(), "modules": modules, "debut": debut, "maj": t, "pieces": pieces,
+                     "nb_commandants": getattr(partage, "nb_commandants", None), "verrouilles": getattr(partage, "verrouilles", None) or {},
+                     "sans_commandant": [n for n in (getattr(partage, "verrouilles", None) or {}) if n not in {e.nom for e in entrees}],
                      "pause": pause, "pause_delai": getattr(partage, "delai_pause", None),
                      "achats": {e.nom: e.module.nb_achats for e in entrees if hasattr(e.module, "nb_achats")},
                      "montee": {e.nom: e.module.progres() for e in entrees if hasattr(e.module, "progres") and e.nom not in ("evenements", "khan")},
