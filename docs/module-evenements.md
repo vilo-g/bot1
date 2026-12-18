@@ -47,10 +47,14 @@ samouraï aux coordonnées, aucun camp des Corbeaux de sang autour du château),
 
 ## Corbeaux de sang (18/11)
 
-- Les camps des Corbeaux de sang (objets de type 21 ou 34 sur la carte du royaume vert) autour du château, dans le rayon choisi
-  (30 cases par défaut), attaqués avec les commandants choisis : le plus proche libre d'abord, un seul commandant par camp. Un
+- Les camps des Corbeaux de sang (objets de type 21 ou 34 sur la carte du royaume vert) autour du château, attaqués avec les commandants choisis : le plus proche libre d'abord, un seul commandant par camp. Un
   camp vaincu disparaît de la carte et revient quelques minutes plus tard ; la carte est relue avant chaque départ. Pas de délai,
   pas de passe-temps.
+- Recherche des camps (18/12, plus de réglage) : il y a toujours 10 camps près du château (de 4 à 12 cases sur la capture du
+  18/11). Le bot lit la carte, zone la plus proche d'abord, jusqu'à connaître les 10, jamais à plus de 20 cases ; les 10 connus,
+  il ne la lit plus. Un camp vaincu n'est plus compté : dès qu'un commandant est prêt, le bot cherche de nouveau jusqu'à 10 (une
+  même zone relue au plus une fois par minute ; 3 zones par passage s'il y a déjà un camp libre à attaquer). Un ancien réglage
+  `rayon` de `config.json` est ignoré.
 - Armée : 1 à 3 premières vagues « d'engins » (boutons 1 / 2 / 3), chacune avec ses propres engins choisis case par case (2
   par flanc, 3 au centre, 50 par côté au plus, pas de bélier sur un flanc) ; une vague ouverte pour la première fois reprend les
   engins de la vague 1. Les vagues suivantes sont remplies des bannières de gloire cochées (les plus fortes ou les plus faibles

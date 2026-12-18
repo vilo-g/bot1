@@ -896,7 +896,6 @@ def _normaliser_corbeaux(d, erreurs):
     k = d.get("bannieres") if isinstance(d.get("bannieres"), dict) else {}
     n["bannieres"] = {"types": [w for w in evenements.BANNIERES_CORBEAUX if w in (k.get("types") or [])],
                       "ordre": "faibles" if k.get("ordre") == "faibles" else "forts"}
-    n["rayon"] = _entier(d.get("rayon", evenements.RAYON_CORBEAUX), "Corbeaux de sang, rayon de recherche des camps", 5, 100, erreurs)
     n["max_attaques"] = _entier(d.get("max_attaques", 0), "Corbeaux de sang, arrêt après un nombre d'attaques", 0, 10 ** 6, erreurs)
     if len(erreurs) > nb:
         return None
@@ -1120,7 +1119,7 @@ def tout_etat():
                                         "bannieres": [[w, NOMS_BANNIERES_CORBEAUX[w], b, _image("engins", w)]
                                                       for w, b in sorted(evenements.BANNIERES_CORBEAUX.items(), key=lambda x: (x[1], x[0]))],
                                         "place": evenements.PLACE_CORBEAUX, "vagues_max": evenements.VAGUES_ENGINS_MAX,
-                                        "rayon": evenements.RAYON_CORBEAUX, "engins_defaut": evenements.ENGINS_CORBEAUX_DEFAUT,
+                                        "engins_defaut": evenements.ENGINS_CORBEAUX_DEFAUT,
                                         "logo": _image("evenements", "corbeaux")}},
             "montee": {"niveaux_max": niveaux_max_montee(), "niveau_vise": montee.NIVEAU_VISE, "niveau_max": montee.NIVEAU_MAX_SAISIE,
                        "niveaux_max_mondes": {str(k): v for k, v in montee.NIVEAUX_MAX.items()},
