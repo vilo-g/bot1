@@ -77,6 +77,8 @@ class Navigateur:
         self.contextes = {}      # session -> {id du contexte: (origine, nom, par_defaut)}
         self.tache = None
         self.fermee = None       # raison si la connexion a Chrome s'est fermee (plus aucune demande possible)
+        self.pubs_bloquees = 0   # 18/12 : requetes de pub refusees (bloqueur de pub de l'onglet du jeu, Fetch.enable)
+        self._refus = set()
 
     async def demarrer(self):
         self.tache = asyncio.create_task(self._lire())
@@ -100,6 +102,8 @@ class Navigateur:
                     self.contextes.get(m.get("sessionId", ""), {}).pop(m["params"].get("executionContextId"), None)
                 elif meth == "Runtime.executionContextsCleared":
                     self.contextes[m.get("sessionId", "")] = {}
+                elif meth == "Fetch.requestPaused":
+                    self._refuser_pub(m)
                 if "id" in m:
                     f = self.attente.pop(m["id"], None)
                     if f and not f.done():
@@ -113,6 +117,24 @@ class Navigateur:
                 if not f.done():
                     f.set_exception(ConnexionChromePerdue("connexion a Chrome fermee (%s)" % self.fermee))
             self.attente.clear()
+
+    def _refuser_pub(self, m):
+        """18/12 : bloqueur de pub. Seules les adresses de pub sont interceptees (Fetch.enable, connexion_auto.bloquer_pubs) :
+        Chrome les met en attente et le bot les refuse, comme une extension de blocage. Jamais attendu ici (le lecteur ne doit
+        pas se bloquer) : la reponse part dans une tache a part."""
+        rid = (m.get("params") or {}).get("requestId")
+        if not rid:
+            return
+        self.pubs_bloquees += 1
+        t = asyncio.get_running_loop().create_task(self._refuser(rid, m.get("sessionId")))
+        self._refus.add(t)
+        t.add_done_callback(self._refus.discard)
+
+    async def _refuser(self, rid, session):
+        try:
+            await self.call("Fetch.failRequest", {"requestId": rid, "errorReason": "BlockedByClient"}, session, timeout=10)
+        except Exception:
+            pass                                 # onglet ferme ou recharge entre-temps : rien a refuser
 
     async def call(self, methode, params=None, session=None, timeout=20):
         self.n += 1
