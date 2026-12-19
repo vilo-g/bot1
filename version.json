@@ -1,7 +1,10 @@
 {
-  "version": 22,
-  "date": "18/12/2026",
+  "version": 23,
+  "date": "19/12/2026",
   "nouveautes": [
-    "Bloqueur de pub : tant que le bot tourne, il bloque les pubs dans l'onglet du jeu (Google, Taboola et les régies d'enchères). Le jeu charge plus vite. Case « Bloquer les pubs » dans le tableau de bord pour les laisser."
+    "Canto programmé : un 2e envoi par jour, facultatif, avec son heure, sa durée et ses châteaux. Avec 08:00 et 20:00 pendant 12 h, les soldats sont à l'abri jour et nuit : le bot les rappelle puis les renvoie dès leur retour. Si tu joues à l'heure prévue, l'envoi part quand tu rends la main.",
+    "Commandants : jusqu'à 50 dans les modules qui en utilisent. Ceux qui ne sont pas débloqués sont laissés de côté avec un message d'erreur, et le module continue avec les autres.",
+    "Corbeaux de sang / étrangers : plus de distance à régler, le bot cherche toujours les 10 camps à moins de 20 cases.",
+    "Nouveau bouton « Bon à savoir » en haut de l'interface : ce que tu peux faire à la main pendant que le bot tourne, la pause, la défense, le canto et les problèmes courants."
   ]
 }
