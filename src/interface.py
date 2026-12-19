@@ -516,34 +516,40 @@ def normaliser_defense(data, ancienne=None):
         if not isinstance(c, dict):
             erreurs.append("Canto programmé : réglage invalide.")
         else:
+            # 20/12 : chaque chateau a ses horaires (un ou deux), chacun avec sa duree ; reglages d'avant convertis
             avant = len(erreurs)
-
-            def horaire(k, nom, heure):
-                r = {"heure": str(heure if k.get("heure") is None else k["heure"]).strip()}
-                for x in ("royaumes", "avant_postes"):
-                    try:
-                        r[x] = sorted(set(k.get(x) or []))
-                    except TypeError:
-                        r[x] = None                              # refuse plus bas
-                d = _entier(k.get("duree", defense.CANTO_DUREE_MAX), "Canto programmé, %s, durée (heures)" % nom, 1,
-                            defense.CANTO_DUREE_MAX, erreurs)
-                r["duree"] = d if d is not None else defense.CANTO_DUREE_MAX
-                if r["heure"] and defense.heure_canto(r) is None:
-                    erreurs.append("Canto programmé, %s : heure au format 08:00." % nom)
-                elif c.get("actif") is True and r["heure"] and not r["royaumes"] and not r["avant_postes"]:
-                    erreurs.append("Canto programmé, %s : choisis au moins un monde ou un avant-poste." % nom)
-                return r
-            # 19/12 : 2e horaire facultatif (une heure vide = pas d'envoi a cet horaire)
-            second = c.get("second") if isinstance(c.get("second"), dict) else {}
-            cc = dict(horaire(c, "1er envoi", "08:00"), actif=c.get("actif") is True, en_retard=c.get("en_retard") is True,
-                      second=horaire(second, "2e envoi", ""))
+            try:
+                recu = defense.horaires_canto(c)
+            except TypeError:
+                recu = {"?": None}
+            cc = {"actif": c.get("actif") is True, "en_retard": c.get("en_retard") is True, "chateaux": {}}
+            for cle in recu:
+                if cle not in defense.cles_canto() or not isinstance(recu[cle], list):
+                    erreurs.append("Canto programmé : château inconnu ou horaires illisibles.")
+            for cle in defense.cles_canto():
+                if not isinstance(recu.get(cle), list):
+                    continue
+                nom = "Canto programmé, " + ("avant-poste " + cle[2:] if cle.startswith("ap") else tours.ROYAUMES[int(cle)])
+                liste = []
+                for k in recu[cle]:
+                    if not isinstance(k, dict) or k.get("heure") in (None, ""):     # heure vide = pas d'envoi
+                        continue
+                    d = _entier(k.get("duree", defense.CANTO_DUREE_MAX), nom + ", durée (heures)", 1, defense.CANTO_DUREE_MAX, erreurs)
+                    if defense.heure_canto(k) is None:
+                        erreurs.append(nom + " : heure au format 08:00.")
+                    liste.append({"heure": k["heure"], "duree": d})
+                if not liste:
+                    erreurs.append(nom + " : indique au moins une heure.")
+                elif len(liste) > 2:
+                    erreurs.append(nom + " : deux horaires au plus.")
+                elif len({k["heure"] for k in liste if isinstance(k["heure"], str)}) < len(liste):
+                    erreurs.append(nom + " : les deux horaires ont la même heure.")
+                cc["chateaux"][cle] = liste
             if len(erreurs) == avant:
-                if cc["actif"] and not defense.creneaux(cc):
-                    erreurs.append("Canto programmé : indique au moins une heure.")
-                elif cc["actif"] and defense.meme_heure(cc):
-                    erreurs.append("Canto programmé : les deux envois ont la même heure et un château en commun.")
+                if cc["actif"] and not cc["chateaux"]:
+                    erreurs.append("Canto programmé : choisis au moins un monde ou un avant-poste.")
                 elif not defense.canto_valide(cc):
-                    erreurs.append("Canto programmé : mondes ou avant-postes invalides.")
+                    erreurs.append("Canto programmé : réglage invalide.")
                 else:
                     cfg["canto"] = cc
     mp = _entier(data.get("min_par_type", defense.MIN_PAR_TYPE), "Soldats minimum par type", 1, defense.SEUIL_MAX, erreurs)
