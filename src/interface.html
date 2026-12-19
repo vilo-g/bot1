@@ -818,9 +818,11 @@ body.sans-defilement{overflow:hidden}
         <div class="carte">
           <h2>Canto programmé</h2>
           <p class="aide">Tous les jours à l'heure choisie, le bot met à l'abri tous les soldats des châteaux choisis, comme pour une
-            attaque (chez le membre de l'alliance en protection le plus proche), pendant la durée choisie, puis les rappelle.</p>
+            attaque (chez le membre de l'alliance en protection le plus proche), pendant la durée choisie, puis les rappelle.
+            Avec deux envois (par exemple 08:00 et 20:00 pendant 12 h), ils sont à l'abri jour et nuit. Laisse une heure vide pour un seul envoi par jour.</p>
+          <label class="interrupteur"><input type="checkbox" id="d-canto"><i></i>Canto tous les jours</label>
+          <h3 style="margin:18px 0 8px;font-size:15px">1er envoi</h3>
           <div class="grille g3">
-            <div class="champ">Activer<label class="interrupteur" style="margin-top:6px"><input type="checkbox" id="d-canto"><i></i>Canto tous les jours</label></div>
             <label class="champ">Heure (celle de ton PC)<input type="time" id="d-canto-heure"></label>
             <label class="champ">Durée (heures, 1 à 12)<input type="number" id="d-canto-duree" min="1" max="12"></label>
           </div>
@@ -828,6 +830,16 @@ body.sans-defilement{overflow:hidden}
           <div class="royaumes" id="d-canto-royaumes" style="margin-top:6px"></div>
           <div class="champ" style="margin-top:14px">Avant-postes du vert</div>
           <div class="royaumes" id="d-canto-aps" style="margin-top:6px"></div>
+          <h3 style="margin:18px 0 8px;font-size:15px">2e envoi (facultatif)</h3>
+          <div class="grille g3">
+            <label class="champ">Heure (celle de ton PC)<input type="time" id="d-canto-heure2"></label>
+            <label class="champ">Durée (heures, 1 à 12)<input type="number" id="d-canto-duree2" min="1" max="12"></label>
+            <div class="champ">Châteaux<button type="button" class="bouton" id="d-canto-copier">Mêmes châteaux que le 1er envoi</button></div>
+          </div>
+          <div class="champ" style="margin-top:14px">Mondes (château principal)</div>
+          <div class="royaumes" id="d-canto-royaumes2" style="margin-top:6px"></div>
+          <div class="champ" style="margin-top:14px">Avant-postes du vert</div>
+          <div class="royaumes" id="d-canto-aps2" style="margin-top:6px"></div>
           <label class="interrupteur" style="margin-top:14px"><input type="checkbox" id="d-canto-retard"><i></i>Si le bot est lancé après l'heure : canto tout de suite pour le temps qui reste</label>
           <p class="aide" style="margin:10px 0 0" id="d-canto-aide"></p>
         </div>
@@ -1215,6 +1227,7 @@ const BON_A_SAVOIR = [
     ["", "La porte de secours coûte des rubis. Elle ne sert que si tu coches l'option."]]],
   ["Canto programmé", false, [
     ["", "Coche aussi le module Défense, sinon le canto ne part pas."],
+    ["", "Avec deux envois (par exemple 08:00 et 20:00 pendant 12 h), les soldats sont rappelés puis renvoyés dès leur retour. Les modules qui attaquent restent en pause dans ces mondes."],
     ["", "Pendant le canto, recrutement, achats, matériaux et transferts continuent. Les nouveaux soldats restent au château."]]],
   ["Équipement et fête", false, [
     ["", "La vente automatique est définitive : vérifie les raretés cochées. Les objets portés, améliorés ou avec une gemme ne sont jamais vendus."],
@@ -1697,8 +1710,8 @@ function etatDefense(c){ c = copie(c); c = c || {}; const cr = {}; for(const k o
   return {seuil: c.seuil != null ? String(c.seuil) : "", porte: !!c.porte, secondes_porte: String(c.secondes_porte || 30), cmds: cr,
           min_par_type: String(c.min_par_type || 100), reprise: c.reprise !== false, reprise_secondes: String(c.reprise_secondes || 60),
           engins: c.engins === true, seuil_engins: String(c.seuil_engins || 50), condition_engins: c.condition_engins === "et" ? "et" : "ou",
-          canto: (k => ({actif: k.actif === true, heure: k.heure || "08:00", duree: String(k.duree || 12), royaumes: [...(k.royaumes || [])],
-                         avant_postes: [...(k.avant_postes || [])], en_retard: k.en_retard === true}))(c.canto || {})}; }
+          canto: (k => { const h = (x, heure) => ({heure: x.heure ?? heure, duree: String(x.duree || 12), royaumes: [...(x.royaumes || [])], avant_postes: [...(x.avant_postes || [])]});
+            return {actif: k.actif === true, en_retard: k.en_retard === true, envois: [h(k, "08:00"), h(k.second || {}, "")]}; })(c.canto || {})}; }
 function erreursDefense(d){
   const err = [], s = +d.seuil, sp = +d.secondes_porte;
   if(!/^\d+$/.test(String(d.seuil).trim()) || s < 1) err.push("Indique à partir de combien de soldats dans l'attaque le bot réagit (1 ou plus).");
@@ -1706,10 +1719,13 @@ function erreursDefense(d){
   if(!/^\d+$/.test(String(d.min_par_type).trim()) || +d.min_par_type < 1) err.push("Indique à partir de combien de soldats un type est envoyé (1 ou plus).");
   if(!/^\d+$/.test(String(d.reprise_secondes).trim()) || +d.reprise_secondes < 10 || +d.reprise_secondes > 600) err.push("Reprise de la main : entre 10 et 600 secondes.");
   if(d.engins && (!/^\d+$/.test(String(d.seuil_engins).trim()) || +d.seuil_engins < 1)) err.push("Indique à partir de combien d'engins dans l'attaque le bot réagit (1 ou plus).");
-  const k = d.canto;
-  if(k.actif && !/^([01]\d|2[0-3]):[0-5]\d$/.test(k.heure)) err.push("Canto programmé : indique l'heure.");
-  if(!/^\d+$/.test(String(k.duree).trim()) || +k.duree < 1 || +k.duree > 12) err.push("Canto programmé : durée de 1 à 12 heures.");
-  if(k.actif && !k.royaumes.length && !k.avant_postes.length) err.push("Canto programmé : choisis au moins un monde ou un avant-poste.");
+  const pris = d.canto.envois.filter(k => k.heure);
+  d.canto.envois.forEach((k, i) => { const nom = "Canto programmé, " + NOMS_ENVOIS[i];
+    if(k.heure && !/^([01]\d|2[0-3]):[0-5]\d$/.test(k.heure)) err.push(nom + " : heure au format 08:00.");
+    if(!/^\d+$/.test(String(k.duree).trim()) || +k.duree < 1 || +k.duree > 12) err.push(nom + " : durée de 1 à 12 heures.");
+    if(d.canto.actif && k.heure && !k.royaumes.length && !k.avant_postes.length) err.push(nom + " : choisis au moins un monde ou un avant-poste."); });
+  if(d.canto.actif && !pris.length) err.push("Canto programmé : indique au moins une heure.");
+  if(d.canto.actif && pris.length === 2 && pris[0].heure === pris[1].heure && communsEnvois(pris).length) err.push("Canto programmé : les deux envois ont la même heure et un château en commun.");
   for(const k of [0,1,2,3]){ const v = String(d.cmds[k]||"").trim(); if(v && (!/^\d+$/.test(v) || +v < 1 || +v > 99)) err.push("Commandant du " + NOMS[k] + " : un numéro entre 1 et 99 (ou vide)."); }
   return err;
 }
@@ -1751,38 +1767,49 @@ $("#d-porte").addEventListener("change", e => { etat.defense.porte = e.target.ch
 $("#d-reprise").addEventListener("change", e => { etat.defense.reprise = e.target.checked; changer("defense"); });
 $("#d-reprise-sec").addEventListener("input", e => { etat.defense.reprise_secondes = e.target.value.trim(); changer("defense", false); });
 $("#d-engins").addEventListener("change", e => { etat.defense.engins = e.target.checked; changer("defense"); });
-// 10/12 : canto programmé
+// 10/12 : canto programmé ; 19/12 : deux envois, chacun avec sa durée et ses châteaux
+const NOMS_ENVOIS = ["1er envoi", "2e envoi"];
+const lieuxEnvoi = k => [...k.royaumes.map(n => NOMS[n]), ...k.avant_postes.map(n => "avant-poste " + n)];
+const communsEnvois = ([a, b]) => lieuxEnvoi(a).filter(x => lieuxEnvoi(b).includes(x));
+function finEnvoi(k){ const [a, b] = k.heure.split(":").map(Number), m = (a * 60 + b + (+k.duree || 0) * 60) % 1440;
+  return String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0"); }
 function dessinerCanto(){
-  const k = etat.defense.canto;
-  $("#d-canto").checked = k.actif; $("#d-canto-retard").checked = k.en_retard;
-  for(const id of ["#d-canto-heure", "#d-canto-duree", "#d-canto-retard"]) $(id).disabled = !k.actif;
-  if(document.activeElement !== $("#d-canto-heure")) $("#d-canto-heure").value = k.heure;
-  if(document.activeElement !== $("#d-canto-duree")) $("#d-canto-duree").value = k.duree;
-  $("#d-canto-royaumes").replaceChildren(...[0,1,2,3].map(n => { const on = k.royaumes.includes(n);
-    return tuileRoyaume(n, on, 0, () => { k.royaumes = on ? k.royaumes.filter(x => x !== n) : [...k.royaumes, n].sort(); changer("defense"); }); }));
-  const connus = (serveur.recrutement || {}).avant_postes;
-  $("#d-canto-aps").replaceChildren(...[1,2,3].map(n => { const on = k.avant_postes.includes(n);
-    const a = (connus || []).find(x => x.n === n), absent = connus != null && !a;
-    return el("div",{class:"royaume ap" + (on ? " on" : ""), style: absent && !on ? "opacity:.45" : "", "data-ap": n,
-        onclick:() => { k.avant_postes = on ? k.avant_postes.filter(x => x !== n) : [...k.avant_postes, n].sort(); changer("defense"); }},
-      el("div",{class:"drapeau"}, "AP" + n), el("div",{}, el("b",{}, "Avant-poste " + n), el("small",{}, a ? "(" + a.x + "," + a.y + ")" : absent ? "pas sur le compte" : "vert")), el("span",{class:"coche"}));
-  }));
-  const h = /^\d\d:\d\d$/.test(k.heure) ? k.heure : "?", du = /^\d+$/.test(String(k.duree).trim()) ? +k.duree : 0;
-  const fin = h !== "?" && du ? (() => { const [a, b] = h.split(":").map(Number); const m = (a * 60 + b + du * 60) % 1440;
-    return String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0"); })() : "?";
-  const lieux = [...k.royaumes.map(n => NOMS[n]), ...k.avant_postes.map(n => "avant-poste " + n)];
-  $("#d-canto-aide").textContent = !k.actif ? "Pas de canto programmé."
-    : "Tous les jours de " + h + " à " + fin + " : " + (lieux.length ? lieux.join(", ") : "aucun château choisi") + "."
+  const c = etat.defense.canto, connus = (serveur.recrutement || {}).avant_postes;
+  $("#d-canto").checked = c.actif; $("#d-canto-retard").checked = c.en_retard;
+  $("#d-canto-retard").disabled = $("#d-canto-copier").disabled = !c.actif;
+  c.envois.forEach((k, i) => {
+    const s = i ? "2" : "", heure = $("#d-canto-heure" + s), duree = $("#d-canto-duree" + s);
+    heure.disabled = duree.disabled = !c.actif;
+    if(document.activeElement !== heure) heure.value = k.heure;
+    if(document.activeElement !== duree) duree.value = k.duree;
+    $("#d-canto-royaumes" + s).replaceChildren(...[0,1,2,3].map(n => { const on = k.royaumes.includes(n);
+      return tuileRoyaume(n, on, 0, () => { k.royaumes = on ? k.royaumes.filter(x => x !== n) : [...k.royaumes, n].sort(); changer("defense"); }); }));
+    $("#d-canto-aps" + s).replaceChildren(...[1,2,3].map(n => { const on = k.avant_postes.includes(n);
+      const a = (connus || []).find(x => x.n === n), absent = connus != null && !a;
+      return el("div",{class:"royaume ap" + (on ? " on" : ""), style: absent && !on ? "opacity:.45" : "", "data-ap": n,
+          onclick:() => { k.avant_postes = on ? k.avant_postes.filter(x => x !== n) : [...k.avant_postes, n].sort(); changer("defense"); }},
+        el("div",{class:"drapeau"}, "AP" + n), el("div",{}, el("b",{}, "Avant-poste " + n), el("small",{}, a ? "(" + a.x + "," + a.y + ")" : absent ? "pas sur le compte" : "vert")), el("span",{class:"coche"}));
+    }));
+  });
+  const pris = c.envois.filter(k => /^\d\d:\d\d$/.test(k.heure)), communs = pris.length === 2 ? communsEnvois(pris) : [];
+  $("#d-canto-aide").textContent = !c.actif ? "Pas de canto programmé." : !pris.length ? "Indique au moins une heure."
+    : "Tous les jours " + pris.map(k => "de " + k.heure + " à " + finEnvoi(k) + " : " + (lieuxEnvoi(k).join(", ") || "aucun château choisi")).join(" ; puis ") + "."
       + " À l'heure, les modules qui envoient des soldats dans ces mondes (Tours, Forteresses, Événements, Tours lev max, Khan) se mettent en pause ;"
-      + " le bot attend le retour des attaques en route, puis envoie tous les soldats ensemble. Il les rappelle à " + fin + " et les modules repartent à leur retour."
+      + " le bot attend le retour des attaques en route, puis envoie tous les soldats ensemble. Il les rappelle à la fin et les modules repartent à leur retour."
+      + (communs.length ? " Si les soldats sont encore à l'abri à l'heure de l'autre envoi (" + communs.join(", ") + "), le bot les rappelle et les renvoie dès leur retour, sans attaque entre les deux." : "")
+      + " Si tu joues à l'heure prévue, l'envoi part quand tu rends la main ; la fin ne change pas."
       + " Recrutement, Achats, Matériaux et Transferts continuent (les soldats recrutés pendant le canto restent au château)."
-      + (k.en_retard ? " Bot lancé après " + h + " : canto tout de suite jusqu'à " + fin + "." : " Bot lancé après " + h + " : pas de canto ce jour-là.")
+      + (c.en_retard ? " Bot lancé après l'heure : canto tout de suite pour le temps qui reste." : " Bot lancé après l'heure : cet envoi est sauté.")
       + " Le module Défense doit être coché.";
 }
 $("#d-canto").addEventListener("change", e => { etat.defense.canto.actif = e.target.checked; changer("defense"); });
 $("#d-canto-retard").addEventListener("change", e => { etat.defense.canto.en_retard = e.target.checked; changer("defense"); });
-$("#d-canto-heure").addEventListener("input", e => { etat.defense.canto.heure = e.target.value; changer("defense", false); dessinerCanto(); });
-$("#d-canto-duree").addEventListener("input", e => { etat.defense.canto.duree = e.target.value.trim(); changer("defense", false); dessinerCanto(); });
+["", "2"].forEach((s, i) => {
+  $("#d-canto-heure" + s).addEventListener("input", e => { etat.defense.canto.envois[i].heure = e.target.value; changer("defense", false); dessinerCanto(); });
+  $("#d-canto-duree" + s).addEventListener("input", e => { etat.defense.canto.envois[i].duree = e.target.value.trim(); changer("defense", false); dessinerCanto(); });
+});
+$("#d-canto-copier").addEventListener("click", () => { const [a, b] = etat.defense.canto.envois;
+  b.royaumes = [...a.royaumes]; b.avant_postes = [...a.avant_postes]; changer("defense"); });
 $("#d-seuil-engins").addEventListener("input", e => { etat.defense.seuil_engins = e.target.value.trim(); changer("defense", false); dessinerDefense(); });
 $("#d-annuler").addEventListener("click", () => { etat.defense = etatDefense(serveur.config.defense); sale.defense = false; dessinerDefense(); marquer("defense"); pastilles(); $("#d-erreurs").replaceChildren(); });
 $("#d-enregistrer").addEventListener("click", async () => {
@@ -1795,8 +1822,7 @@ $("#d-enregistrer").addEventListener("click", async () => {
                                                  reprise: d.reprise, reprise_secondes: +d.reprise_secondes, engins: d.engins,
                                                  seuil_engins: /^\d+$/.test(String(d.seuil_engins).trim()) ? +d.seuil_engins : 50,
                                                  condition_engins: d.condition_engins,
-                                                 canto: {actif: d.canto.actif, heure: d.canto.heure, duree: /^\d+$/.test(String(d.canto.duree).trim()) ? +d.canto.duree : 12,
-                                                         royaumes: d.canto.royaumes, avant_postes: d.canto.avant_postes, en_retard: d.canto.en_retard}});
+                                                 canto: (h => ({...h[0], actif: d.canto.actif, en_retard: d.canto.en_retard, second: h[1]}))(d.canto.envois.map(k => ({...k, duree: +k.duree})))});
     serveur.config.defense = r.config; sale.defense = false; marquer("defense", "Enregistré dans config.json.", "ok"); pastilles(); dessinerModules();
   }catch(ex){
     marquer("defense", "Pas enregistré : corrige les points ci-dessous.", "err");
