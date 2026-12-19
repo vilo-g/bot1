@@ -183,6 +183,14 @@ adresses seulement (`connexion_auto.DOMAINES_PUB`) ; Chrome les met en attente e
 Page Défense, carte « Canto programmé » : **tous les jours à l'heure choisie** (heure du PC), le bot met à l'abri **tous les
 soldats** des châteaux choisis, pendant la durée choisie (**1 à 12 h**), puis les rappelle. Le module Défense doit être coché.
 
+- **Deux envois par jour** (19/12) : un 2e horaire facultatif, avec sa propre durée et ses propres châteaux (`second` dans
+  `config.json`). Une heure vide = pas d'envoi à cet horaire ; on peut remplir l'un ou l'autre. Avec 08:00 et 20:00 pendant
+  12 h, les soldats sont à l'abri jour et nuit, et les modules à soldats en pause tout le temps dans ces mondes.
+- **Relais** : à l'heure d'un horaire, si les soldats d'un château sont encore à l'abri (horaire précédent fini ou non), le bot
+  les rappelle puis les renvoie dès leur retour, jusqu'à la fin du nouvel horaire. Console : `RELAIS DU CANTO sur ...`. Un
+  château choisi seulement dans l'horaire précédent garde sa fin. Si une vraie attaque arrive avant que les soldats aient le
+  temps de rentrer et de repartir, ils restent à l'abri : relais après elle.
+- **Tu joues à l'heure prévue** : l'envoi (ou le relais) part quand tu rends la main ; l'heure de fin ne change pas.
 - **Châteaux** : le château principal de chaque monde coché (vert, sables, glacier, feu) et les avant-postes du vert cochés
   (avant-poste 1, 2, 3 : du plus ancien au plus récent).
 - **Où vont les soldats** : comme pour une attaque, chez le membre de l'alliance en protection le plus proche, avec un

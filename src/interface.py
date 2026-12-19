@@ -516,17 +516,34 @@ def normaliser_defense(data, ancienne=None):
         if not isinstance(c, dict):
             erreurs.append("Canto programmé : réglage invalide.")
         else:
-            cc = {"actif": c.get("actif") is True, "heure": str(c.get("heure") or "08:00"), "en_retard": c.get("en_retard") is True,
-                  "royaumes": sorted(set(c.get("royaumes") or [])) if isinstance(c.get("royaumes", []), list) else None,
-                  "avant_postes": sorted(set(c.get("avant_postes") or [])) if isinstance(c.get("avant_postes", []), list) else None}
-            d = _entier(c.get("duree", defense.CANTO_DUREE_MAX), "Canto programmé, durée (heures)", 1, defense.CANTO_DUREE_MAX, erreurs)
-            if d is not None:
-                cc["duree"] = d
-                if defense.heure_canto(cc) is None:
-                    erreurs.append("Canto programmé : heure au format 08:00.")
+            avant = len(erreurs)
+
+            def horaire(k, nom, heure):
+                r = {"heure": str(heure if k.get("heure") is None else k["heure"]).strip()}
+                for x in ("royaumes", "avant_postes"):
+                    try:
+                        r[x] = sorted(set(k.get(x) or []))
+                    except TypeError:
+                        r[x] = None                              # refuse plus bas
+                d = _entier(k.get("duree", defense.CANTO_DUREE_MAX), "Canto programmé, %s, durée (heures)" % nom, 1,
+                            defense.CANTO_DUREE_MAX, erreurs)
+                r["duree"] = d if d is not None else defense.CANTO_DUREE_MAX
+                if r["heure"] and defense.heure_canto(r) is None:
+                    erreurs.append("Canto programmé, %s : heure au format 08:00." % nom)
+                elif c.get("actif") is True and r["heure"] and not r["royaumes"] and not r["avant_postes"]:
+                    erreurs.append("Canto programmé, %s : choisis au moins un monde ou un avant-poste." % nom)
+                return r
+            # 19/12 : 2e horaire facultatif (une heure vide = pas d'envoi a cet horaire)
+            second = c.get("second") if isinstance(c.get("second"), dict) else {}
+            cc = dict(horaire(c, "1er envoi", "08:00"), actif=c.get("actif") is True, en_retard=c.get("en_retard") is True,
+                      second=horaire(second, "2e envoi", ""))
+            if len(erreurs) == avant:
+                if cc["actif"] and not defense.creneaux(cc):
+                    erreurs.append("Canto programmé : indique au moins une heure.")
+                elif cc["actif"] and defense.meme_heure(cc):
+                    erreurs.append("Canto programmé : les deux envois ont la même heure et un château en commun.")
                 elif not defense.canto_valide(cc):
-                    erreurs.append("Canto programmé : choisis au moins un monde ou un avant-poste." if cc["actif"]
-                                   else "Canto programmé : mondes ou avant-postes invalides.")
+                    erreurs.append("Canto programmé : mondes ou avant-postes invalides.")
                 else:
                     cfg["canto"] = cc
     mp = _entier(data.get("min_par_type", defense.MIN_PAR_TYPE), "Soldats minimum par type", 1, defense.SEUIL_MAX, erreurs)
