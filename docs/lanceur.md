@@ -180,15 +180,18 @@ adresses seulement (`connexion_auto.DOMAINES_PUB`) ; Chrome les met en attente e
 
 ## Défense : canto programmé (10/12)
 
-Page Défense, carte « Canto programmé » : **tous les jours à l'heure choisie** (heure du PC), le bot met à l'abri **tous les
+Page Défense, carte « Canto programmé » : **tous les jours aux heures choisies** (heure du PC), le bot met à l'abri **tous les
 soldats** des châteaux choisis, pendant la durée choisie (**1 à 12 h**), puis les rappelle. Le module Défense doit être coché.
 
-- **Deux envois par jour** (19/12) : un 2e horaire facultatif, avec sa propre durée et ses propres châteaux (`second` dans
-  `config.json`). Une heure vide = pas d'envoi à cet horaire ; on peut remplir l'un ou l'autre. Avec 08:00 et 20:00 pendant
-  12 h, les soldats sont à l'abri jour et nuit, et les modules à soldats en pause tout le temps dans ces mondes.
+- **Horaires par château** (20/12) : un clic sur un royaume ou un avant-poste ouvre une fenêtre avec ses horaires, un ou deux
+  par jour, chacun avec sa durée (heure vide = pas d'envoi) ; « Désactiver » le retire du canto. Exemple : vert à 08:00 et
+  20:00 pendant 12 h (à l'abri jour et nuit), feu à 10:00 seulement. Dans `config.json` : `"canto": {"actif", "en_retard",
+  "chateaux": {"0": [{"heure": "08:00", "duree": 12}, ...], "3": [...], "ap1": [...]}}`. Les réglages d'avant (un ou deux
+  envois communs) sont repris tout seuls.
+- **Pause monde par monde** : les modules à soldats ne sont en pause que dans les mondes où un château est en canto. Le château
+  du vert et ses avant-postes partagent le même monde.
 - **Relais** : à l'heure d'un horaire, si les soldats d'un château sont encore à l'abri (horaire précédent fini ou non), le bot
-  les rappelle puis les renvoie dès leur retour, jusqu'à la fin du nouvel horaire. Console : `RELAIS DU CANTO sur ...`. Un
-  château choisi seulement dans l'horaire précédent garde sa fin. Si une vraie attaque arrive avant que les soldats aient le
+  les rappelle puis les renvoie dès leur retour, jusqu'à la fin du nouvel horaire. Console : `RELAIS DU CANTO sur ...`. Si une vraie attaque arrive avant que les soldats aient le
   temps de rentrer et de repartir, ils restent à l'abri : relais après elle.
 - **Tu joues à l'heure prévue** : l'envoi (ou le relais) part quand tu rends la main ; l'heure de fin ne change pas.
 - **Châteaux** : le château principal de chaque monde coché (vert, sables, glacier, feu) et les avant-postes du vert cochés
