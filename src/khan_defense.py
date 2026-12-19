@@ -631,7 +631,7 @@ class DefenseKhan:
         cmds = tours.positions_commandants(rep_sdi)
         part = self.m.partage
         modules = {p for liste in part.commandants.values() for p in liste} | set(self.m.cfg["commandants"])
-        pris = {e["pos"] for e in self.envois}
+        pris = {e["pos"] for e in self.envois} | set(getattr(part, "gardes_par_les_autres", lambda nom: set())(self.m.NOM_MODULE))
         libres = [(pos, c) for pos, c in enumerate(cmds, 1)
                   if isinstance(c.get("ID"), int) and pos not in pris and pos not in modules and part.libre_a.get(pos, 0) <= t]
         return libres

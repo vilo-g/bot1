@@ -545,6 +545,17 @@ def normaliser_defense(data, ancienne=None):
                 elif len({k["heure"] for k in liste if isinstance(k["heure"], str)}) < len(liste):
                     erreurs.append(nom + " : les deux horaires ont la même heure.")
                 cc["chateaux"][cle] = liste
+            # commandant du canto de chaque chateau (facultatif) : un seul chateau par commandant
+            cc["commandants"], co = {}, c.get("commandants") if isinstance(c.get("commandants"), dict) else {}
+            for cle in cc["chateaux"]:
+                if co.get(cle) in (None, ""):
+                    continue
+                nom = "avant-poste " + cle[2:] if cle.startswith("ap") else tours.ROYAUMES[int(cle)]
+                n = _entier(co[cle], "Canto programmé, %s, commandant" % nom, 1, tours.NB_COMMANDANTS_MAX, erreurs)
+                if n is not None and n in cc["commandants"].values():
+                    erreurs.append("Canto programmé, %s : le commandant %d est déjà choisi pour un autre château." % (nom, n))
+                elif n is not None:
+                    cc["commandants"][cle] = n
             if len(erreurs) == avant:
                 if cc["actif"] and not cc["chateaux"]:
                     erreurs.append("Canto programmé : choisis au moins un monde ou un avant-poste.")

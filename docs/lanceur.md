@@ -188,6 +188,14 @@ soldats** des châteaux choisis, pendant la durée choisie (**1 à 12 h**), puis
   20:00 pendant 12 h (à l'abri jour et nuit), feu à 10:00 seulement. Dans `config.json` : `"canto": {"actif", "en_retard",
   "chateaux": {"0": [{"heure": "08:00", "duree": 12}, ...], "3": [...], "ap1": [...]}}`. Les réglages d'avant (un ou deux
   envois communs) sont repris tout seuls.
+- **Commandant du canto** (20/12) : facultatif, un par château (`"commandants": {"0": 2, ...}`), le même refusé pour deux
+  châteaux. Il emmène les soldats les plus nombreux (10 types). Le reste part avec les commandants qu'aucun module n'utilise,
+  puis ceux du seul module Tours, puis ceux des autres modules ; jamais avec celui du canto d'un autre château. Vide : le
+  commandant prioritaire du royaume (carte « Commandants »), sans l'attendre.
+  - **Parti ailleurs à l'heure** : les soldats attendent son retour au château, et les autres modules ne le reprennent pas
+    entre-temps (`reservations["DEFENSE"]`). Parti à la main sans que le bot le sache (code 256) : nouvel essai toutes les 2 min.
+    Une vraie attaque n'attend jamais : les soldats partent avec un autre.
+  - **Pas débloqué** : message d'erreur au lancement, les soldats partent avec d'autres commandants.
 - **Pause monde par monde** : les modules à soldats ne sont en pause que dans les mondes où un château est en canto. Le château
   du vert et ses avant-postes partagent le même monde.
 - **Relais** : à l'heure d'un horaire, si les soldats d'un château sont encore à l'abri (horaire précédent fini ou non), le bot
