@@ -597,7 +597,7 @@ class ModuleMontee(tours.ModuleTours):
             if not libres:
                 gardes = sorted(p for p in self._reserves() if p in self.cfg["commandants"] and p not in self.absents and self.libre_a.get(p, 0) <= t)
                 if gardes:
-                    self._attente_msg("gardes", "En attente : commandant(s) %s gardes pour les forteresses." % ";".join(map(str, gardes)))
+                    self._attente_msg("gardes", "En attente : commandant(s) %s gardes par un autre module (reservation)." % ";".join(map(str, gardes)))
                     return 5
                 retours = [self.libre_a.get(p, 0) for p in self.cfg["commandants"] if p not in self.absents]
                 if not retours:

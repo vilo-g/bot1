@@ -795,11 +795,13 @@ body.sans-defilement{overflow:hidden}
             quelques miettes. Chaque commandant emmène jusqu'à 10 types de soldats, les plus nombreux d'abord.</p>
         </div>
         <div class="carte">
-          <h2>Commandants</h2>
-          <p class="aide">Pour chaque monde, le commandant qui emmène en premier les soldats les plus nombreux (par exemple celui
-            qui baisse le coût des envois de troupes). S'il reste des soldats, le bot complète avec d'autres commandants libres,
-            d'abord ceux qu'aucun module n'utilise. Numéros comme dans le jeu ; laisse vide pour laisser le bot choisir.
-            Pour les vraies attaques, et pour le canto d'un château où tu n'as pas choisi de commandant.</p>
+          <h2>Commandants en cas d'attaque</h2>
+          <p class="aide">Pour chaque monde et chaque avant-poste, un ou plusieurs commandants, séparés par des ; (ex. 2;3). Ils partent en
+            premier, avec les soldats les plus nombreux. S'il reste des soldats, le bot prend un commandant qu'aucun module n'utilise,
+            puis un de Tours, puis un des autres modules si besoin.</p>
+          <p class="aide">S'ils sont tous partis ailleurs, les soldats attendent le premier qui revient, s'il rentre au moins 2 minutes avant
+            l'attaque ; sinon ils partent tout de suite avec un autre. Le même commandant peut servir à plusieurs mondes : le premier
+            attaqué le prend. Case vide : au choix du bot, et pour un avant-poste ceux du vert.</p>
           <div class="grille g4" id="d-cmds"></div>
         </div>
         <div class="carte">
@@ -1217,12 +1219,13 @@ const BON_A_SAVOIR = [
   ["Défense", false, [
     ["", "Les soldats du château attaqué partent chez le membre de l'alliance sous protection le plus proche, puis sont rappelés après l'attaque. Les engins restent au château."],
     ["", "Si des armées rentrent avant l'attaque, le bot les attend pour tout envoyer ensemble."],
+    ["Commandants : ", "ceux que tu choisis pour le monde attaqué partent en premier. Le reste des soldats part avec un commandant qu'aucun module n'utilise, puis un de Tours, puis un des autres modules."],
     ["", "Pendant une attaque, les autres modules sont en pause dans ce monde seulement."],
     ["", "La porte de secours coûte des rubis. Elle ne sert que si tu coches l'option."]]],
   ["Canto programmé", false, [
     ["", "Coche aussi le module Défense, sinon le canto ne part pas."],
     ["", "Chaque château a ses horaires : clique dessus dans la page Défense. Avec deux envois (par exemple 08:00 et 20:00 pendant 12 h), les soldats sont rappelés puis renvoyés dès leur retour."],
-    ["Commandant du canto : ", "s'il est parti ailleurs à l'heure prévue, les soldats attendent son retour au château. Choisis plutôt un commandant qu'aucun module n'utilise."],
+    ["Commandants du canto : ", "s'ils sont tous partis ailleurs à l'heure prévue, les soldats attendent au château le premier qui revient. Choisis plutôt des commandants qu'aucun module n'utilise."],
     ["", "Les modules qui attaquent sont en pause seulement dans les mondes où un château est en canto."],
     ["", "Pendant le canto, recrutement, achats, matériaux et transferts continuent. Les nouveaux soldats restent au château."]]],
   ["Équipement et fête", false, [
@@ -1702,11 +1705,12 @@ $("#a-enregistrer").addEventListener("click", async () => {
   }
 });
 /* ------------------------------------------------------------------ module defense */
-function etatDefense(c){ c = copie(c); c = c || {}; const cr = {}; for(const k of [0,1,2,3]) cr[k] = (c.commandants_royaumes||{})[k] != null ? String(c.commandants_royaumes[k]) : "";
+function etatDefense(c){ c = copie(c); c = c || {}; const cr = {}; for(const k of CLES_CANTO) cr[k] = String(cmdTexte((c.commandants_royaumes || {})[k]));
   return {seuil: c.seuil != null ? String(c.seuil) : "", porte: !!c.porte, secondes_porte: String(c.secondes_porte || 30), cmds: cr,
           min_par_type: String(c.min_par_type || 100), reprise: c.reprise !== false, reprise_secondes: String(c.reprise_secondes || 60),
           engins: c.engins === true, seuil_engins: String(c.seuil_engins || 50), condition_engins: c.condition_engins === "et" ? "et" : "ou",
-          canto: {actif: (c.canto || {}).actif === true, en_retard: (c.canto || {}).en_retard === true, chateaux: chateauxCanto(c.canto || {}), commandants: {...((c.canto || {}).commandants || {})}}}; }
+          canto: {actif: (c.canto || {}).actif === true, en_retard: (c.canto || {}).en_retard === true, chateaux: chateauxCanto(c.canto || {}),
+                  commandants: Object.fromEntries(Object.entries((c.canto || {}).commandants || {}).map(([k, v]) => [k, [].concat(v)]))}}; }
 // 20/12 : {château: [{heure, duree}, ...]} ; lit aussi les réglages d'avant (un ou deux envois, chacun avec ses châteaux)
 function chateauxCanto(c){
   const res = {}; if(c.chateaux){ for(const k in c.chateaux) res[k] = c.chateaux[k].map(x => ({...x})); return res; }
@@ -1721,7 +1725,7 @@ function erreursDefense(d){
   if(!/^\d+$/.test(String(d.reprise_secondes).trim()) || +d.reprise_secondes < 10 || +d.reprise_secondes > 600) err.push("Reprise de la main : entre 10 et 600 secondes.");
   if(d.engins && (!/^\d+$/.test(String(d.seuil_engins).trim()) || +d.seuil_engins < 1)) err.push("Indique à partir de combien d'engins dans l'attaque le bot réagit (1 ou plus).");
   if(d.canto.actif && !Object.keys(d.canto.chateaux).length) err.push("Canto programmé : choisis au moins un monde ou un avant-poste.");
-  for(const k of [0,1,2,3]){ const v = String(d.cmds[k]||"").trim(); if(v && (!/^\d+$/.test(v) || +v < 1 || +v > 99)) err.push("Commandant du " + NOMS[k] + " : un numéro entre 1 et 99 (ou vide)."); }
+  for(const k of CLES_CANTO){ const e = d.cmds[k].trim() && erreurCommandants(d.cmds[k]); if(e) err.push("Commandants en cas d'attaque, " + nomCanto(k) + " : " + e); }
   return err;
 }
 function dessinerDefense(){
@@ -1744,13 +1748,18 @@ function dessinerDefense(){
                                    : "Le bot réagit seulement s'il y a au moins " + ns + " soldats ET au moins " + ne + " engins dans l'attaque.")
       + " Le jeu ne donne le nombre d'engins que quand il connaît le détail de l'attaque : tant qu'il ne l'a pas, le bot décide sur les soldats seulement ;"
       + " dès que le détail arrive, il applique cette condition (une attaque déjà défendue le reste).";
-  const zc = $("#d-cmds");
-  if(!zc.children.length) for(const k of [0,1,2,3]){
-    const i = el("input",{type:"number", min:"1", max:"99", placeholder:"au choix du bot", id:"d-cmd-"+k});
-    i.addEventListener("input", e => { etat.defense.cmds[k] = e.target.value.trim(); changer("defense", false); });
-    zc.append(el("label",{class:"champ"}, "Commandant " + NOMS[k], i));
+  const zc = $("#d-cmds"), connus = (serveur.recrutement || {}).avant_postes;
+  if(!zc.children.length) for(const k of CLES_CANTO){
+    const i = el("input",{type:"text", id:"d-cmd-"+k, autocomplete:"off", placeholder: k.startsWith("ap") ? "ceux du vert" : "au choix du bot"});
+    i.addEventListener("input", e => { etat.defense.cmds[k] = e.target.value; changer("defense", false); dessinerDefense(); });
+    zc.append(el("label",{class:"champ"}, el("span",{}), i));
   }
-  for(const k of [0,1,2,3]){ const i = $("#d-cmd-"+k); if(document.activeElement !== i) i.value = d.cmds[k]; }
+  for(const k of CLES_CANTO){
+    const i = $("#d-cmd-"+k), a = (connus || []).find(x => "ap" + x.n === k), err = d.cmds[k].trim() ? erreurCommandants(d.cmds[k]) : "";
+    if(document.activeElement !== i) i.value = d.cmds[k];
+    i.classList.toggle("faux", !!err); i.title = err;
+    i.previousSibling.textContent = majuscule(nomCanto(k)) + (a ? " (" + a.x + "," + a.y + ")" : k.startsWith("ap") && connus ? " (pas sur le compte)" : "");
+  }
   $("#d-prix-max").textContent = fmtN(serveur.prix_porte_max || 2000);
   $("#d-seuil-rapide").replaceChildren(...[100, 500, 1000, 5000].map(v => el("button",{type:"button", class: +d.seuil === v ? "on" : "",
     onclick:() => { d.seuil = String(v); changer("defense"); }}, fmtN(v) + " soldats")));
@@ -1766,6 +1775,7 @@ $("#d-engins").addEventListener("change", e => { etat.defense.engins = e.target.
 const CLES_CANTO = ["0", "1", "2", "3", "ap1", "ap2", "ap3"];
 const nomCanto = k => k.startsWith("ap") ? "avant-poste " + k.slice(2) : NOMS[k];
 const majuscule = t => t[0].toUpperCase() + t.slice(1);
+const texteCmds = l => (l.length > 1 ? "commandants " : "commandant ") + l.join(";");
 function finEnvoi(k){ const [a, b] = k.heure.split(":").map(Number), m = (a * 60 + b + k.duree * 60) % 1440;
   return String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0"); }
 const texteEnvoi = k => k.heure + " à " + finEnvoi(k) + " (" + k.duree + " h)";
@@ -1776,17 +1786,17 @@ function dessinerCanto(){
     return el("div",{class:"royaume canto" + (cle.startsWith("ap") ? " ap" : "") + (h ? " on" : ""), "data-canto":cle, role:"button", tabindex:"0", "aria-haspopup":"dialog",
         style:(cle.startsWith("ap") ? "" : "--c:" + COULEURS[cle] + ";") + (c.actif && !(faible && !h) ? "" : "opacity:.45"),
         onclick:() => ouvrirCanto(cle), onkeydown:e => { if(e.key === "Enter" || e.key === " "){ e.preventDefault(); ouvrirCanto(cle); } }},
-      el("div",{class:"drapeau"}, tete), el("div",{}, el("b",{}, majuscule(nomCanto(cle))), h ? [...h.map(texteEnvoi), ...(c.commandants[cle] ? ["commandant " + c.commandants[cle]] : [])].map(x => el("small",{}, x)) : el("small",{}, dessous)), el("span",{class:"coche"})); };
+      el("div",{class:"drapeau"}, tete), el("div",{}, el("b",{}, majuscule(nomCanto(cle))), h ? [...h.map(texteEnvoi), ...(c.commandants[cle] ? [texteCmds(c.commandants[cle])] : [])].map(x => el("small",{}, x)) : el("small",{}, dessous)), el("span",{class:"coche"})); };
   $("#d-canto-royaumes").replaceChildren(...["0", "1", "2", "3"].map(k => tuile(k, "", "pas de canto")));
   $("#d-canto-aps").replaceChildren(...[1,2,3].map(n => { const a = (connus || []).find(x => x.n === n), absent = connus != null && !a;
     return tuile("ap" + n, "AP" + n, a ? "(" + a.x + "," + a.y + ")" : absent ? "pas sur le compte" : "pas de canto", absent); }));
   const pris = CLES_CANTO.filter(k => c.chateaux[k]);
   $("#d-canto-aide").textContent = !c.actif ? "Pas de canto programmé." : !pris.length ? "Clique sur un château pour choisir ses horaires."
-    : "Tous les jours : " + pris.map(k => nomCanto(k) + " de " + c.chateaux[k].map(texteEnvoi).join(" et de ") + (c.commandants[k] ? ", commandant " + c.commandants[k] : "")).join(" ; ") + "."
+    : "Tous les jours : " + pris.map(k => nomCanto(k) + " de " + c.chateaux[k].map(texteEnvoi).join(" et de ") + (c.commandants[k] ? ", " + texteCmds(c.commandants[k]) : "")).join(" ; ") + "."
       + " Dans chaque monde, de l'heure de l'envoi au retour des soldats, les modules qui envoient des soldats (Tours, Forteresses, Événements, Tours lev max, Khan) sont en pause ; les autres mondes continuent."
       + " Le château du vert et ses avant-postes sont dans le même monde : un seul en canto met les attaques du vert en pause."
       + " Le bot attend le retour des attaques en route, puis envoie tous les soldats ensemble."
-      + (pris.some(k => c.commandants[k]) ? " Le commandant choisi emmène les soldats les plus nombreux (10 types) ; s'il est parti ailleurs, les soldats attendent son retour au château." : "")
+      + (pris.some(k => c.commandants[k]) ? " Les commandants choisis emmènent les soldats les plus nombreux (10 types chacun) ; s'ils sont tous partis ailleurs, les soldats attendent au château le premier qui revient." : "")
       + " Le reste part avec les commandants qu'aucun module n'utilise, puis ceux de Tours, puis ceux des autres modules ; jamais avec celui du canto d'un autre château."
       + " Si les soldats d'un château sont encore à l'abri à l'heure de son autre envoi, le bot les rappelle et les renvoie dès leur retour."
       + " Si tu joues à l'heure prévue, l'envoi part quand tu rends la main ; la fin ne change pas."
@@ -1807,7 +1817,9 @@ function ouvrirCanto(cle){
   const champs = [0, 1].map(i => { const k = (actuel || [{heure:"08:00", duree:12}])[i] || {heure:"", duree:12};
     const heure = el("input",{type:"time", id:"dc-heure" + i}), duree = el("input",{type:"number", id:"dc-duree" + i, min:"1", max:"12"});
     heure.value = k.heure; duree.value = k.duree; return {heure, duree}; });
-  const cmd = el("input",{type:"number", id:"dc-cmd", min:"1", max:String(CMD_MAX), placeholder:"au choix du bot"}); cmd.value = c.commandants[cle] || "";
+  const secours = etat.defense.cmds[cle].trim() || (cle.startsWith("ap") ? etat.defense.cmds["0"].trim() : "");
+  const cmd = el("input",{type:"text", id:"dc-cmd", autocomplete:"off", placeholder: secours ? "comme en cas d'attaque : " + secours : "au choix du bot"});
+  cmd.value = cmdTexte(c.commandants[cle]);
   const erreurs = el("ul",{class:"erreurs", role:"alert"});
   const valider = () => {
     const err = [], l = [];
@@ -1818,11 +1830,12 @@ function ouvrirCanto(cle){
       l.push({heure: x.heure.value.slice(0, 5), duree: +d}); });
     if(!err.length && !l.length) err.push("Indique au moins une heure.");
     if(l.length === 2 && l[0].heure === l[1].heure) err.push("Les deux envois ont la même heure.");
-    const n = cmd.value.trim(), autre = CLES_CANTO.find(k => k !== cle && c.chateaux[k] && n && +c.commandants[k] === +n);
-    if(cmd.validity.badInput || n && (!/^\d+$/.test(n) || +n < 1 || +n > CMD_MAX)) err.push("Commandant : un numéro de 1 à " + CMD_MAX + " (ou vide).");
-    else if(autre) err.push("Le commandant " + (+n) + " est déjà choisi pour : " + nomCanto(autre) + ".");
+    const n = cmd.value.trim(), faux = n && erreurCommandants(n), nums = cmdListe(n);
+    const pris = CLES_CANTO.filter(k => k !== cle && c.chateaux[k]).map(k => [k, (c.commandants[k] || []).filter(x => nums.includes(x))]).find(x => x[1].length);
+    if(faux) err.push("Commandants : " + faux);
+    else if(pris) err.push("Le commandant " + pris[1].join(";") + " est déjà choisi pour : " + nomCanto(pris[0]) + ".");
     if(err.length){ erreurs.replaceChildren(...err.map(x => el("li",{}, x))); return; }
-    if(n) c.commandants[cle] = +n; else delete c.commandants[cle];
+    if(n) c.commandants[cle] = nums; else delete c.commandants[cle];
     c.chateaux[cle] = l; c.actif = true; changer("defense"); fermer();
   };
   const bloc = (titre, x) => [el("h3",{}, titre), el("div",{class:"ligne"},
@@ -1833,9 +1846,9 @@ function ouvrirCanto(cle){
         el("p",{class:"aide", style:"margin:2px 0 0"}, "À quelle heure mettre ses soldats à l'abri, tous les jours ? Laisse une heure vide pour un seul envoi.")),
         el("button",{type:"button", class:"fermer", title:"Fermer", "aria-label":"Fermer", onclick:fermer}, "×")),
       bloc("1er envoi", champs[0]), bloc("2e envoi (facultatif)", champs[1]),
-      el("h3",{}, "Commandant (facultatif)"),
-      el("label",{class:"champ"}, "Numéro, comme dans le jeu", cmd),
-      el("p",{class:"aide", style:"margin:8px 0 0"}, "Il emmène les soldats les plus nombreux. S'il est parti ailleurs à l'heure de l'envoi, les soldats attendent son retour. Le reste part avec d'autres commandants, d'abord ceux qu'aucun module n'utilise, puis ceux de Tours."),
+      el("h3",{}, "Commandants (facultatif)"),
+      el("label",{class:"champ"}, "Un ou plusieurs numéros, séparés par des ; (ex. 2;3)", cmd),
+      el("p",{class:"aide", style:"margin:8px 0 0"}, "Ils emmènent les soldats les plus nombreux. S'ils sont tous partis ailleurs à l'heure de l'envoi, les soldats attendent le premier qui revient. Le reste part avec un commandant qu'aucun module n'utilise, puis un de Tours, puis un des autres modules."),
       erreurs,
       el("div",{class:"pied"}, actuel ? el("button",{type:"button", class:"bouton danger", id:"dc-retirer", onclick:() => { delete c.chateaux[cle]; delete c.commandants[cle]; changer("defense"); fermer(); }}, "Désactiver") : null,
         el("button",{type:"button", class:"bouton", onclick:fermer}, "Annuler"), el("button",{type:"button", class:"bouton principal", id:"dc-valider", onclick:valider}, "Valider"))));
@@ -1850,7 +1863,7 @@ $("#d-enregistrer").addEventListener("click", async () => {
   const d = etat.defense, err = erreursDefense(d);
   if(err.length){ marquer("defense", "Pas enregistré : corrige les points ci-dessous.", "err"); liste.replaceChildren(...err.map(x => el("li",{}, x))); return; }
   try{
-    const cr = {}; for(const k of [0,1,2,3]) if(String(d.cmds[k]||"").trim()) cr[k] = +d.cmds[k];
+    const cr = {}; for(const k of CLES_CANTO) if(d.cmds[k].trim()) cr[k] = cmdListe(d.cmds[k]);
     const r = await api("/api/config/defense", {seuil: +d.seuil, porte: d.porte, secondes_porte: +d.secondes_porte, commandants_royaumes: cr, min_par_type: +d.min_par_type,
                                                  reprise: d.reprise, reprise_secondes: +d.reprise_secondes, engins: d.engins,
                                                  seuil_engins: /^\d+$/.test(String(d.seuil_engins).trim()) ? +d.seuil_engins : 50,
@@ -2836,7 +2849,7 @@ function dessinerEtat(){
   const ch = $("#chiffres"); ch.replaceChildren();
   $("#etat-alertes").replaceChildren(...(marche ? Object.entries(b.verrouilles || {}) : []).map(([nom, l]) => el("li",{},
     (NOMS_MODULES[nom] || nom[0].toUpperCase() + nom.slice(1)) + " : commandant(s) " + l.join(", ") + " pas débloqué(s), ton compte en a " + b.nb_commandants + ". "
-    + ((b.modules || []).includes(nom) && (b.sans_commandant || []).includes(nom) ? "Aucun autre choisi : le module n'a pas démarré." : nom === "defense" ? "Les soldats du canto partiront avec d'autres commandants." : "Le bot attaque avec les autres."))));
+    + ((b.modules || []).includes(nom) && (b.sans_commandant || []).includes(nom) ? "Aucun autre choisi : le module n'a pas démarré." : nom === "defense" ? "Les soldats partiront avec d'autres commandants." : "Le bot attaque avec les autres."))));
   if(marche){
     if(b.pieces != null) ch.append(el("div",{class:"chiffre"}, el("small",{}, "Pièces du compte"), el("b",{}, fmtN(b.pieces))));
     for(const [nom, n] of Object.entries(b.achats || {})) ch.append(el("div",{class:"chiffre"}, el("small",{}, "Achats d'engins"), el("b",{}, String(n)),

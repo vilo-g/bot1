@@ -410,14 +410,22 @@ class PauseJoueur:
             self.sortie("   ATTENTION : %s n'a pas pu etre rouvert (pas de reponse du jeu) : change de chateau dans le jeu et "
                         "reviens, pour etre sur d'etre au bon endroit." % quoi)
 
-    def _gardes(self):
+    def _gardes(self, nom=None):
+        """Commandants gardes par le module `nom`, ou par tous les modules sauf la defense (dont la reservation ne passe pas a un
+        autre commandant)."""
         res = set()
-        for f in list(getattr(self.partage, "reservations", {}).values()):
-            try:
-                res |= set(f())
-            except Exception:
-                pass
+        for autre, f in list(getattr(self.partage, "reservations", {}).items()):
+            if autre == nom or nom is None and autre != "DEFENSE":
+                try:
+                    res |= set(f())
+                except Exception:
+                    pass
         return res
+
+    def _garde_par_la_defense(self, num):
+        if num in self._gardes("DEFENSE"):               # 20/12 : choisi pour un chateau attaque, ou dont le canto a commence
+            self.sortie("   il etait garde par la defense pour mettre des soldats a l'abri : pour un canto ils attendent son "
+                        "retour, pour une attaque ils partent avec un autre s'il ne rentre pas a temps.")
 
     async def _numero(self, lid):
         """Numero du commandant (1er de la liste du jeu = 1) a partir de son identifiant ; liste relue si besoin (gli)."""
@@ -467,6 +475,7 @@ class PauseJoueur:
                     titre, num, cible, duree(tt),
                     "Le bot ne le prend plus jusqu'a son retour (dans %s environ)." % duree(max(0, fin - t)) if utilise
                     else "(commandant pas utilise par le bot)"))
+                self._garde_par_la_defense(num)
                 if num in avant:
                     apres = self._gardes()               # la reservation des forteresses passe a un autre commandant (affiche)
                     self.sortie("   il etait garde pour les forteresses : %s" % (
@@ -512,6 +521,7 @@ class PauseJoueur:
             " et ne le prend plus jusqu'a son retour (quand tu le rappelles%s)" % (
                 ", ou fin du stationnement dans %s%s" % (duree(max(0, fin - t)), "" if twd else " au plus tard")) if utilise
             else " (commandant pas utilise par le bot)"))
+        self._garde_par_la_defense(num)
         if num in avant:
             apres = self._gardes()
             self.sortie("   il etait garde pour les forteresses : %s" % (

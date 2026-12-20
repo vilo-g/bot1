@@ -134,6 +134,8 @@ qu'une attaque envoyée par la page du jeu, réponse acceptée par le serveur). 
   l'envoie entre-temps ; ensuite il est de nouveau utilisable ;
 - s'il était **gardé pour les forteresses** (réservation), un autre commandant commun libre est gardé à sa place, ou le
   premier qui revient (`il etait garde pour les forteresses : commandant(s) 4 garde(s) a sa place`) ;
+- s'il était **gardé par la défense** (soldats à mettre à l'abri), les soldats attendent son retour pour un canto, et partent
+  avec un autre pour une attaque s'il ne rentre pas à temps (`il etait garde par la defense ...`) ;
 - la **cible** est laissée au joueur : une tour ou un camp (Corbeaux) jusqu'à l'arrivée de ton armée, plus le délai
   habituel ; une **forteresse** n'est plus attaquée par le bot (3 h de délai personnel après l'arrivée, comme ses propres
   attaques) et le commandant qui était gardé pour elle est rendu aux autres modules s'il n'est plus utile. Tours lev max
@@ -178,6 +180,30 @@ adresses seulement (`connexion_auto.DOMAINES_PUB`) ; Chrome les met en attente e
   marche quand meme, avec les pubs.`
 - Si une régie change d'adresse, l'ajouter à `DOMAINES_PUB`.
 
+## Défense : commandants en cas d'attaque (20/12)
+
+Page Défense, carte « Commandants en cas d'attaque » : une case par monde (vert, sables, glacier, feu) et par avant-poste du
+vert, avec **un ou plusieurs commandants** (`2;3`). Dans `config.json` : `"commandants_royaumes": {"0": [2, 3], "ap1": [7]}`
+(un seul numéro, comme avant, marche toujours). Case vide : au choix du bot ; avant-poste vide : ceux du vert.
+
+- **Ordre**, le même pour une attaque et pour le canto programmé :
+  1. les commandants choisis, dans l'ordre écrit, avec les soldats les plus nombreux (10 types chacun) ;
+  2. s'il reste des soldats, ceux qu'aucun module n'utilise ;
+  3. ceux du seul module Tours ;
+  4. ceux des autres modules.
+
+  À égalité, ceux choisis pour un autre monde passent en dernier. Ceux choisis pour le canto d'un autre château ne servent
+  qu'en dernier recours pour une attaque, et jamais pour un autre canto.
+- **Tous partis ailleurs** : les soldats attendent le premier qui revient s'il rentre **au moins 2 min avant l'attaque** ; sinon,
+  ou s'il est en retard, ils partent tout de suite avec un autre. Un seul des commandants choisis est là : départ tout de
+  suite, le reste des soldats avec d'autres. Retour inconnu (parti à la main sans que le bot le sache, code 256) : pas d'attente.
+- **Gardés** : de la détection de l'attaque au départ des soldats, les autres modules ne prennent pas les commandants choisis
+  pour ce château (`reservations["DEFENSE"]`).
+- **Le même pour plusieurs mondes** : permis ; le premier monde attaqué le prend, les autres utilisent ceux qui restent.
+- **Armées qui rentrent après l'envoi** : même ordre ; dans les 30 dernières secondes, chaque armée repart aussitôt avec son
+  propre commandant.
+- **Pas débloqué** : message d'erreur au lancement et dans le tableau de bord, les soldats partent avec d'autres commandants.
+
 ## Défense : canto programmé (10/12)
 
 Page Défense, carte « Canto programmé » : **tous les jours aux heures choisies** (heure du PC), le bot met à l'abri **tous les
@@ -188,19 +214,18 @@ soldats** des châteaux choisis, pendant la durée choisie (**1 à 12 h**), puis
   20:00 pendant 12 h (à l'abri jour et nuit), feu à 10:00 seulement. Dans `config.json` : `"canto": {"actif", "en_retard",
   "chateaux": {"0": [{"heure": "08:00", "duree": 12}, ...], "3": [...], "ap1": [...]}}`. Les réglages d'avant (un ou deux
   envois communs) sont repris tout seuls.
-- **Commandant du canto** (20/12) : facultatif, un par château (`"commandants": {"0": 2, ...}`), le même refusé pour deux
-  châteaux. Il emmène les soldats les plus nombreux (10 types). Le reste part avec les commandants qu'aucun module n'utilise,
-  puis ceux du seul module Tours, puis ceux des autres modules ; jamais avec celui du canto d'un autre château. Vide : le
-  commandant prioritaire du royaume (carte « Commandants »), sans l'attendre.
-  - **Parti ailleurs à l'heure** : les soldats attendent son retour au château, et les autres modules ne le reprennent pas
-    entre-temps (`reservations["DEFENSE"]`). Parti à la main sans que le bot le sache (code 256) : nouvel essai toutes les 2 min.
-    Une vraie attaque n'attend jamais : les soldats partent avec un autre.
-  - **Pas débloqué** : message d'erreur au lancement, les soldats partent avec d'autres commandants.
+- **Commandants du canto** (20/12) : facultatif, un ou plusieurs par château (`"commandants": {"0": [2, 3], ...}`), jamais le
+  même pour deux châteaux. Ordre : voir « Commandants en cas d'attaque ». Vide : ceux choisis en cas d'attaque, sans les
+  attendre.
+  - **Tous partis ailleurs à l'heure** : les soldats attendent au château le premier qui revient, aussi longtemps qu'il faut, et
+    les autres modules ne le reprennent pas entre-temps. Parti à la main sans que le bot le sache (code 256) : nouvel essai
+    toutes les 2 min. Une vraie attaque pendant cette attente : les soldats partent avec les commandants choisis en cas
+    d'attaque.
 - **Pause monde par monde** : les modules à soldats ne sont en pause que dans les mondes où un château est en canto. Le château
   du vert et ses avant-postes partagent le même monde.
 - **Relais** : à l'heure d'un horaire, si les soldats d'un château sont encore à l'abri (horaire précédent fini ou non), le bot
-  les rappelle puis les renvoie dès leur retour, jusqu'à la fin du nouvel horaire. Console : `RELAIS DU CANTO sur ...`. Si une vraie attaque arrive avant que les soldats aient le
-  temps de rentrer et de repartir, ils restent à l'abri : relais après elle.
+  les rappelle puis les renvoie dès leur retour, jusqu'à la fin du nouvel horaire. Console : `RELAIS DU CANTO sur ...`. Si une
+  vraie attaque arrive avant que les soldats aient le temps de rentrer et de repartir, ils restent à l'abri : relais après elle.
 - **Tu joues à l'heure prévue** : l'envoi (ou le relais) part quand tu rends la main ; l'heure de fin ne change pas.
 - **Châteaux** : le château principal de chaque monde coché (vert, sables, glacier, feu) et les avant-postes du vert cochés
   (avant-poste 1, 2, 3 : du plus ancien au plus récent).
