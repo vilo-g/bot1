@@ -220,6 +220,13 @@ def normaliser_tours(data, ancienne=None):
         erreurs.append("Vente des héros : oui ou non.")
     else:
         cfg["vente_heros"] = heros
+    gemmes = data.get("vente_gemmes", ancienne.get("vente_gemmes"))                     # 20/12 : vente auto des gemmes
+    niveaux = data.get("vente_gemmes_niveaux", ancienne.get("vente_gemmes_niveaux"))
+    if not tours.vente_gemmes_valide(gemmes, niveaux):
+        erreurs.append("Vente des gemmes : relique, unique, ou un niveau de 1 à 13.")
+    else:
+        cfg["vente_gemmes"] = [r for r in tours.RARETES_GEMMES if r in (gemmes or [])]
+        cfg["vente_gemmes_niveaux"] = sorted(niveaux or [])
     # 20/12 : chateau de depart du vert (avant : demande dans la console au premier lancement) ; rien = chateau principal
     ch = dict(ancienne["chateaux"]) if isinstance(ancienne.get("chateaux"), dict) else {}
     if isinstance(data.get("chateaux"), dict):

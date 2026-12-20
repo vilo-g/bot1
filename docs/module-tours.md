@@ -165,7 +165,7 @@ Option `deplacement_accelere` (interface, module tours) : le bot achète le dép
 
 ## Vente automatique de l'équipement (09/12, option)
 
-Page Tours, carte « Vendre l'équipement automatiquement » : 6 cases, dans l'ordre et les couleurs du filtre du jeu
+Page Tours, carte « Vendre l'équipement et les gemmes automatiquement » : 6 cases, dans l'ordre et les couleurs du filtre du jeu
 (relique bleu, unique rouge, légendaire orange, épique violet, rare vert, commun gris). Toutes les 10 minutes (après les
 attaques), le bot lit l'inventaire (`gei`) et vend un par un les objets des raretés cochées (`seq` avec `EID`, `LID: -1`,
 `LFID: -1`, comme le bouton de vente du jeu), 0,5 s entre deux ventes.
@@ -181,6 +181,26 @@ attaques), le bot lit l'inventaire (`gei`) et vend un par un les objets des rare
   la vente jusqu'au passage suivant (`vente d'equipement refusee par le jeu (code ...)`).
 - Réglage : `"vente_equipement": ["epique", "rare", "commun"]` (absent ou vide = rien n'est vendu) ; `"vente_heros": false`
   pour garder les héros (absent = vendus).
+- Le bot ne voit pas les favoris (étoile du jeu) : le jeu les garde sur un site à part, pas dans ses messages. Un favori d'une
+  case cochée est vendu aussi (c'est écrit dans l'interface). Pareil pour les gemmes.
+
+## Vente automatique des gemmes (20/12, option)
+
+Même carte de la page Tours, sous l'équipement : cases **Relique** et **Unique**, puis une case par **niveau** (1 à 13) pour les
+gemmes normales, qui n'ont pas de rareté. Toutes les 10 minutes (après les attaques et la vente d'équipement), le bot lit les
+gemmes de l'inventaire (`ggm`) et vend une par une celles des cases cochées (`sge` avec `GID`, `RGEM` : 1 pour une relique,
+`LFID: -1`, comme le bouton de vente du jeu).
+- Réponse `ggm` : `GEM` = `[[numéro, quantité], ...]` (uniques et normales), `RGEM` = `[[id, type, catégorie, puissance, bonus,
+  amélioration], ...]` (reliques). Niveau d'une gemme `GEM` : `items.json`, rubrique `gems`, `gemLevelID` (0 = unique).
+- Jamais : les gemmes posées sur un objet (elles ne sont pas dans l'inventaire), les reliques **améliorées**, une gemme trop
+  récente pour `items.json` (niveau inconnu ; dit une fois dans la console).
+- Ce que ça rapporte : des pièces (de 25 au niveau 1 à 11 000 au niveau 13) ; une relique, des fragments de relique.
+- Un gros stock part par lots de 15, un lot toutes les 30 s, les plus petits niveaux d'abord : les attaques passent entre deux
+  lots. Jamais avant une attaque de forteresse ; rien en simulation ; seulement le module tours.
+- Les attaques ne donnent que des gemmes de niveau 1 à 5 ; les plus hautes viennent des fusions, des récompenses et des offres.
+- Console : `GEMMES VENDUES : 15 (niveau 3 : 12, niveau 4 : 3) ; pieces : 1 010 500 ; encore 40 a vendre.` Si le jeu refuse une
+  gemme, le bot attend 10 minutes puis passe aux autres (celle-là n'est plus essayée jusqu'au prochain lancement).
+- Réglage : `"vente_gemmes": ["unique"]`, `"vente_gemmes_niveaux": [1, 2, 3]` (absents ou vides = rien n'est vendu).
 
 ## Boucle
 

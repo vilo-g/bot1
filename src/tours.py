@@ -198,6 +198,49 @@ def vente_valide(v):
     return v is None or (isinstance(v, list) and len(set(v)) == len(v) and all(r in RARETES_EQUIPEMENT for r in v))
 
 
+# Vente automatique des gemmes (options "vente_gemmes" et "vente_gemmes_niveaux" du module tours, 20/12). Code du jeu :
+#   ggm {} -> {"GEM": [[numero de gemme, quantite], ...], "RGEM": [[id, type, categorie, puissance, bonus, amelioration], ...]} :
+#   l'inventaire (les gemmes serties sur un objet n'y sont pas) ; GEM = uniques et normales, RGEM = reliques
+#   niveau d'une gemme de GEM : items.json, "gems" -> gemLevelID (0 = unique, 1 a 13 = normale)
+#   sge {"GID": numero ou id, "RGEM": 1 si relique sinon 0, "LFID": -1} : vend UNE gemme, contre des pieces (une relique :
+#   contre des fragments de relique)
+RARETES_GEMMES = ("relique", "unique")
+NIVEAUX_GEMMES = tuple(range(1, 14))
+ORDRE_GEMMES = NIVEAUX_GEMMES + ("unique", "relique")     # ordre de vente : les petits niveaux d'abord
+GEMMES_LOT = 15                 # ventes par passage : un gros stock part par petits lots, les attaques passent entre deux
+GEMMES_SUITE = 30               # secondes avant le lot suivant
+
+
+def vente_gemmes_valide(raretes, niveaux):
+    """Cases cochees : listes sans doublon (None = jamais regle : rien n'est vendu)."""
+    return all(v is None or (isinstance(v, list) and all(type(x) is genre and x in permis for x in v) and len(set(v)) == len(v))
+               for v, genre, permis in ((raretes, str, RARETES_GEMMES), (niveaux, int, NIVEAUX_GEMMES)))
+
+
+def niveaux_gemmes(fichier=None):
+    """items.json -> {numero de gemme: niveau} (0 = unique) ; {} si le fichier est illisible (ces gemmes sont alors gardees)."""
+    try:
+        with open(fichier or FICHIER_ITEMS, encoding="utf-8") as f:
+            return {int(g["gemID"]): int(g["gemLevelID"]) for g in json.load(f)["gems"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
+def gemmes_a_vendre(inventaire, raretes, niveaux, connues):
+    """Reponse ggm -> [(numero ou id, sorte), ...], une entree par gemme a vendre (sorte : 1 a 13, "unique" ou "relique"), dans
+    l'ordre ORDRE_GEMMES. Jamais une relique amelioree, ni une gemme absente de `connues` (niveaux_gemmes)."""
+    res = []
+    for e in inventaire.get("GEM") or []:
+        if isinstance(e, list) and len(e) >= 2 and type(e[0]) is int and type(e[1]) is int:
+            niveau = connues.get(e[0])
+            if niveau in niveaux or (niveau == 0 and "unique" in raretes):
+                res += [(e[0], niveau or "unique")] * e[1]
+    if "relique" in raretes:
+        res += [(e[0], "relique") for e in inventaire.get("RGEM") or []
+                if isinstance(e, list) and len(e) >= 6 and type(e[0]) is int and e[5] == 0]
+    return sorted(res, key=lambda g: ORDRE_GEMMES.index(g[1]))
+
+
 # Achat automatique d'echelles en bois (option "achat_echelles" du module tours) : message sbp, comme l'armurier du jeu
 ECHELLES_SEUIL = 3000           # en dessous, le bot en rachete dans le chateau de depart du royaume
 ECHELLES_LOT = 10000            # quantite rachetee d'un coup...
@@ -674,6 +717,11 @@ def resume_config(cfg):
                  "ameliores, ni ceux portes par les commandants et baillis" % (VENTE_INTERVALLE // 60, ", ".join(
                      NOMS_RARETES[r] for r in RARETES_EQUIPEMENT if r in cfg["vente_equipement"]),
                      "heros (commandants et baillis) compris" if vendre_heros(cfg) else "pas les heros"))
+    if cfg.get("vente_gemmes") or cfg.get("vente_gemmes_niveaux"):
+        niveaux = cfg.get("vente_gemmes_niveaux") or []
+        l.append("gemmes vendues automatiquement (toutes les %d min) : %s ; jamais les reliques ameliorees, ni les gemmes posees "
+                 "sur un objet" % (VENTE_INTERVALLE // 60, ", ".join([r for r in RARETES_GEMMES if r in (cfg.get("vente_gemmes") or [])]
+                                   + (["niveau " + ";".join(str(n) for n in sorted(niveaux))] if niveaux else []))))
     return l
 
 
@@ -721,6 +769,8 @@ def config_valide(cfg):
         if len(set(cfg["royaumes"])) != len(cfg["royaumes"]):
             return False
         if not vente_valide(cfg.get("vente_equipement")) or not isinstance(cfg.get("vente_heros", True), bool):
+            return False
+        if not vente_gemmes_valide(cfg.get("vente_gemmes"), cfg.get("vente_gemmes_niveaux")):
             return False
         return all(reglages_valides(cfg["reglages"].get(str(k))) for k in cfg["royaumes"])
     except (KeyError, TypeError, AttributeError):
@@ -1456,6 +1506,10 @@ class ModuleTours:
         self.achat_pause = {}      # royaume -> instant avant lequel on ne retente pas d'acheter des echelles
         self.vente_prochaine = 0    # 09/12 : prochaine lecture de l'inventaire (vente automatique de l'equipement)
         self.nb_vendus = 0
+        self.gemmes_prochaine = 0   # 20/12 : prochaine lecture des gemmes (vente automatique)
+        self.gemmes_connues = None  # {numero: niveau}, lu dans items.json a la premiere vente
+        self.gemmes_refusees = set()     # gemmes que le jeu a refuse de vendre : plus essayees pendant ce lancement
+        self.gemmes_inconnues_dites = False
         self.refus_suite = []      # commandants des refus consecutifs (tous commandants confondus)
         # armees encore en route au lancement precedent : gardees dans captures/etat_<module>.json (pas de journal = tests : rien)
         if fichier_etat is JOURNAL_DEFAUT:
@@ -2209,7 +2263,20 @@ class ModuleTours:
         except T.ErreurCDP:
             pass
 
-    # ---------------------------------------------------------------- vente automatique de l'equipement (09/12)
+    # ---------------------------------------------------------------- vente automatique de l'equipement (09/12) et des gemmes (20/12)
+    async def _vendre_un(self, commande, donnees):
+        """Une vente (seq = un objet, sge = une gemme) -> code de la reponse du jeu (0 = vendu), None s'il ne repond pas."""
+        await self._vider()
+        await self.jeu.envoyer(commande, donnees)
+        r = await self.jeu.attendre(commande, 10)
+        if not r or r[1] != 0:
+            return r[1] if r else None
+        x = T.json_ou_none(r[2])
+        if isinstance(x, dict):
+            self._noter_pieces(x.get("gcu"))
+        await asyncio.sleep(VENTE_PAUSE)
+        return 0
+
     async def _vendre_equipement(self):
         """Option "vente_equipement" (raretes cochees) : toutes les 10 min, lit l'inventaire et vend les objets de ces raretes
         (heros de commandant et de bailli compris si "vente_heros" ; jamais un objet avec une gemme ou ameliore ; les objets
@@ -2235,20 +2302,14 @@ class ModuleTours:
                 if self.partage.urgence_prioritaire(self.NOM_MODULE):
                     self.vente_prochaine = self.horloge() + 30   # une forteresse d'abord : la suite au passage suivant
                     break
-                await self._vider()
-                await self.jeu.envoyer("seq", {"EID": e[0], "LID": -1, "EX": 0, "LFID": -1})
-                r = await self.jeu.attendre("seq", 10)
-                if not r or r[1] != 0:
+                code = await self._vendre_un("seq", {"EID": e[0], "LID": -1, "EX": 0, "LFID": -1})
+                if code != 0:
                     self._attente_msg("vente-refus", "   vente d'equipement refusee par le jeu (%s) ; nouvel essai dans 10 min."
-                                      % ("code %s" % r[1] if r else "pas de reponse"))
+                                      % ("pas de reponse" if code is None else "code %s" % code))
                     break
-                x = T.json_ou_none(r[2])
-                if isinstance(x, dict) and isinstance(x.get("gcu"), dict):
-                    self._noter_pieces(x["gcu"])
                 rarete = rarete_equipement(e)
                 vendus[rarete] = vendus.get(rarete, 0) + 1
                 heros += est_heros(e)
-                await asyncio.sleep(VENTE_PAUSE)
             if vendus:
                 n = sum(vendus.values())
                 self.nb_vendus += n
@@ -2257,6 +2318,60 @@ class ModuleTours:
                     "%s %d" % (NOMS_RARETES[r], vendus[r]) for r in RARETES_EQUIPEMENT if r in vendus),
                     " ; dont %d heros" % heros if heros else "",
                     " ; pieces : %s" % f"{apres:,}".replace(",", " ") if isinstance(apres, int) and apres != avant else ""))
+        except T.ErreurCDP:
+            pass
+
+    async def _vendre_gemmes(self):
+        """Options "vente_gemmes" (relique, unique) et "vente_gemmes_niveaux" (normales, 1 a 13) : toutes les 10 min, lit les gemmes
+        de l'inventaire et vend celles des cases cochees, GEMMES_LOT par passage. Jamais avant une attaque de forteresse ; jamais
+        en simulation."""
+        raretes, niveaux = self.cfg.get("vente_gemmes") or [], self.cfg.get("vente_gemmes_niveaux") or []
+        if (self.NOM_MODULE != "TOURS" or not (raretes or niveaux) or self.simulation
+                or self.horloge() < self.gemmes_prochaine):
+            return
+        self.gemmes_prochaine = self.horloge() + VENTE_INTERVALLE
+        if self.partage.urgence_prioritaire(self.NOM_MODULE):
+            self.gemmes_prochaine = self.horloge() + GEMMES_SUITE
+            return
+        if self.gemmes_connues is None:
+            self.gemmes_connues = niveaux_gemmes()
+        try:
+            await self._vider()
+            await self.jeu.envoyer("ggm", {})
+            rep = await self.jeu.attendre("ggm", 10)
+            d = T.json_ou_none(rep[2]) if rep and rep[1] == 0 else None
+            if not isinstance(d, dict) or not isinstance(d.get("GEM"), list):
+                self._attente_msg("vente-ggm", "   vente des gemmes : inventaire pas lu (pas de reponse du jeu), nouvel essai dans 10 min.")
+                return
+            inconnues = sum(1 for e in d["GEM"] if isinstance(e, list) and e and e[0] not in self.gemmes_connues)
+            if inconnues and not self.gemmes_inconnues_dites:
+                self.gemmes_inconnues_dites = True
+                self.sortie("   vente des gemmes : %d sorte(s) de gemme absente(s) de captures\\items.json (trop recentes) : gardees." % inconnues)
+            gemmes = [g for g in gemmes_a_vendre(d, raretes, niveaux, self.gemmes_connues) if g not in self.gemmes_refusees]
+            vendues, avant, refus = {}, self.partage.pieces, False
+            for numero, sorte in gemmes[:GEMMES_LOT]:
+                if self.partage.urgence_prioritaire(self.NOM_MODULE):
+                    break                    # une forteresse d'abord : la suite au passage suivant
+                code = await self._vendre_un("sge", {"GID": numero, "RGEM": 1 if sorte == "relique" else 0, "LFID": -1})
+                if code != 0:
+                    refus = True
+                    if code is not None:
+                        self.gemmes_refusees.add((numero, sorte))     # une gemme invendable ne bloque pas les suivantes
+                    self._attente_msg("vente-gemmes-refus", "   vente de gemme refusee par le jeu (%s) ; nouvel essai dans 10 min."
+                                      % ("pas de reponse" if code is None else "code %s" % code))
+                    break
+                vendues[sorte] = vendues.get(sorte, 0) + 1
+            n = sum(vendues.values())
+            reste = len(gemmes) - n
+            if reste and not refus:
+                self.gemmes_prochaine = self.horloge() + GEMMES_SUITE
+            if n:
+                await self._absorber()       # les pieces peuvent arriver dans un message a part (gcu)
+                apres = self.partage.pieces
+                self._noter("GEMMES VENDUES : %d (%s)%s%s." % (n, ", ".join(
+                    "%s : %d" % (s if isinstance(s, str) else "niveau %d" % s, vendues[s]) for s in ORDRE_GEMMES if s in vendues),
+                    " ; pieces : %s" % f"{apres:,}".replace(",", " ") if isinstance(apres, int) and apres != avant else "",
+                    " ; encore %d a vendre" % reste if reste else ""))
         except T.ErreurCDP:
             pass
 
@@ -2439,11 +2554,12 @@ class ModuleTours:
         return [p for p in self.cfg["commandants"] if p not in self.absents and p not in interdits and self.libre_a.get(p, 0) <= t]
 
     async def cycle(self):
-        """Un passage : les attaques d'abord, puis (option) l'achat d'echelles ; renvoie les secondes avant le suivant."""
+        """Un passage : les attaques d'abord, puis (options) les achats et les ventes ; renvoie les secondes avant le suivant."""
         attente = await self._cycle()
         await self._deplacement_accelere()
         await self._acheter_echelles()
         await self._vendre_equipement()
+        await self._vendre_gemmes()
         return attente
 
     async def _cycle(self):

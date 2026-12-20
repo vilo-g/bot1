@@ -223,7 +223,7 @@ input.faux{border-color:var(--err)}
 .vague-pete.on{background:#a78bfa;border-color:#a78bfa;color:#160f2b;font-weight:600}
 .vague-pete:disabled{opacity:.4;cursor:not-allowed}.vague-pete:disabled:hover{border-color:var(--line2);color:var(--muted)}
 .vague-choix:focus-visible,.vague-pete:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
-/* 09/12 : cases de rareté (vente de l'équipement), couleurs du jeu */
+/* 09/12 : cases de rareté (vente de l'équipement et des gemmes), couleurs du jeu */
 .raretes{display:flex;flex-wrap:wrap;gap:8px}
 .rarete{display:flex;align-items:center;gap:8px;cursor:pointer;padding:7px 12px 7px 9px;border:1px solid var(--line2);border-radius:10px;background:var(--panel2);user-select:none;transition:border-color .15s,background .15s}
 .rarete:hover{border-color:var(--c)}
@@ -628,12 +628,21 @@ body.sans-defilement{overflow:hidden}
           <label class="interrupteur"><input type="checkbox" id="t-achat"><i></i>Racheter des échelles automatiquement : moins de 3 000 → le bot en achète 10 000 (2,2 M de pièces), seulement s'il reste plus de 5 M de pièces</label>
         </div>
         <div class="carte">
-          <h2>Vendre l'équipement automatiquement</h2>
-          <p class="aide">Coche les raretés à vendre : toutes les 10 minutes, le bot vend les objets de ces raretés qui sont dans ton
-            inventaire. Jamais les objets portés par tes commandants et baillis, les objets avec une gemme ni ceux que tu as améliorés.</p>
+          <h2>Vendre l'équipement et les gemmes automatiquement</h2>
+          <p class="aide" style="margin:0">Toutes les 10 minutes, le bot vend ce que tu coches ici et qui est dans ton inventaire. La vente est définitive.
+            Le bot ne voit pas l'étoile « favori » du jeu : si sa case est cochée, un favori est vendu aussi.</p>
+          <h3 class="sous-titre">Équipement</h3>
+          <p class="aide">Jamais les objets portés par tes commandants et baillis, les objets avec une gemme ni ceux que tu as améliorés.</p>
           <div class="raretes" id="t-vente"></div>
           <label class="interrupteur" style="margin-top:12px"><input type="checkbox" id="t-vente-heros"><i></i>Vendre aussi les héros (commandants et baillis) de ces raretés, pas seulement les pièces</label>
           <p class="aide" id="t-vente-aide" style="margin:10px 0 0"></p>
+          <h3 class="sous-titre">Gemmes</h3>
+          <p class="aide">Jamais les gemmes posées sur un objet ni les reliques que tu as améliorées. Une relique rapporte des fragments de
+            relique, les autres gemmes des pièces.</p>
+          <div class="raretes" id="t-gemmes"></div>
+          <p class="aide" style="margin:12px 0 8px">Gemmes normales, par niveau :</p>
+          <div class="raretes" id="t-gemmes-niveaux"></div>
+          <p class="aide" id="t-gemmes-aide" style="margin:10px 0 0"></p>
         </div>
         <div class="carte">
           <h2>Déplacement accéléré (rubis)</h2>
@@ -1041,7 +1050,8 @@ function defautFort(){ return {mode:"auto", cotes:"L", cheval:"F", distance_plum
 function chargerFormulaires(){
   const ct = serveur.config.tours || {}, cf = serveur.config.forteresses || {};
   etat.tours = {commandants: cmdTexte(ct.commandants), royaumes:[...(ct.royaumes||[])], reglages:{}, achat_echelles: !!ct.achat_echelles, deplacement_accelere: !!ct.deplacement_accelere, remplir_cour: !!ct.remplir_cour,
-                vente_equipement: [...(ct.vente_equipement || [])], vente_heros: ct.vente_heros !== false, chateaux: {...(ct.chateaux || {})}};
+                vente_equipement: [...(ct.vente_equipement || [])], vente_heros: ct.vente_heros !== false,
+                vente_gemmes: [...(ct.vente_gemmes || [])], vente_gemmes_niveaux: [...(ct.vente_gemmes_niveaux || [])], chateaux: {...(ct.chateaux || {})}};
   for(const k of [0,1,2,3]) etat.tours.reglages[k] = reglTours((ct.reglages||{})[k]);
   etat.forteresses = {commandants: cmdTexte(cf.commandants), royaumes:[...(cf.royaumes||[])], reglages:{},
     reserve: Object.assign({secondes:0, max:1}, cf.reserve || {})};
@@ -1112,15 +1122,34 @@ function drapeau(k){
 // 09/12 : vente automatique de l'équipement, par rareté (dans l'ordre et les couleurs des cases du jeu)
 const RARETES = [["relique","Relique","#3f8cff"], ["unique","Unique","#ff5a5a"], ["legendaire","Légendaire","#ffa31a"],
                  ["epique","Épique","#b06cff"], ["rare","Rare","#6fd35a"], ["commun","Commun","#a7a9ad"]];
-function dessinerVente(){
-  const s = etat.tours; if(!Array.isArray(s.vente_equipement)) s.vente_equipement = [];
-  $("#t-vente").replaceChildren(...RARETES.map(([r, nom, c]) => {
-    const on = s.vente_equipement.includes(r);
-    return el("label",{class:"rarete" + (on ? " on" : ""), style:"--c:" + c, "data-rarete": r},
+// 20/12 : gemmes. Reliques et uniques comme l'équipement ; les normales ont un niveau (1 à 13) à la place de la rareté
+const RARETES_GEMMES = RARETES.filter(r => r[0] === "relique" || r[0] === "unique");
+const NIVEAUX_GEMMES = Array.from({length:13}, (_, i) => i + 1);
+// cases « à vendre » : choix = [[valeur, nom, couleur], ...] ; les valeurs cochées sont rangées dans etat.tours[cle]
+function casesVente(zone, cle, choix){
+  const s = etat.tours; if(!Array.isArray(s[cle])) s[cle] = [];
+  $(zone).replaceChildren(...choix.map(([v, nom, c]) => {
+    const on = s[cle].includes(v);
+    const boite = el("label",{class:"rarete" + (on ? " on" : ""), style:"--c:" + c, "data-rarete": v},
       el("input",{type:"checkbox", checked: on, onchange: e => {
-        s.vente_equipement = e.target.checked ? [...new Set([...s.vente_equipement, r])] : s.vente_equipement.filter(x => x !== r);
-        changer("tours", false); dessinerVente(); }}), el("span",{}, nom));
+        s[cle] = s[cle].filter(x => x !== v).concat(e.target.checked ? [v] : []);
+        boite.classList.toggle("on", e.target.checked); changer("tours", false); textesVente(); }}), el("span",{}, nom));
+    return boite;
   }));
+}
+function dessinerVente(){
+  casesVente("#t-vente", "vente_equipement", RARETES);
+  casesVente("#t-gemmes", "vente_gemmes", RARETES_GEMMES);
+  casesVente("#t-gemmes-niveaux", "vente_gemmes_niveaux", NIVEAUX_GEMMES.map(n => [n, String(n), "#f9bb23"]));
+  textesVente();
+}
+function plages(l){           // [1, 2, 3, 5, 7, 8] -> "1 à 3, 5, 7, 8"
+  const r = [];
+  for(const n of l){ const d = r[r.length - 1]; if(d && d[d.length - 1] === n - 1) d.push(n); else r.push([n]); }
+  return r.map(g => g.length > 2 ? g[0] + " à " + g[g.length - 1] : g.join(", ")).join(", ");
+}
+function textesVente(){
+  const s = etat.tours;
   if(typeof s.vente_heros !== "boolean") s.vente_heros = true;
   $("#t-vente-heros").checked = s.vente_heros;
   $("#t-vente-heros").disabled = !s.vente_equipement.length;
@@ -1129,6 +1158,10 @@ function dessinerVente(){
   $("#t-vente-aide").textContent = !ch.length ? "Rien n'est vendu."
     : "Vendu : " + ch.join(", ") + (s.vente_heros ? " (pièces et héros)" : " (pièces seulement, héros gardés)")
       + (garde.length ? ". Gardé : " + garde.join(", ") + "." : ". Attention : toutes les raretés sont cochées.");
+  const gemmes = coche => [...RARETES_GEMMES.filter(r => s.vente_gemmes.includes(r[0]) === coche).map(r => r[1].toLowerCase() + "s"),
+    ...[plages(NIVEAUX_GEMMES.filter(n => s.vente_gemmes_niveaux.includes(n) === coche))].filter(Boolean).map(t => "normales de niveau " + t)].join(" ; ");
+  $("#t-gemmes-aide").textContent = !gemmes(true) ? "Aucune gemme n'est vendue."
+    : "Vendu : " + gemmes(true) + (gemmes(false) ? ". Gardé : " + gemmes(false) + "." : ". Attention : toutes les gemmes sont cochées.");
 }
 // 20/12 : château de départ du vert, choisi ici (avant : demandé dans la console au premier lancement, ce qui bloquait le bot)
 const DEPARTS = ["principal", "ap1", "ap2", "ap3"];
@@ -1236,7 +1269,7 @@ function verifierCommandants(id){
 $("#t-achat").addEventListener("change", e => { etat.tours.achat_echelles = e.target.checked; changer("tours", false); });
 $("#t-deplacement").addEventListener("change", e => { etat.tours.deplacement_accelere = e.target.checked; changer("tours", false); });
 $("#t-cour").addEventListener("change", e => { etat.tours.remplir_cour = e.target.checked; changer("tours", false); });
-$("#t-vente-heros").addEventListener("change", e => { etat.tours.vente_heros = e.target.checked; changer("tours", false); dessinerVente(); });
+$("#t-vente-heros").addEventListener("change", e => { etat.tours.vente_heros = e.target.checked; changer("tours", false); textesVente(); });
 $("#t-cmd").addEventListener("input", e => { etat.tours.commandants = e.target.value; verifierCommandants("t-cmd"); changer("tours", false); dessinerReserveInfo(); });
 
 /* ------------------------------------------------------------------ unites des tours (images) */
@@ -1294,8 +1327,9 @@ const BON_A_SAVOIR = [
     ["Commandants du canto : ", "s'ils sont tous partis ailleurs à l'heure prévue, les soldats attendent au château le premier qui revient. Choisis plutôt des commandants qu'aucun module n'utilise."],
     ["", "Les modules qui attaquent sont en pause seulement dans les mondes où un château est en canto."],
     ["", "Pendant le canto, recrutement, achats, matériaux et transferts continuent. Les nouveaux soldats restent au château."]]],
-  ["Équipement et fête", false, [
-    ["", "La vente automatique est définitive : vérifie les raretés cochées. Les objets portés, améliorés ou avec une gemme ne sont jamais vendus."],
+  ["Équipement, gemmes et fête", false, [
+    ["", "La vente automatique est définitive : vérifie les cases cochées. Les objets portés, améliorés ou avec une gemme ne sont jamais vendus, ni les gemmes posées sur un objet et les reliques améliorées."],
+    ["Favoris : ", "le bot ne voit pas l'étoile que tu mets dans le jeu. Un favori est vendu aussi si sa case est cochée."],
     ["", "La fête est payée en nourriture, jamais en rubis. Décoche-la quand la limite du jeu est atteinte."]]],
   ["En cas de problème", false, [
     ["Coupure internet : ", "le bot se relance tout seul si la case est cochée."],
@@ -1595,7 +1629,9 @@ function versServeur(mod){
   if(mod === "forteresses") d.reserve = {secondes: +s.reserve.secondes || 0, max: +s.reserve.max || 1};
   if(mod === "tours"){ d.achat_echelles = !!s.achat_echelles; d.deplacement_accelere = !!s.deplacement_accelere; d.remplir_cour = !!s.remplir_cour;
     d.vente_equipement = RARETES.map(r => r[0]).filter(r => (s.vente_equipement || []).includes(r));
-    d.vente_heros = s.vente_heros !== false; d.chateaux = {0: s.chateaux[0] ?? null}; }
+    d.vente_heros = s.vente_heros !== false; d.chateaux = {0: s.chateaux[0] ?? null};
+    d.vente_gemmes = RARETES_GEMMES.map(r => r[0]).filter(r => (s.vente_gemmes || []).includes(r));
+    d.vente_gemmes_niveaux = NIVEAUX_GEMMES.filter(n => (s.vente_gemmes_niveaux || []).includes(n)); }
   return d;
 }
 document.querySelectorAll("[data-enregistrer]").forEach(b => b.addEventListener("click", async () => {
@@ -1621,7 +1657,8 @@ document.querySelectorAll("[data-annuler]").forEach(b => b.addEventListener("cli
   for(const k of Object.keys(s.reglages)) s.reglages[k] = mod === "tours" ? reglTours((c.reglages||{})[k]) : Object.assign(defautFort(), copie((c.reglages||{})[k]) || {});
   if(mod === "forteresses") s.reserve = Object.assign({secondes:0, max:1}, c.reserve || {});
   if(mod === "tours"){ s.achat_echelles = !!c.achat_echelles; s.deplacement_accelere = !!c.deplacement_accelere; s.remplir_cour = !!c.remplir_cour;
-    s.vente_equipement = [...(c.vente_equipement || [])]; s.vente_heros = c.vente_heros !== false; s.chateaux = {...(c.chateaux || {})}; }
+    s.vente_equipement = [...(c.vente_equipement || [])]; s.vente_heros = c.vente_heros !== false; s.chateaux = {...(c.chateaux || {})};
+    s.vente_gemmes = [...(c.vente_gemmes || [])]; s.vente_gemmes_niveaux = [...(c.vente_gemmes_niveaux || [])]; }
   sale[mod] = false; mod === "tours" ? dessinerTours() : dessinerFort(); marquer(mod); (mod === "tours" ? $("#t-erreurs") : $("#f-erreurs")).replaceChildren();
 }));
 window.addEventListener("beforeunload", e => { if(sale.tours || sale.forteresses){ e.preventDefault(); e.returnValue = ""; } });

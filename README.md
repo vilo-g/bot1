@@ -83,6 +83,7 @@ le dossier, ou autoriser python.exe dans la protection contre les ransomwares).
 - [x] Module recrutement, option fête (09/12) : achète la fête dès que possible (accélération du recrutement de tout le compte, les achats s'empilent), payée en nourriture par le château principal d'un royaume du module Tours seulement si sa production de nourriture est positive et qu'il en a assez (à valider sur le vrai jeu)
 - [x] Module tours : option d'achat automatique d'échelles en bois (moins de 3000 -> 10 000 achetées si plus de 5 M de pièces)
 - [x] Module tours : option de vente automatique de l'équipement par rareté (09/12 ; héros de commandant et de bailli compris en option, 11/12 ; jamais les objets avec gemme ou améliorés, ni ceux portés)
+- [x] Module tours : option de vente automatique des gemmes (20/12) : reliques, uniques, et normales par niveau (1 à 13) ; jamais les reliques améliorées ni les gemmes posées sur un objet (à valider sur le vrai jeu)
 
 ## Attention
 

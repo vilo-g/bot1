@@ -10,7 +10,7 @@ coupe pas le bot.
 |------|---------|
 | Tableau de bord | état du bot (arrêté / connexion / en marche / **en pause : tu joues**, depuis quand, attaques par module), choix des modules (cases compactes : nom, « prioritaire », point vert = réglages OK, « à régler », « pas avec … » quand un module coché l'empêche, comme le Khan avec Tours ; ce que fait le module s'affiche au survol ; 04/12), durée, écran allumé, relance après une coupure, **pause quand je joue dans la fenêtre du jeu** et **reprise après mon dernier clic** (secondes, 10 au moins ; 04/12, voir `docs/lanceur.md`), **Démarrer** / **Arrêter proprement**. Le nombre d'attaques maximum et la simulation ne sont plus dans l'interface (04/12 ; toujours possibles en console : `--max-attaques`, `--simulation`) |
 | Compte | nom du compte et mot de passe (enregistrés sur ce PC, mot de passe chiffré par Windows), bouton pour effacer le mot de passe, copie du bot pour un ami |
-| Tours | commandants, royaumes (vert, sables, glacier, feu) et pour chacun : mode, côtés ou présélections, échelles, cheval, **soldats** (images, fenêtre de choix, ordre modifiable), distance maximale (multiples de 10) ; au vert, **château de départ** (20/12) : un bouton ouvre une fenêtre (château principal ou avant-poste 1 à 3), ouverte toute seule la première fois que le vert est coché |
+| Tours | commandants, royaumes (vert, sables, glacier, feu) et pour chacun : mode, côtés ou présélections, échelles, cheval, **soldats** (images, fenêtre de choix, ordre modifiable), distance maximale (multiples de 10) ; au vert, **château de départ** (20/12) : un bouton ouvre une fenêtre (château principal ou avant-poste 1 à 3), ouverte toute seule la première fois que le vert est coché ; **vente automatique** de l'équipement (raretés) et des gemmes (relique, unique, niveaux 1 à 13, 20/12) |
 | Forteresses | commandants, réservation des commandants communs (secondes, maximum), royaumes (sables, glacier, feu) et pour chacun : mode, côtés ou présélections, cheval, vagues à remplir, distance maximale, ou **distance par direction** (02/12 : 4 quarts autour du château, arcs à faire glisser sur un dessin avec les forteresses déjà lues, taux de réussite par quart) |
 | Journal | console du bot, journal tours, journal forteresses ; filtre, suivi automatique. Toutes les lignes `[DEFENSE]` sont en bleu clair (04/12) |
 
@@ -21,7 +21,7 @@ la fenêtre du jeu : heure de reprise prévue, le délai choisi après ton derni
 ## Fenêtre « Bon à savoir » (18/12)
 
 Bouton **Bon à savoir** en haut à droite, sur toutes les pages : une fenêtre de rubriques repliables (jouer pendant que le
-bot tourne, ce que tu envoies à la main, défense, canto, équipement et fête, problèmes). « Ce que tu envoies à la main » est
+bot tourne, ce que tu envoies à la main, défense, canto, équipement, gemmes et fête, problèmes). « Ce que tu envoies à la main » est
 ouverte au départ. Fermer : ×, Échap ou clic à côté. Le texte est dans `BON_A_SAVOIR` (`src/interface.html`) : à mettre à
 jour quand une de ces règles change.
 
