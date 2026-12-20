@@ -9,7 +9,7 @@ coupe pas le bot.
 | Page | Contenu |
 |------|---------|
 | Tableau de bord | état du bot (arrêté / connexion / en marche / **en pause : tu joues**, depuis quand, attaques par module), choix des modules (cases compactes : nom, « prioritaire », point vert = réglages OK, « à régler », « pas avec … » quand un module coché l'empêche, comme le Khan avec Tours ; ce que fait le module s'affiche au survol ; 04/12), durée, écran allumé, relance après une coupure, **pause quand je joue dans la fenêtre du jeu** et **reprise après mon dernier clic** (secondes, 10 au moins ; 04/12, voir `docs/lanceur.md`), **Démarrer** / **Arrêter proprement**. Le nombre d'attaques maximum et la simulation ne sont plus dans l'interface (04/12 ; toujours possibles en console : `--max-attaques`, `--simulation`) |
-| Compte | nom du compte et mot de passe (enregistrés sur ce PC, mot de passe chiffré par Windows), bouton pour effacer le mot de passe, copie du bot pour un ami |
+| Compte | nom du compte et mot de passe (enregistrés sur ce PC, mot de passe chiffré par Windows), bouton pour effacer le mot de passe |
 | Tours | commandants, royaumes (vert, sables, glacier, feu) et pour chacun : mode, côtés ou présélections, échelles, cheval, **soldats** (images, fenêtre de choix, ordre modifiable), distance maximale (multiples de 10) ; au vert, **château de départ** (20/12) : un bouton ouvre une fenêtre (château principal ou avant-poste 1 à 3), ouverte toute seule la première fois que le vert est coché ; **vente automatique** de l'équipement (raretés) et des gemmes (relique, unique, niveaux 1 à 13, 20/12) |
 | Forteresses | commandants, réservation des commandants communs (secondes, maximum), royaumes (sables, glacier, feu) et pour chacun : mode, côtés ou présélections, cheval, vagues à remplir, distance maximale, ou **distance par direction** (02/12 : 4 quarts autour du château, arcs à faire glisser sur un dessin avec les forteresses déjà lues, taux de réussite par quart) |
 | Journal | console du bot, journal tours, journal forteresses ; filtre, suivi automatique. Toutes les lignes `[DEFENSE]` sont en bleu clair (04/12) |
@@ -51,12 +51,10 @@ avec une explication, rien n'est enregistré. Les autres réglages (châteaux ch
 - **Effacer le mot de passe** le retire du fichier. Mot de passe laissé vide à l'enregistrement = on garde celui enregistré.
 - S'il est refusé par le jeu, le bot s'arrête sans réessayer (pour ne pas bloquer le compte) : corrige-le dans la page Compte.
 
-## Envoyer le bot à un ami
+## Copie pour un ami (retirée le 20/12)
 
-Page Compte, **Créer la copie pour un ami** : `copie-pour-un-ami.zip` dans le dossier du bot, avec `src/`, `outils/`, `docs/`,
-`README.md` et les données du jeu (`captures/items.json`). **Sans** `config.json`, `profil-chrome/` (ta session), ni le reste
-de `captures/` (mot de passe, journaux, cartes, captures réseau). Ton ami décompresse, lance `outils\lancer_interface.bat`
-et enregistre son propre compte. Ne lui envoie jamais ton dossier `bot` tel quel.
+Le bouton « Créer la copie pour un ami » de la page Compte a été retiré : le bot ne se partage plus depuis l'interface.
+N'envoie jamais ton dossier `bot` : il contient ta session de jeu, ton mot de passe chiffré et tes réglages.
 
 ## Écran toujours allumé
 

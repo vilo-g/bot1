@@ -32,7 +32,6 @@ import forteresses  # noqa: E402
 import combat       # noqa: E402
 import bot          # noqa: E402
 import coffre       # noqa: E402
-import zipfile      # noqa: E402
 import maj          # noqa: E402
 import achats       # noqa: E402
 import sessions     # noqa: E402
@@ -1211,37 +1210,7 @@ def tout_etat():
                              for u in tours.UNITES_TOURS], "nb_soldats_max": tours.NB_SOLDATS_MAX}
 
 
-# ============================================================================== copie du bot pour un ami
-FICHIER_COPIE = "copie-pour-un-ami.zip"
-CAPTURES_A_GARDER = ("LISEZ-MOI.txt", "items.json")      # donnees du jeu, rien de personnel
-
-
-def fichiers_a_partager(racine=None):
-    """Fichiers du bot SANS rien de personnel : ni config.json (pseudo, reglages), ni profil-chrome/ (session du jeu), ni
-    captures/ (mot de passe chiffre, journaux, cartes, captures reseau), sauf les donnees du jeu (items.json)."""
-    racine = racine or tours.RACINE
-    res = []
-    for dossier in ("src", "outils", "docs"):
-        for d, sous, noms in os.walk(os.path.join(racine, dossier)):
-            sous[:] = [x for x in sous if x != "__pycache__"]
-            res += [os.path.join(d, n) for n in noms if not n.endswith((".pyc", ".tmp"))]
-    res += [os.path.join(racine, n) for n in ("README.md", maj.FICHIER_VERSION) if os.path.exists(os.path.join(racine, n))]
-    res += [os.path.join(racine, "captures", n) for n in CAPTURES_A_GARDER if os.path.exists(os.path.join(racine, "captures", n))]
-    return sorted(res)
-
-
-def creer_copie(racine=None):
-    racine = racine or tours.RACINE
-    dest = os.path.join(racine, FICHIER_COPIE)
-    fichiers = fichiers_a_partager(racine)
-    tmp = dest + ".tmp"
-    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
-        for f in fichiers:
-            z.write(f, os.path.join("bot", os.path.relpath(f, racine)))
-    os.replace(tmp, dest)
-    return {"ok": True, "chemin": dest, "fichiers": len(fichiers), "taille_mo": round(os.path.getsize(dest) / 1e6, 1)}
-
-
+# ============================================================================== enregistrement des reglages
 def enregistrer(rubrique, data):
     with _verrou:
         tout = tours.lire_config()
@@ -1373,8 +1342,6 @@ class Gestionnaire(BaseHTTPRequestHandler):
                 if not isinstance(data.get("id"), str) or not sessions.supprimer(data["id"]):
                     raise ErreurSaisie(["Session introuvable."])
                 return self._json(200, {"ok": True, "sessions": sessions.pour_interface(etat_perime=ETAT_PERIME)})
-            if chemin == "/api/copie-ami":
-                return self._json(200, creer_copie())
             if chemin == "/api/maj/installer":
                 return self._json(200, installer_maj())
             self._json(404, {"erreurs": ["Action inconnue."]})

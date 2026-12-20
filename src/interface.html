@@ -592,13 +592,6 @@ body.sans-defilement{overflow:hidden}
             (même protection que les mots de passe de Chrome) : ouvert sur un autre PC, il est illisible. Il n'est jamais renvoyé à cette page
             ni écrit dans un journal. <b>Effacer le mot de passe</b> le supprime du fichier.</p>
         </div>
-        <div class="carte">
-          <h2>Envoyer le bot à un ami</h2>
-          <p class="aide">Crée <b>copie-pour-un-ami.zip</b> dans le dossier du bot : le programme et la documentation, <b>sans rien de personnel</b>
-            (ni ton compte, ni ton mot de passe, ni ta session Chrome, ni tes journaux, ni tes réglages). Ton ami y enregistre son propre compte.</p>
-          <button class="bouton" id="c-copie">Créer la copie pour un ami</button>
-          <span class="aide" style="margin-left:10px" id="c-copie-msg"></span>
-        </div>
       </section>
 
       <!-- ===================== TOURS -->
@@ -1335,7 +1328,7 @@ const BON_A_SAVOIR = [
     ["Coupure internet : ", "le bot se relance tout seul si la case est cochée."],
     ["Le jeu s'affiche mal : ", "décoche « Bloquer les pubs », puis relance le bot."],
     ["Deux bots sur le même PC : ", "n'en lance jamais deux en même temps."],
-    ["Pour un ami : ", "utilise « Créer la copie pour un ami ». N'envoie jamais ton dossier « bot », il contient ta session de jeu."]]],
+    ["Ton dossier « bot » : ", "ne l'envoie jamais à personne, il contient ta session de jeu et tes réglages."]]],
 ];
 function ouvrirBonASavoir(){
   const fermer = () => { fond.remove(); document.removeEventListener("keydown", clavier); $("#b-savoir").focus(); };
@@ -3058,11 +3051,6 @@ $("#c-enregistrer").addEventListener("click", async () => {
 $("#c-effacer").addEventListener("click", async () => {
   try{ const d = await api("/api/compte/effacer", {}); serveur.compte = d.compte; dessinerCompte(); $("#c-msg").textContent = "Mot de passe effacé : il sera demandé dans la fenêtre du bot si besoin."; }
   catch(e){ $("#c-msg").textContent = (e.erreurs||["Erreur"]).join(" "); }
-});
-$("#c-copie").addEventListener("click", async () => {
-  $("#c-copie-msg").textContent = "Création…";
-  try{ const d = await api("/api/copie-ami", {}); $("#c-copie-msg").textContent = "Créé : " + d.chemin + " (" + d.fichiers + " fichiers, " + d.taille_mo + " Mo)."; }
-  catch(e){ $("#c-copie-msg").textContent = (e.erreurs||["Erreur"]).join(" "); }
 });
 
 /* ------------------------------------------------------------------ journal */
