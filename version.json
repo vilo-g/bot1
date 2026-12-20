@@ -1,10 +1,9 @@
 {
-  "version": 24,
+  "version": 25,
   "date": "20/12/2026",
   "nouveautes": [
-    "Canto programmé : chaque château a ses propres horaires. Clique sur un royaume ou un avant-poste : une fenêtre demande l'heure et la durée du 1er envoi, et d'un 2e si tu veux (par exemple le vert à 08:00 et 20:00, le feu à 10:00 seulement). Tes anciens réglages sont repris.",
-    "Canto programmé : dans la même fenêtre, tu peux choisir un ou plusieurs commandants pour ce château (par exemple 2;3). Ils emmènent les soldats les plus nombreux. S'ils sont tous partis ailleurs, les soldats attendent le premier qui revient.",
-    "Commandants en cas d'attaque : un ou plusieurs par monde, et maintenant aussi par avant-poste. S'ils sont tous partis ailleurs, les soldats attendent le premier qui revient s'il rentre au moins 2 minutes avant l'attaque ; sinon ils partent tout de suite avec un autre.",
-    "Défense et canto : s'il reste des soldats, le bot prend un commandant qu'aucun module n'utilise, puis un de Tours, puis un des autres modules si besoin."
+    "Tours au vert : le château de départ se choisit maintenant dans la page Tours. Dans la carte « Royaume vert », le bouton « Château de départ » ouvre une fenêtre : château principal ou avant-poste 1, 2 ou 3. Elle s'ouvre toute seule la première fois que tu coches le vert. Ton ancien choix est gardé.",
+    "Premier lancement : le bot ne s'arrête plus pour demander dans la console quel château utiliser au vert. Si tu ne choisis rien, il part du château principal. Si l'avant-poste choisi n'est pas sur ton compte, il te prévient et part du château principal.",
+    "Le même château sert au vert pour Tours lev max, Événements, Khan et Achats."
   ]
 }
