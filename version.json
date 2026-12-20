@@ -1,10 +1,10 @@
 {
-  "version": 23,
-  "date": "19/12/2026",
+  "version": 24,
+  "date": "20/12/2026",
   "nouveautes": [
-    "Canto programmé : un 2e envoi par jour, facultatif, avec son heure, sa durée et ses châteaux. Avec 08:00 et 20:00 pendant 12 h, les soldats sont à l'abri jour et nuit : le bot les rappelle puis les renvoie dès leur retour. Si tu joues à l'heure prévue, l'envoi part quand tu rends la main.",
-    "Commandants : jusqu'à 50 dans les modules qui en utilisent. Ceux qui ne sont pas débloqués sont laissés de côté avec un message d'erreur, et le module continue avec les autres.",
-    "Corbeaux de sang / étrangers : plus de distance à régler, le bot cherche toujours les 10 camps à moins de 20 cases.",
-    "Nouveau bouton « Bon à savoir » en haut de l'interface : ce que tu peux faire à la main pendant que le bot tourne, la pause, la défense, le canto et les problèmes courants."
+    "Canto programmé : chaque château a ses propres horaires. Clique sur un royaume ou un avant-poste : une fenêtre demande l'heure et la durée du 1er envoi, et d'un 2e si tu veux (par exemple le vert à 08:00 et 20:00, le feu à 10:00 seulement). Tes anciens réglages sont repris.",
+    "Canto programmé : dans la même fenêtre, tu peux choisir un ou plusieurs commandants pour ce château (par exemple 2;3). Ils emmènent les soldats les plus nombreux. S'ils sont tous partis ailleurs, les soldats attendent le premier qui revient.",
+    "Commandants en cas d'attaque : un ou plusieurs par monde, et maintenant aussi par avant-poste. S'ils sont tous partis ailleurs, les soldats attendent le premier qui revient s'il rentre au moins 2 minutes avant l'attaque ; sinon ils partent tout de suite avec un autre.",
+    "Défense et canto : s'il reste des soldats, le bot prend un commandant qu'aucun module n'utilise, puis un de Tours, puis un des autres modules si besoin."
   ]
 }
