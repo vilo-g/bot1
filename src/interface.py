@@ -110,6 +110,21 @@ def _commandants(v, erreurs):
         return None
 
 
+def _commandants_chateau(v, nom, erreurs):
+    """Module defense : un ou plusieurs commandants pour un chateau (2, "2;3" ou [2, 3]) -> liste ; vide ou faux -> None."""
+    if v in (None, "", []):
+        return None
+    try:
+        return tours.analyser_commandants(";".join(str(x) for x in v) if isinstance(v, list) else str(v))
+    except ValueError as e:
+        erreurs.append("%s : %s" % (nom, e))
+        return None
+
+
+def _nom_chateau(cle):
+    return "avant-poste " + cle[2:] if cle.startswith("ap") else tours.ROYAUMES[int(cle)]
+
+
 def _reglages_communs(src, nom, erreurs, b):
     """mode, presets ou cotes, cheval (+ distance des plumes) : communs aux deux modules."""
     mode = src.get("mode")
@@ -529,7 +544,7 @@ def normaliser_defense(data, ancienne=None):
             for cle in defense.cles_canto():
                 if not isinstance(recu.get(cle), list):
                     continue
-                nom = "Canto programmé, " + ("avant-poste " + cle[2:] if cle.startswith("ap") else tours.ROYAUMES[int(cle)])
+                nom = "Canto programmé, " + _nom_chateau(cle)
                 liste = []
                 for k in recu[cle]:
                     if not isinstance(k, dict) or k.get("heure") in (None, ""):     # heure vide = pas d'envoi
@@ -545,17 +560,16 @@ def normaliser_defense(data, ancienne=None):
                 elif len({k["heure"] for k in liste if isinstance(k["heure"], str)}) < len(liste):
                     erreurs.append(nom + " : les deux horaires ont la même heure.")
                 cc["chateaux"][cle] = liste
-            # commandant du canto de chaque chateau (facultatif) : un seul chateau par commandant
+            # commandants du canto de chaque chateau (facultatif) : jamais le meme pour deux chateaux
             cc["commandants"], co = {}, c.get("commandants") if isinstance(c.get("commandants"), dict) else {}
             for cle in cc["chateaux"]:
-                if co.get(cle) in (None, ""):
-                    continue
-                nom = "avant-poste " + cle[2:] if cle.startswith("ap") else tours.ROYAUMES[int(cle)]
-                n = _entier(co[cle], "Canto programmé, %s, commandant" % nom, 1, tours.NB_COMMANDANTS_MAX, erreurs)
-                if n is not None and n in cc["commandants"].values():
-                    erreurs.append("Canto programmé, %s : le commandant %d est déjà choisi pour un autre château." % (nom, n))
-                elif n is not None:
-                    cc["commandants"][cle] = n
+                l = _commandants_chateau(co.get(cle), "Canto programmé, %s, commandants" % _nom_chateau(cle), erreurs)
+                deja = sorted(set(l or []) & {p for x in cc["commandants"].values() for p in x})
+                if deja:
+                    erreurs.append("Canto programmé, %s : le commandant %s est déjà choisi pour un autre château."
+                                   % (_nom_chateau(cle), ";".join(map(str, deja))))
+                elif l:
+                    cc["commandants"][cle] = l
             if len(erreurs) == avant:
                 if cc["actif"] and not cc["chateaux"]:
                     erreurs.append("Canto programmé : choisis au moins un monde ou un avant-poste.")
@@ -566,12 +580,12 @@ def normaliser_defense(data, ancienne=None):
     mp = _entier(data.get("min_par_type", defense.MIN_PAR_TYPE), "Soldats minimum par type", 1, defense.SEUIL_MAX, erreurs)
     if mp is not None:
         cfg["min_par_type"] = mp
-    cr = {}
-    for k, v in (data.get("commandants_royaumes") or {}).items():
-        if str(k) in ("0", "1", "2", "3") and v not in (None, ""):
-            n = _entier(v, "Commandant prioritaire %s" % tours.ROYAUMES[int(k)], 1, 99, erreurs)
-            if n is not None:
-                cr[str(k)] = n
+    # 20/12 : en cas d'attaque, un ou plusieurs commandants par royaume et par avant-poste (le meme peut servir a plusieurs)
+    cr, recu = {}, data.get("commandants_royaumes") if isinstance(data.get("commandants_royaumes"), dict) else {}
+    for cle in defense.cles_canto():
+        l = _commandants_chateau(recu.get(cle), "Commandants en cas d'attaque, " + _nom_chateau(cle), erreurs)
+        if l:
+            cr[cle] = l
     cfg["commandants_royaumes"] = cr
     seuil = _entier(data.get("seuil"), "Nombre de soldats de l'attaque", 1, defense.SEUIL_MAX, erreurs)
     sp = _entier(data.get("secondes_porte", defense.SECONDES_PORTE), "Secondes avant l'arrivée (porte)", 5, 600, erreurs)

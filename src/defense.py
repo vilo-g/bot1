@@ -12,6 +12,8 @@ Reglages (interface, page Defense ; config.json rubrique "defense") :
     arrive, il applique la condition. Une attaque deja defendue le reste (les soldats sont peut-etre deja partis) ;
   - porte : option de secours payee en rubis - ouvrir la porte du chateau (les soldats ne sont pas tues) si l'attaque arrive
     dans moins de `secondes_porte` secondes (defaut 30) et que les soldats n'ont pas pu partir ;
+  - commandants_royaumes (20/12 : un ou plusieurs) : pour chaque royaume ("0" a "3") et chaque avant-poste du vert ("ap1" a
+    "ap3", sinon ceux du vert), les commandants qui emmenent les soldats en cas d'attaque, dans l'ordre. Voir "commandants" ;
   - reprise / reprise_secondes (04/12) : quand le joueur joue dans la fenetre du jeu (pause du lanceur), le module attend
     comme les autres (le joueur defend lui-meme, ou envoie ses soldats) ; mais une attaque qui APPARAIT pendant ce temps et
     arrive dans moins de `reprise_secondes` (defaut 60) est defendue par le bot : il reprend la main pour ce chateau
@@ -30,9 +32,13 @@ Fonctionnement :
       * envoi principal : le bot attend le retour de la derniere armee qui rentre au moins 2 min avant l'attaque, puis
         envoie tous les soldats d'un coup (au plus tard 2 min avant l'attaque) ;
       * rattrapage : les armees qui rentrent ensuite, jusqu'a 30 s avant l'attaque, repartent ensemble apres le retour de
-        la derniere d'entre elles (avec un commandant libre, d'abord celui d'une armee qui vient de rentrer) ;
+        la derniere d'entre elles ;
       * dans les 30 dernieres secondes : chaque armee qui rentre repart aussitot, une par une, avec son commandant.
     Porte (option) : seulement si un envoi echoue (commandant, refus du jeu), jamais pendant l'attente d'un retour.
+  - commandants (20/12, les memes regles pour une attaque et pour le canto programme) : ceux choisis pour le chateau d'abord,
+    avec les soldats les plus nombreux (10 types chacun) ; s'il reste des soldats, ceux qu'aucun module n'utilise, puis ceux du
+    module tours, puis ceux des autres modules. Aucun des commandants choisis n'est la : attendu s'il rentre au moins 2 min
+    avant l'attaque (canto : attendu aussi longtemps qu'il faut), sinon les soldats partent tout de suite avec un autre.
 Messages du jeu (capture du 08/11) : gam (attaque annoncee), gdi/ain (joueurs, alliance, temps de protection RPT),
 sdi (infos de soutien : soldats du chateau, commandants ; apres jca du chateau attaque, car sdi se lit dans le monde du
 dernier chateau ouvert), cds (envoi du soutien), mcm (rappel), mos (porte, 2 temps : prix
@@ -89,7 +95,8 @@ CONDITIONS_ENGINS = ("ou", "et")
 # 20/12 : chaque chateau a ses propres horaires, un ou deux par jour, chacun avec sa duree (8 h et 20 h pendant 12 h = 24 h
 # sur 24) : "canto": {"actif", "en_retard", "chateaux": {"0": [{"heure": "08:00", "duree": 12}, ...], "3": [...], "ap1": [...]}}
 # ("0" a "3" : chateau principal du royaume ; "ap1" a "ap3" : avant-postes du vert). "commandants": {"0": 2, ...} : celui qui
-# emmene les soldats les plus nombreux de ce chateau pour le canto (facultatif, un different par chateau).
+# emmene les soldats les plus nombreux de ce chateau pour le canto (facultatif ; un ou plusieurs, [2, 3], jamais le meme pour
+# deux chateaux).
 CANTO_DUREE_MAX = 12
 RELAIS_MARGE = ATTENTE_RETOURS + 180   # relais entre deux horaires : temps garde avant une vraie attaque, retour compris
 COMMANDANT_ABSENT = 120              # commandant du canto deja parti d'apres le jeu (code 256) : redemande toutes les 2 min
@@ -120,6 +127,34 @@ def heure_canto(c):
 
 def cles_canto():
     return [str(k) for k in sorted(ROYAUMES)] + ["ap%d" % n for n in AVANT_POSTES]
+
+
+def liste_commandants(v):
+    """Commandants choisis pour un chateau : [2, 3], ou un seul numero (reglages d'avant le 20/12)."""
+    return list(v) if isinstance(v, list) else [v] if isinstance(v, int) and not isinstance(v, bool) else []
+
+
+def commandants_valides(d, maxi):
+    """{chateau: numero ou [numeros]} : chateaux connus, numeros de 1 a maxi, jamais deux fois le meme pour un chateau."""
+    if not isinstance(d, dict):
+        return False
+    for cle, v in d.items():
+        l = liste_commandants(v)
+        if (cle not in cles_canto() or not isinstance(v, (int, list)) or isinstance(v, bool)
+                or not all(isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= maxi for n in l) or len(set(l)) < len(l)):
+            return False
+    return True
+
+
+def commandants_attaque(cfg, cle):
+    """Commandants choisis pour ce chateau en cas d'attaque, dans l'ordre. Avant-poste sans choix : ceux du vert."""
+    cr = cfg.get("commandants_royaumes") or {}
+    return liste_commandants(cr.get(cle)) or (liste_commandants(cr.get("0")) if cle.startswith("ap") else [])
+
+
+def texte_commandants(d):
+    """{"0": [2, 3], "ap1": 7} -> "vert 2;3, avant-poste 1 7"."""
+    return ", ".join("%s %s" % (nom_cle(x), ";".join(map(str, liste_commandants(d[x])))) for x in cles_canto() if liste_commandants(d.get(x)))
 
 
 def horaires_canto(c):
@@ -166,10 +201,10 @@ def canto_valide(c):
         if len({k["heure"] for k in l}) < len(l):
             return False
     co = c.get("commandants", {})
-    if not isinstance(co, dict) or len(set(map(str, co.values()))) < len(co):
+    if not commandants_valides(co, tours.NB_COMMANDANTS_MAX):
         return False
-    if not all(cle in cles_canto() and isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= tours.NB_COMMANDANTS_MAX
-               for cle, v in co.items()):
+    tous = [p for v in co.values() for p in liste_commandants(v)]
+    if len(set(tous)) < len(tous):                      # canto : chaque chateau a ses commandants a lui
         return False
     return not c.get("actif") or bool(h)
 
@@ -348,15 +383,9 @@ def config_valide(cfg):
             return False
         return (isinstance(s, int) and not isinstance(s, bool) and 1 <= s <= SEUIL_MAX and isinstance(p, bool)
                 and isinstance(sp, int) and not isinstance(sp, bool) and 5 <= sp <= 600 and isinstance(cr, dict)
-                and all(str(k).isdigit() and isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= 99 for k, v in cr.items()))
+                and commandants_valides(cr, 99))
     except (KeyError, TypeError, AttributeError):
         return False
-
-
-def commandant_prioritaire(cfg, kid):
-    """Numero du commandant choisi pour ce royaume (celui qui emmene le plus gros des soldats), ou None."""
-    v = (cfg.get("commandants_royaumes") or {}).get(str(kid))
-    return v if isinstance(v, int) else None
 
 
 def resume_config(cfg):
@@ -371,12 +400,12 @@ def resume_config(cfg):
               "puis celles qui rentrent ensuite repartent ensemble (jusqu'a 30 s avant), puis une par une avec leur commandant"]
     lignes.append("types de soldats a moins de %d : laisses au chateau ; 10 types au plus par commandant, les plus nombreux "
                   "d'abord" % cfg.get("min_par_type", MIN_PAR_TYPE))
-    cr = cfg.get("commandants_royaumes") or {}
+    cr = texte_commandants(cfg.get("commandants_royaumes") or {})
     if cr:
-        lignes.append("commandant prioritaire (emmene les soldats les plus nombreux, les autres completent) : "
-                      + ", ".join("%s %d" % (nom_monde(int(k)), v) for k, v in sorted(cr.items(), key=lambda kv: int(kv[0]))))
-    else:
-        lignes.append("commandants : ceux qu'aucun module n'utilise d'abord")
+        lignes.append("commandants en cas d'attaque (dans cet ordre, les soldats les plus nombreux d'abord ; attendus s'ils rentrent "
+                      "au moins 2 min avant l'attaque) : " + cr)
+    lignes.append("%s : commandants qu'aucun module n'utilise, puis ceux des tours, puis ceux des autres modules"
+                  % ("reste des soldats" if cr else "commandants"))
     if cfg["porte"]:
         lignes.append("porte ouverte (payee en rubis, %d au plus) si l'attaque arrive dans moins de %d s et que les soldats "
                       "n'ont pas pu partir" % (PRIX_PORTE_MAX, cfg.get("secondes_porte", SECONDES_PORTE)))
@@ -394,9 +423,7 @@ def resume_config(cfg):
                       % (" ; a ".join(texte_creneau(k) for k in creneaux(c)),
                          "canto tout de suite pour le temps qui reste" if c.get("en_retard") else "pas de canto a cet horaire"))
         if c.get("commandants"):
-            lignes.append("commandants du canto (attendus s'ils sont partis ; le reste des soldats part avec les commandants sans "
-                          "module, puis ceux des tours, puis les autres) : "
-                          + ", ".join("%s %d" % (nom_cle(x), c["commandants"][x]) for x in cles_canto() if x in c["commandants"]))
+            lignes.append("commandants du canto (attendus s'ils sont partis ailleurs) : " + texte_commandants(c["commandants"]))
     else:
         lignes.append("canto programme : non")
     return lignes
@@ -502,7 +529,8 @@ class ModuleDefense:
         self.cantos = {}                        # chateau -> canto en cours : {"debut", "fin", "rappel" (a rappeler puis renvoyer)}
         self.canto_fait = set()                 # (debut, chateau) deja traites (fait ou saute)
         self.canto_ecrit = None
-        self.attente_cmd = {}                   # chateau -> message d'attente du commandant du canto deja affiche
+        self.attente_cmd = {}                   # chateau -> retour annonce dans le message d'attente d'un commandant choisi
+        self.retour_inconnu = {}                # commandant -> libre_a mis au hasard (code 256 : parti, retour pas connu)
         self.partage.reservations[self.NOM_MODULE] = self.commandants_gardes
         self.fichier_canto = None if simulation else FICHIER_CANTO
         if not hasattr(self.partage, "royaumes_attaques"):
@@ -721,6 +749,7 @@ class ModuleDefense:
             l'attaque (au plus tard 2 min avant) ;
           - ensuite, seulement si des armees sont rentrees depuis : retours groupes jusqu'a 30 s avant l'attaque, puis
             chaque armee aussitot rentree, avec son commandant ;
+          - commandants choisis pour le chateau tous partis : le premier qui revient est attendu (_attend_commandant) ;
           - envoi rate : nouvel essai 20 s plus tard (3 s a moins d'1 min de l'attaque)."""
         arrivees = sorted(a["arrivee"] for a in liste)
         prochaine = next((x for x in arrivees if x > t), None)
@@ -729,7 +758,7 @@ class ModuleDefense:
         if cid in self.echecs and cid in self.verif:
             if self.verif[cid] + (REESSAI_PROCHE if prochaine - t <= 60 else VERIF_SOLDATS) > t:
                 return False, None, None
-            return not self._attend_commandant(cid, t), None, None
+            return self._attend_commandant(cid, t, self._au_plus_tard(prochaine)) is None, None, None
         principal = cid not in self.vide_a
         if principal and self.retours.get(cid, 0) > t and self._canto_seul(cid, t):
             return False, None, None                     # 19/12 : soldats rappeles pour le nouvel horaire, pas encore rentres
@@ -742,18 +771,21 @@ class ModuleDefense:
             if khan:
                 return False, None, None
         retours = [r for r in self.rentrees.values() if r["cid"] == cid and r["arrivee"] < arrivees[-1]]
-        sp = self.cfg.get("secondes_porte", SECONDES_PORTE)
-        limite = prochaine - (max(ATTENTE_RETOURS, sp + 10) if principal else FENETRE_FINALE)
+        limite = self._au_plus_tard(prochaine) if principal else prochaine - FENETRE_FINALE
         en_route = [r for r in retours if r["arrivee"] + DELAI_ARRIVEE > t and r["arrivee"] <= limite]
         attente = (len(en_route), max(r["arrivee"] for r in en_route), principal) if en_route and t < limite else None
         if principal:
-            return attente is None and not self._attend_commandant(cid, t), None, attente
+            return attente is None and self._attend_commandant(cid, t, limite) is None, None, attente
         rentres = [r for r in retours if self.vide_a[cid] < r["arrivee"] + DELAI_ARRIVEE <= t]
         if not rentres:
             return False, None, None
         if attente is not None:
             return False, None, attente
         return True, max(rentres, key=lambda r: r["arrivee"])["lid"], None
+
+    def _au_plus_tard(self, prochaine):
+        """Envoi principal : on n'attend plus rien (armees, commandant) a partir de 2 min avant l'attaque."""
+        return prochaine - max(ATTENTE_RETOURS, self.cfg.get("secondes_porte", SECONDES_PORTE) + 10)
 
     def _rappel_du(self, cid, t):
         if cid not in self.envois:
@@ -841,8 +873,8 @@ class ModuleDefense:
     def _canto_demarrer(self, c, cids, debut, fin, t):
         if self.canto_lance_a > debut + CANTO_GRACE and not c.get("en_retard"):
             suite = [k for k in creneaux(c) if set(cids) & set(chateaux_canto(k, self.chateaux.values()))]
-            self._noter("CANTO PROGRAMME de %s pas fait pour %s : le bot a ete lance apres l'heure (case « bot lance apres "
-                        "l'heure » pas cochee). Prochain : %s." % (hm(debut), ", ".join(self._nom_chateau(x) for x in cids),
+            self._noter("CANTO PROGRAMME de %s pas fait pour %s : le bot a ete lance apres l'heure (case 'bot lance apres "
+                        "l'heure' pas cochee). Prochain : %s." % (hm(debut), ", ".join(self._nom_chateau(x) for x in cids),
                                                                   time.strftime("%d/%m %H:%M", time.localtime(prochain_canto(suite, t)))))
             return
         cids = [x for x in cids if x not in self.cantos or self.cantos[x]["debut"] < debut]    # (relance : deja plus recent)
@@ -865,57 +897,92 @@ class ModuleDefense:
             self._noter("   soldats deja a l'abri (%s) : rappel, puis nouvel envoi des leur retour."
                         % ", ".join(self._nom_chateau(x) for x in relais))
 
+    # ------------------------------------------------------------------ commandants choisis (20/12)
+    def _debloques(self, liste):
+        nb = getattr(self.partage, "nb_commandants", None)
+        return [p for p in liste if nb is None or p <= nb]
+
+    def _commandants_attaque(self, cid):
+        """Commandants choisis pour ce chateau en cas d'attaque, dans l'ordre (pas debloques : ignores)."""
+        cle = next((x for x in cles_canto() if x.startswith("ap") and id_canto(x, self.chateaux.values()) == cid),
+                   str(self.chateaux[cid]["kid"]))
+        return self._debloques(commandants_attaque(self.cfg, cle))
+
     def _commandants_canto(self):
-        """({chateau: son commandant}, {chateau: choisi dans la fenetre du canto ?}) pour les chateaux du canto. Pas de choix : le
-        commandant prioritaire du royaume (page Defense), sauf s'il est choisi pour un autre chateau. Pas debloque : ignore."""
+        """({chateau: ses commandants}, {chateau: ceux choisis dans la fenetre du canto}) pour les chateaux du canto. Pas de choix
+        dans la fenetre : ceux d'une attaque, sauf ceux choisis pour le canto d'un autre chateau."""
         c = canto_cfg(self.cfg)
         if c is None:
             return {}, {}
-        nb, choisis, res = getattr(self.partage, "nb_commandants", None), {}, {}
+        choisis, res = {}, {}
         cids = {cle: id_canto(cle, self.chateaux.values()) for cle in horaires_canto(c)}
         for cle, v in (c.get("commandants") or {}).items():
-            if cids.get(cle) is not None and not (nb is not None and v > nb):
-                choisis[cids[cle]] = v
+            l = self._debloques(liste_commandants(v))
+            if cids.get(cle) is not None and l:
+                choisis[cids[cle]] = l
+        pris = {p for l in choisis.values() for p in l}
         for cid in cids.values():
             if cid is not None:
-                v = choisis.get(cid)
-                if v is None:
-                    v = commandant_prioritaire(self.cfg, self.chateaux[cid]["kid"])
-                    v = None if v in choisis.values() else v
-                if v is not None:
-                    res[cid] = v
+                l = choisis.get(cid) or [p for p in self._commandants_attaque(cid) if p not in pris]
+                if l:
+                    res[cid] = l
         return res, choisis
 
-    def _commandant_attendu(self, cid):
-        """Commandant choisi pour le canto de ce chateau et pas encore parti avec ses soldats, ou None."""
-        k = self.cantos.get(cid)
-        if k is None or self.horloge() >= k["fin"] or (self.envois.get(cid) and not k["rappel"]) or cid in self.vide_a and not k["rappel"]:
-            return None
-        return self._commandants_canto()[1].get(cid)
+    def _commandants_attendus(self, cid, t):
+        """Commandants choisis pour ce chateau tant qu'aucun soldat n'est parti : canto commence (choix de la fenetre du canto) ou
+        vraie attaque. Sinon []."""
+        if self._canto_seul(cid, t):
+            k = self.cantos[cid]
+            if t >= k["fin"] or not k["rappel"] and (self.envois.get(cid) or cid in self.vide_a):
+                return []
+            return self._commandants_canto()[1].get(cid, [])
+        if (self.envois.get(cid) or cid in self.vide_a or cid in self.couverts
+                or not any(a["cid"] == cid and not a.get("canto") and a["arrivee"] > t for a in self._actives(t))):
+            return []
+        return self._commandants_attaque(cid)
 
-    def _attend_commandant(self, cid, t):
-        """20/12 : le commandant choisi est parti ailleurs : le canto attend son retour (jamais pour une vraie attaque)."""
-        if not self._canto_seul(cid, t):
-            return False
-        pos = self._commandant_attendu(cid)
-        return pos is not None and self.partage.libre_a.get(pos, 0) > t
+    def _attend_commandant(self, cid, t, limite):
+        """Instant du retour a attendre avant d'envoyer les soldats de ce chateau, ou None. Si un seul des commandants choisis est
+        la, rien a attendre : il part tout de suite, le reste des soldats avec d'autres. Si aucun n'est la :
+          - canto : les soldats attendent le premier qui revient, aussi longtemps qu'il faut ;
+          - vraie attaque : seulement si son retour est connu et avant `limite` (2 min avant l'attaque)."""
+        canto = self._canto_seul(cid, t)
+        libre_a = self.partage.libre_a
+        retours = [libre_a.get(p, 0) for p in self._commandants_attendus(cid, t)
+                   if canto or self.retour_inconnu.get(p) != libre_a.get(p, 0)]
+        if not retours or min(retours) <= t or not canto and min(retours) > limite:
+            return None
+        return min(retours)
 
     def commandants_gardes(self):
-        """Partage : les autres modules ne prennent pas le commandant d'un canto commence tant qu'il n'est pas parti avec ses
-        soldats (sinon il repartirait en attaque avant chaque envoi)."""
-        return {p for p in (self._commandant_attendu(cid) for cid in self.cantos) if p is not None}
-
-    def _noter_attente_commandant(self, cid):
+        """Partage : les autres modules ne prennent pas les commandants choisis pour un chateau attaque, ou dont le canto a
+        commence, tant que ses soldats ne sont pas partis (sinon ils repartiraient en attaque avant chaque envoi)."""
         t = self.horloge()
-        if not self._attend_commandant(cid, t):
-            if self._commandant_attendu(cid) is None:       # parti, ou canto fini (entre deux essais : message garde)
-                self.attente_cmd.pop(cid, None)
+        cids = set(self.cantos) | {a["cid"] for a in self._actives(t)}
+        return {p for cid in cids for p in self._commandants_attendus(cid, t)}
+
+    def _noter_attente_commandant(self, cid, liste):
+        t = self.horloge()
+        siens = self._commandants_attendus(cid, t)
+        if not siens:                                      # partis, ou canto fini
+            self.attente_cmd.pop(cid, None)
             return
-        pos = self._commandant_attendu(cid)
-        retour = self.partage.libre_a[pos]
-        if self.attente_cmd.get(cid) is None or abs(self.attente_cmd[cid] - retour) > 600:
-            self._noter("   %s : canto : le commandant %d choisi est parti ailleurs : les soldats attendent son retour (%s au plus "
-                        "tard)." % (self._nom_chateau(cid), pos, "dans " + duree(retour - t)))
+        prochaine = min((a["arrivee"] for a in liste if a["arrivee"] > t), default=t)
+        retour = self._attend_commandant(cid, t, self._au_plus_tard(prochaine))
+        if retour is None or retour - t < 5:
+            return                                         # entre deux essais : message garde ; quelques secondes : pas de message
+        canto = self._canto_seul(cid, t)
+        if self.attente_cmd.get(cid) is None or abs(self.attente_cmd[cid] - retour) > (600 if canto else 60):
+            un = len(siens) == 1
+            qui = "le commandant %d choisi est parti ailleurs" % siens[0] if un else (
+                "les commandants %s choisis sont partis ailleurs" % ";".join(map(str, siens)))
+            if canto:
+                self._noter("   %s : canto : %s : les soldats attendent %s (dans %s au plus tard)."
+                            % (self._nom_chateau(cid), qui, "son retour" if un else "le premier qui revient", duree(retour - t)))
+            else:
+                self._noter("   %s : %s, %s dans %s, a temps avant l'attaque : les soldats l'attendent (en cas de retard, ils "
+                            "partent avec un autre)." % (self._nom_chateau(cid), qui, "retour" if un else "le premier revient",
+                                                         duree(retour - t)))
         self.attente_cmd[cid] = retour
 
     def _a_renvoyer(self, cid):
@@ -1018,7 +1085,7 @@ class ModuleDefense:
             envoyer, prefere, attente = self._decision(cid, liste, self.horloge())
             self._noter_attente(cid, attente)
             if attente is None:
-                self._noter_attente_commandant(cid)
+                self._noter_attente_commandant(cid, liste)
             if envoyer:
                 await self._mettre_a_l_abri(cid, max(a["arrivee"] for a in liste), premiere, prefere=prefere)
             reelles = [a["arrivee"] for a in liste if not a.get("canto")]
@@ -1050,6 +1117,8 @@ class ModuleDefense:
             del self.vide_a[cid]
         for cid in [c for c in self.attente_note if c not in par_chateau]:
             del self.attente_note[cid]
+        for cid in [c for c in self.attente_cmd if c not in par_chateau]:
+            del self.attente_cmd[cid]
         self.porte_note &= set(par_chateau)
         self.couverts &= {a["cid"] for a in self._actives(t)}
         self._canto(t)
@@ -1141,27 +1210,35 @@ class ModuleDefense:
         return meilleur
 
     # ------------------------------------------------------------------ envoi des soldats
-    def _commandants_libres(self, rep_sdi, kid, prefere=None, cid=None):
-        """Commandants libres, dans l'ordre d'utilisation. Numeros = ordre d'affichage du jeu.
-          - vraie attaque : celui de l'armee qui vient de rentrer (prefere), celui choisi pour ce royaume, ceux qu'aucun module
-            n'utilise, puis les autres (ceux des cantos d'autres chateaux en dernier) ;
-          - canto (20/12) : celui du chateau, ceux qu'aucun module n'utilise, ceux du seul module tours, puis ceux des autres
-            modules. Jamais celui du canto d'un autre chateau."""
+    def _commandants_libres(self, rep_sdi, cid, prefere=None, presse=False):
+        """Commandants libres, dans l'ordre d'utilisation (numeros = ordre d'affichage du jeu). 20/12 : memes regles pour une
+        attaque et pour le canto :
+          1. ceux choisis pour ce chateau, dans l'ordre ecrit ;
+          2. ceux qu'aucun module n'utilise ; 3. ceux du seul module tours ; 4. ceux des autres modules.
+        Ceux choisis pour un autre chateau passent apres les autres : a egalite pour une attaque (un commandant peut servir a
+        plusieurs mondes), en dernier pour le canto (ils partiraient pour des heures). Ceux choisis pour le CANTO d'un autre
+        chateau (ses soldats les attendraient) : en dernier pour une attaque, jamais pour un canto.
+        prefere : commandant de l'armee qui vient de rentrer (la, meme si son retour n'est pas encore note) ; a egalite il passe
+        devant, et dans les 30 dernieres secondes (presse) devant tous les autres."""
         t = self.horloge()
         cmds = tours.positions_commandants(rep_sdi)
         pris = {e["pos"] for liste in self.envois.values() for e in liste}
         modules = {p for liste in self.partage.commandants.values() for p in liste}
         autres = {p for nom, liste in self.partage.commandants.items() if nom != tours.ModuleTours.NOM_MODULE for p in liste}
-        cantos = self._commandants_canto()[0]
-        canto = cid is not None and self._canto_seul(cid, t)
-        prioritaire = cantos.get(cid) if canto else commandant_prioritaire(self.cfg, kid)
-        reserves = {p for x, p in cantos.items() if x != cid} - {prioritaire}
+        canto = self._canto_seul(cid, t)
+        effectifs, choisis = self._commandants_canto()
+        siens = effectifs.get(cid, []) if canto else self._commandants_attaque(cid)
+        reserves = {p for x, l in (effectifs if canto else choisis).items() if x != cid for p in l} - set(siens)
+        ailleurs = {p for x in self.chateaux if x != cid for p in self._commandants_attaque(x)} - set(siens)
         libres = [(pos, c) for pos, c in enumerate(cmds, 1)
                   if isinstance(c.get("ID"), int) and pos not in pris and not (canto and pos in reserves)
                   and (self.partage.libre_a.get(pos, 0) <= t or (prefere is not None and c["ID"] == prefere))]
-        libres.sort(key=lambda pc: (prefere is not None and pc[1]["ID"] != prefere, pc[0] != prioritaire, pc[0] in reserves,
-                                    (pc[0] in modules) + (canto and pc[0] in autres), pc[0]))
-        return libres
+
+        def ordre(pc):
+            pos, revenu = pc[0], prefere is not None and pc[1]["ID"] == prefere
+            return (presse and not revenu, siens.index(pos) if pos in siens else len(siens), pos in reserves,
+                    canto and pos in ailleurs, (pos in modules) + (pos in autres), pos in ailleurs, not revenu, pos)
+        return sorted(libres, key=ordre)
 
     async def _ouvrir_chateau(self, cid, kid):
         """Ouvre le chateau attaque (jca), comme le jeu quand on le choisit, avant de demander les infos de soutien (sdi). sdi ne
@@ -1217,7 +1294,8 @@ class ModuleDefense:
         interdits = [w for w, _ in tous if self.soldats[w] is not None and c["kid"] not in self.soldats[w]]
         n_total = sum(n for _, n in tous)
         heures = max(1, min(12, math.ceil((fin_attaque - self.horloge() + 600) / 3600)))
-        libres = self._commandants_libres(d, c["kid"], prefere, cid)
+        presse = premiere is not None and premiere - self.horloge() <= FENETRE_FINALE
+        libres = self._commandants_libres(d, cid, prefere, presse)
         if not libres:
             self._echec(cid, "commandant")
             self._noter("   IMPOSSIBLE : aucun commandant libre pour emmener les soldats de %s." % self._nom_chateau(cid))
@@ -1264,8 +1342,10 @@ class ModuleDefense:
                 essais += 1
                 if rep and rep[1] == tours.CODE_COMMANDANT_PRIS:       # deja parti (a la main, autre appareil...)
                     t = self.horloge()
-                    if self._canto_seul(cid, t) and pos == self._commandant_attendu(cid):
-                        self.partage.libre_a[pos] = t + COMMANDANT_ABSENT
+                    attendus = self._commandants_attendus(cid, t)
+                    canto = self._canto_seul(cid, t) and pos in attendus
+                    self.partage.libre_a[pos] = self.retour_inconnu[pos] = t + (COMMANDANT_ABSENT if canto else tours.COMMANDANT_PRIS)
+                    if canto and all(self.partage.libre_a.get(x, 0) > t for x in attendus):     # canto : aucun des siens n'est la
                         self._echec(cid, "commandant")
                         if cid not in self.attente_cmd:
                             self._noter("   %s : canto : le jeu dit que le commandant %d choisi est deja parti : les soldats "
@@ -1273,8 +1353,7 @@ class ModuleDefense:
                                         % (self._nom_chateau(cid), pos, duree(COMMANDANT_ABSENT)))
                         self.attente_cmd[cid] = t + COMMANDANT_ABSENT
                         return False
-                    self.partage.libre_a[pos] = t + tours.COMMANDANT_PRIS
-                    break
+                    break                                          # attaque : le suivant, tout de suite
                 if interdits and any(w in interdits for w, _ in armee):          # unite qui ne voyage pas sur ce monde
                     n_int = sum(n for w, n in reste if w in interdits)
                     reste = [wn for wn in reste if wn[0] not in interdits]
@@ -1439,14 +1518,16 @@ async def lanceur_demarrer(jeu, cfg, ressources, args, partage, sortie=print, li
         sortie("  - %s : %s" % (module._nom_chateau(c["id"]), "%s (%d,%d), a %.1f cases" % (cible[1]["nom"], cible[1]["x"], cible[1]["y"], cible[0])
                                 if cible else "AUCUN membre en protection sur ce monde"))
     c = canto_cfg(cfg)
-    if c and c.get("commandants"):                          # 20/12 : commandants du canto pas debloques
+    choisis = sorted({p for d in (cfg.get("commandants_royaumes") or {}, (c or {}).get("commandants") or {})
+                      for v in d.values() for p in liste_commandants(v)})
+    if choisis:                                             # 20/12 : commandants choisis (attaque, canto) pas debloques
         if partage.nb_commandants is None:
             partage.nb_commandants = await tours.lire_nb_commandants(jeu)
-        absents = tours.commandants_verrouilles(sorted(c["commandants"].values()), partage.nb_commandants)
+        absents = tours.commandants_verrouilles(choisis, partage.nb_commandants)
         if absents:
             partage.verrouilles[LANCEUR_NOM] = absents
-            sortie("ERREUR : commandant(s) du canto %s pas debloque(s) : ton compte a %d commandants. Les soldats partiront avec "
-                   "d'autres commandants." % (";".join(map(str, absents)), partage.nb_commandants))
+            sortie("ERREUR : commandant(s) %s pas debloque(s) : ton compte a %d commandants. Les soldats partiront avec d'autres "
+                   "commandants." % (";".join(map(str, absents)), partage.nb_commandants))
     if c:                                                   # 10/12 : canto programme
         t = time.time()
         for k in creneaux(c):
