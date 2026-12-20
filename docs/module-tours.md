@@ -65,11 +65,20 @@ connexion : « château courant ») et lit la réponse `jaa` : `gca.O.AP` = `[[r
 châteaux et avant-postes du compte (vérifié sur le journal : 7 entrées sur le compte de l'ancien test, dont 2 au royaume 0 et
 2 à Berimond, royaume 4, écarté). La réponse n'est acceptée que si elle contient `gui` (les données du compte) : la même
 commande pour le château d'un autre joueur renvoie la liste de CE joueur.
-- un seul château dans le royaume : pris automatiquement ;
-- plusieurs : question numérotée (stricte), choix mémorisé par identifiant dans `config.json` (`chateaux`), redemandé seulement
-  si ce château n'existe plus ;
+- sables, glacier, feu : le château du royaume ;
+- vert : le château choisi dans l'interface (20/12, page Tours, carte « Royaume vert », bouton « Château de départ ») : le
+  château principal ou l'avant-poste 1, 2 ou 3 (type 4, numérotés du plus ancien au plus récent, comme pour le recrutement et le
+  canto). Enregistré dans `config.json` : `"chateaux": {"0": "principal" | "ap1" | "ap2" | "ap3"}` (rubrique `tours`). La fenêtre
+  s'ouvre toute seule la première fois que le vert est coché ;
+- **aucune question dans la console** (avant le 20/12, le bot attendait une réponse au premier lancement) : sans choix, le bot
+  part du château principal et le dit si le compte a des avant-postes ; avant-poste choisi mais absent du compte :
+  `ERREUR DE REGLAGE : avant-poste 3 choisi au vert mais le compte n'en a que 2. Le bot part du chateau principal...` ;
+- ancien choix fait dans la console (identifiant du château) : toujours valable, jusqu'à un nouveau choix dans l'interface ;
+- le même château sert au vert pour Tours lev max, Événements, Khan et Achats ;
 - royaume choisi sans château : arrêt avec un message clair ;
 - liste illisible (le serveur ne répond pas) : secours = coordonnées demandées une fois par royaume (`chateaux_manuels`).
+Le château principal et les avant-postes du vert sont notés à chaque lancement dans `captures/chateaux.json` (tous les modules
+qui lisent cette liste) : l'interface affiche leurs coordonnées et grise les avant-postes absents.
 Le bot affiche `CHATEAUX DE DEPART` avec ce qu'il a retenu avant de commencer.
 
 ## Plusieurs royaumes

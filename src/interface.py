@@ -220,7 +220,17 @@ def normaliser_tours(data, ancienne=None):
         erreurs.append("Vente des héros : oui ou non.")
     else:
         cfg["vente_heros"] = heros
-    cfg.setdefault("chateaux", {})
+    # 20/12 : chateau de depart du vert (avant : demande dans la console au premier lancement) ; rien = chateau principal
+    ch = dict(ancienne["chateaux"]) if isinstance(ancienne.get("chateaux"), dict) else {}
+    if isinstance(data.get("chateaux"), dict):
+        depart = data["chateaux"].get("0")
+        if depart in (None, ""):
+            ch.pop("0", None)
+        elif depart in tours.DEPARTS_VERT or depart == ch.get("0"):      # identifiant : choisi dans la console avant, garde
+            ch["0"] = depart
+        else:
+            erreurs.append("Royaume vert, château de départ : le château principal ou un avant-poste (1 à 3).")
+    cfg["chateaux"] = ch
     cfg.setdefault("niveau_min", 0)
     cfg.setdefault("vagues_base", tours.NB_VAGUES_BASE)
     cfg.setdefault("avec_bonus", False)
@@ -665,13 +675,15 @@ def catalogue_recrutement():
     return res
 
 
-def avant_postes_connus():
-    """Avant-postes du compte vus par le bot (captures/chateaux.json, ecrit au lancement du module recrutement)."""
+def chateaux_connus():
+    """Chateaux du vert vus par le bot (captures/chateaux.json, ecrit au lancement des modules) : {"principal": {"x","y","id"}
+    ou None, "avant_postes": [{"n","x","y","id"}]}, ou None avant le premier lancement."""
     try:
-        with open(recrutement.FICHIER_CHATEAUX, encoding="utf-8") as f:
+        with open(tours.FICHIER_CHATEAUX, encoding="utf-8") as f:
             d = json.load(f)
-        return [a for a in d.get("avant_postes") or [] if isinstance(a, dict) and a.get("n") in recrutement.AVANT_POSTES]
-    except (OSError, ValueError, AttributeError):
+        return {"principal": d.get("principal") if isinstance(d.get("principal"), dict) else None,
+                "avant_postes": [a for a in d.get("avant_postes") or [] if isinstance(a, dict) and a.get("n") in tours.AVANT_POSTES]}
+    except (OSError, ValueError, AttributeError, TypeError):
         return None
 
 
@@ -685,7 +697,7 @@ def normaliser_recrutement(data, ancienne=None):
     roy = data.get("royaumes", [])
     aps = data.get("avant_postes", [])
     if (not isinstance(roy, list) or not all(isinstance(k, int) and k in tours.ROYAUMES for k in roy)
-            or not isinstance(aps, list) or not all(isinstance(n, int) and n in recrutement.AVANT_POSTES for n in aps)):
+            or not isinstance(aps, list) or not all(isinstance(n, int) and n in tours.AVANT_POSTES for n in aps)):
         raise ErreurSaisie(["Royaumes ou avant-postes invalides."])
     if not roy and not aps:
         raise ErreurSaisie(["Choisis au moins un royaume ou un avant-poste."])
@@ -1136,6 +1148,7 @@ def tout_etat():
     tout = tours.lire_config()
     tout = tout if isinstance(tout, dict) else {}
     prix = achats.prix_engins() if os.path.exists(tours.FICHIER_ITEMS) else {w: p for w, (_, _, p) in achats.ENGINS.items()}
+    connus = chateaux_connus()
     return {"config": {"tours": tout.get("tours"), "forteresses": tout.get(forteresses.RUBRIQUE), "lanceur": tout.get(bot.RUBRIQUE),
                        "achats": tout.get(achats.RUBRIQUE), "defense": tout.get(defense.RUBRIQUE),
                        "transferts": tout.get(transferts.RUBRIQUE), "recrutement": tout.get(recrutement.RUBRIQUE),
@@ -1173,7 +1186,8 @@ def tout_etat():
                        "niveaux_max_mondes": {str(k): v for k, v in montee.NIVEAUX_MAX.items()},
                        "passes": [[c, montee.NOMS_PASSES[c]] for c in montee.PASSES]},
             "materiaux": catalogue_materiaux(),
-            "recrutement": dict(catalogue_recrutement(), avant_postes=avant_postes_connus(), fetes=liste_fetes()),
+            "recrutement": dict(catalogue_recrutement(), avant_postes=(connus or {}).get("avant_postes"), fetes=liste_fetes()),
+            "chateaux": connus,
             "prix_porte_max": defense.PRIX_PORTE_MAX,
             "engins": [{"id": w, "nom": achats.NOMS_ENGINS[w], "prix": prix[w],
                         "image": "images/engins/%d.png" % w if os.path.exists(os.path.join(DOSSIER_IMAGES, "engins", "%d.png" % w)) else None}

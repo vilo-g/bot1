@@ -39,7 +39,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import combat  # noqa: E402
 import tours   # noqa: E402
 from tours import (ArretModule, CibleEnAttente, PlusDeSoldats, ROYAUMES, demander, analyser_commandants,  # noqa: E402
-                   analyser_mode, analyser_cotes, analyser_cheval, analyser_entier_positif, analyser_numero,
+                   analyser_mode, analyser_cotes, analyser_cheval, analyser_entier_positif,
                    analyser_oui_non, duree)
 
 T = tours.T

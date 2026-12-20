@@ -41,7 +41,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import tours   # noqa: E402
-from tours import ArretModule, ROYAUMES, duree  # noqa: E402
+from tours import ArretModule, AVANT_POSTES, ROYAUMES, avant_postes, duree, noter_chateaux  # noqa: E402
 
 T = tours.T
 RUBRIQUE = "recrutement"
@@ -64,7 +64,6 @@ PAUSE = 3600                    # verification de chaque chateau au lancement pu
                                 # c'etait inutile, aucune place ne se libere en 5 min)
 PAUSE_REFUS = 900               # file refusee (ressources, pieces...) : laissee de cote 15 min
 TYPE_AIDE = 6                   # ahr T=6 : aide au recrutement
-TYPES_PRINCIPAUX = (1, 12)      # chateau principal (grand empire) / chateau d'un royaume
 # noms affiches (interface, journal) ; un type absent garde son nom du jeu
 NOMS = {"MeadRanger": "Valkyrie pisteuse", "MeadShieldMaiden": "Vierge au bouclier", "MeadBow": "Valkyrie franc-tireuse",
         "MeadMace": "Protecteur du nord", "RelicShortBow": "Guerrier a arc court relique", "RelicAxe": "Guerrier a hache relique",
@@ -79,11 +78,6 @@ def nom_type(t):
 
 def nom_monde(kid):
     return ROYAUMES.get(kid, "royaume %s" % kid)
-
-
-AVANT_POSTES = (1, 2, 3)        # avant-postes du grand empire (vert), numerotes par ordre de creation (identifiant)
-TYPE_AVANT_POSTE = 4
-FICHIER_CHATEAUX = os.path.join(tours.DOSSIER_CAPTURES, "chateaux.json")
 
 
 def cle_ap(n):
@@ -986,28 +980,8 @@ def lanceur_ressources(cfg, sortie=print):
 
 def chateaux_principaux(chateaux, royaumes):
     """Chateau principal de chaque royaume choisi (a defaut : le premier chateau du royaume)."""
-    res = {}
-    for kid in royaumes:
-        du_royaume = [c for c in chateaux if c["kid"] == kid]
-        principaux = [c for c in du_royaume if c.get("type") in TYPES_PRINCIPAUX]
-        if principaux or du_royaume:
-            res[kid] = (principaux or du_royaume)[0]
-    return res
-
-
-def avant_postes(chateaux):
-    """Avant-postes du grand empire, du plus ancien au plus recent (identifiant croissant)."""
-    return sorted((c for c in chateaux if c["kid"] == 0 and c.get("type") == TYPE_AVANT_POSTE), key=lambda c: c["id"])
-
-
-def noter_chateaux(chateaux, fichier=None):
-    """Pour l'interface : avant-postes du compte (coordonnees affichees sur la page Recrutement)."""
-    try:
-        with open(fichier or FICHIER_CHATEAUX, "w", encoding="utf-8") as f:
-            json.dump({"avant_postes": [{"n": i + 1, "x": c["x"], "y": c["y"], "id": c["id"]}
-                                        for i, c in enumerate(avant_postes(chateaux))]}, f)
-    except OSError:
-        pass
+    res = {kid: tours.chateau_principal(chateaux, kid) for kid in royaumes}
+    return {kid: c for kid, c in res.items() if c is not None}
 
 
 async def lanceur_demarrer(jeu, cfg, ressources, args, partage, sortie=print, lire=None):
@@ -1015,8 +989,7 @@ async def lanceur_demarrer(jeu, cfg, ressources, args, partage, sortie=print, li
     chateaux, _ = await defense.lire_compte(jeu)
     if not chateaux:
         raise ArretModule("Module recrutement : liste de tes chateaux illisible.")
-    if not args.simulation:
-        noter_chateaux(chateaux)
+    noter_chateaux(chateaux)
     choisis = chateaux_principaux(chateaux, cfg.get("royaumes") or [])
     aps = avant_postes(chateaux)
     for n in cfg.get("avant_postes") or []:
