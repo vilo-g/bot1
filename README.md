@@ -53,8 +53,7 @@ le dossier, ou autoriser python.exe dans la protection contre les ransomwares).
 ## Règles de confidentialité
 
 - `captures/` et `profil-chrome/` sont privés : ne jamais les envoyer ni les partager (`captures/identifiants.json` contient
-  ton mot de passe chiffré). Pour donner le bot à un ami : interface, page Compte, « Créer la copie pour un ami ».
-  `profil-chrome/` garde ta session de jeu.
+  ton mot de passe chiffré). `profil-chrome/` garde ta session de jeu : n'envoie jamais ton dossier `bot`.
 - `observer.py` masque l'identifiant, le mot de passe et les jetons avant d'écrire.
   Avant d'envoyer un extrait quelque part, ouvre-le dans le Bloc-notes et cherche `"PW"` :
   tu dois lire `XXXX(longueur ...)`.
