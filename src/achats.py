@@ -347,9 +347,9 @@ def lanceur_ressources(cfg, sortie=print):
 
 
 async def lanceur_demarrer(jeu, cfg, ressources, args, partage, sortie=print, lire=None):
-    # chateau de depart de chaque royaume : celui deja choisi pour les tours (sinon il est demande une fois)
+    # chateau de depart de chaque royaume : le meme que pour les tours (au vert : choisi dans la page Tours, 20/12)
     base = dict(cfg)
-    base["chateaux"] = dict((tours.lire_config().get("tours") or {}).get("chateaux") or {}, **(cfg.get("chateaux") or {}))
+    base["chateaux"] = dict(cfg.get("chateaux") or {}, **((tours.lire_config().get("tours") or {}).get("chateaux") or {}))
     sources = await tours.determiner_sources(jeu, base, sortie, lire, rubrique=RUBRIQUE)
     sortie("")
     sortie("CHATEAUX OU ARRIVENT LES ACHATS :")

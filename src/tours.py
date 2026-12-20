@@ -13,7 +13,8 @@ Questions : 1) commandants (ex. 1;3;4;6)   2) preselections (P) ou remplissage a
             d'une distance)   7) royaumes a attaquer (ex. 3 ou 1;3 ou 0;2;3)   8) rayon de recherche.
 
 Les chateaux (avant-postes) de depart sont lus automatiquement sur le compte pour chaque royaume (le serveur envoie
-leur liste) : plus aucune coordonnee a taper. Le bot se connecte (session.py), scanne les tours libres autour du
+leur liste) : plus aucune coordonnee a taper ; au vert, l'avant-poste de depart se choisit dans l'interface (sinon :
+chateau principal). Le bot se connecte (session.py), scanne les tours libres autour du
 chateau de chaque royaume choisi, et attaque TOUJOURS la tour libre la plus proche, tous royaumes confondus, avec
 le premier commandant libre (les commandants sont partages entre les royaumes). Il se deconnecte proprement a
 l'arret (Ctrl+C).
@@ -222,7 +223,12 @@ RETARDS_GARDES = 9             # retards du jeu retenus (mediane)
 CARTE_APRES = 15                # la carte n'est relue (prise par un autre joueur ?) qu'apres 15 s de refus, puis toutes les 30 s
 ESSAIS_RAPIDES_MAX = 240        # ... pendant 4 min au plus, puis 1 min, 5, 15, 30 min comme les autres refus
 PAUSE_SANS_STOCK = 300          # secondes pendant lesquelles un royaume sans soldat 216 est laisse de cote
-TYPES_CHATEAU = {1: "chateau", 12: "avant-poste"}   # types vus dans la liste des chateaux du compte (autres : "type N")
+TYPES_CHATEAU = {1: "chateau", 4: "avant-poste", 12: "avant-poste"}   # types vus dans la liste des chateaux du compte (autres : "type N")
+TYPES_PRINCIPAUX = (1, 12)      # chateau principal (grand empire) / chateau d'un royaume
+TYPE_AVANT_POSTE = 4            # avant-poste du grand empire (vert)
+AVANT_POSTES = (1, 2, 3)        # numerotes par ordre de creation (identifiant)
+DEPARTS_VERT = ("principal", "ap1", "ap2", "ap3")   # chateau de depart du vert, choisi dans l'interface (page Tours, 20/12)
+FICHIER_CHATEAUX = os.path.join(DOSSIER_CAPTURES, "chateaux.json")     # chateaux du vert vus au dernier lancement (interface)
 
 
 JOURNAL_DEFAUT = object()     # journal = fichier par defaut (None = pas de journal)
@@ -419,13 +425,6 @@ def preselections_valides(liste):
             and all(isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= NB_PRESELECTIONS_MAX for n in liste))
 
 
-def analyser_numero(texte):
-    n = _entier(texte)
-    if n is None or n < 1:
-        raise ValueError("Ecris un numero entier >= 1 (chiffres seulement).")
-    return n
-
-
 def analyser_chateau(texte):
     morceaux = texte.split()
     x, y = (_entier(m) for m in morceaux) if len(morceaux) == 2 else (None, None)
@@ -593,7 +592,8 @@ def assistant_config(lire=None, sortie=print, ancienne=None):
     sortie("[B] ROYAUMES A ATTAQUER")
     sortie("    Dans quels royaumes attaquer les tours ?   0 = vert, 1 = sables, 2 = glacier, 3 = feu")
     sortie("    Ecris les numeros separes par des ';'.   Exemples :  3   ou   1;3   ou   0;2;3")
-    sortie("    Tes chateaux / avant-postes sont lus tout seuls sur ton compte (rien a taper). Le bot attaque")
+    sortie("    Tes chateaux / avant-postes sont lus tout seuls sur ton compte (rien a taper). Au vert, le bot part du")
+    sortie("    chateau principal, ou de l'avant-poste choisi dans l'interface (page Tours). Il attaque")
     sortie("    toujours la tour libre la PLUS PROCHE, tous royaumes confondus, avec le premier commandant libre.")
     sortie("    Les reglages (mode, soldats, cheval, rayon...) te seront demandes royaume par royaume.")
     anc = ancienne.get("royaumes") or ([ancienne["royaume"]] if ancienne.get("royaume") in ROYAUMES else None)
@@ -896,13 +896,59 @@ async def lire_chateaux(jeu, sortie=print, essais=2):
 
 
 def nom_chateau(c):
-    return "%s (%d,%d)" % (TYPES_CHATEAU.get(c["type"], "type %s" % c["type"]), c["x"], c["y"])
+    return "%s%s (%d,%d)" % (TYPES_CHATEAU.get(c["type"], "type %s" % c["type"]), " %d" % c["ap"] if c.get("ap") else "", c["x"], c["y"])
+
+
+def chateau_principal(chateaux, kid):
+    """Chateau principal du royaume (a defaut : le premier chateau du royaume), ou None."""
+    du = [c for c in chateaux if c["kid"] == kid]
+    return next((c for c in du if c.get("type") in TYPES_PRINCIPAUX), du[0] if du else None)
+
+
+def avant_postes(chateaux):
+    """Avant-postes du grand empire, du plus ancien au plus recent (identifiant croissant)."""
+    return sorted((c for c in chateaux if c["kid"] == 0 and c.get("type") == TYPE_AVANT_POSTE), key=lambda c: c["id"])
+
+
+def noter_chateaux(chateaux, fichier=None):
+    """Pour l'interface : chateau principal et avant-postes du vert (coordonnees affichees dans les pages)."""
+    p = chateau_principal(chateaux, 0)
+    d = {"principal": {k: p[k] for k in ("x", "y", "id")} if p else None,
+         "avant_postes": [{"n": i, "x": c["x"], "y": c["y"], "id": c["id"]} for i, c in enumerate(avant_postes(chateaux), 1)]}
+    try:
+        with open(fichier or FICHIER_CHATEAUX, "w", encoding="utf-8") as f:
+            json.dump(d, f)
+    except OSError:
+        pass
+
+
+def chateau_depart(chateaux, kid, choix=None):
+    """-> (chateau de depart du royaume, message ou None). choix : "principal" ; "ap1" a "ap3" (avant-poste du vert) ; un
+    identifiant (choisi dans la console avant le 20/12) ; None : pas encore choisi. Pas de choix, ou choix absent du compte :
+    chateau principal, avec un message. Le bot ne demande jamais rien (avant, il attendait une reponse dans la console)."""
+    aps = avant_postes(chateaux) if kid == 0 else []
+    for n, c in enumerate(aps, 1):
+        if choix == "ap%d" % n or str(c["id"]) == str(choix):
+            return dict(c, ap=n), None
+    c = next((c for c in chateaux if c["kid"] == kid and str(c["id"]) == str(choix)), None)
+    if c is not None:
+        return dict(c), None
+    p = dict(chateau_principal(chateaux, kid))
+    if choix == "principal" or choix is None and not aps:
+        return p, None
+    if choix is None:
+        return p, ("Tu as %d avant-poste(s) au vert : le bot part du chateau principal. Pour changer : interface, page Tours, "
+                   "royaume vert." % len(aps))
+    quoi = "avant-poste %s choisi au vert mais le compte n'en a %s" % (
+        choix[2:], "que %d" % len(aps) if aps else "aucun") if choix in DEPARTS_VERT else (
+        "le chateau choisi pour le royaume %s n'est plus sur le compte" % ROYAUMES[kid])
+    return p, "ERREUR DE REGLAGE : %s. Le bot part du chateau principal%s." % (
+        quoi, " ; corrige la page Tours, royaume vert" if kid == 0 else "")
 
 
 async def determiner_sources(jeu, cfg, sortie, lire, memoriser=True, rubrique="tours"):
     """Chateau de depart de chaque royaume choisi : {kid: {"x","y","id"(si lu sur le compte),"type"}}.
-    - un seul chateau dans le royaume : pris automatiquement ;
-    - plusieurs : le joueur choisit UNE fois (choix memorise dans config.json, rubrique chateaux, par identifiant) ;
+    - le chateau principal du royaume ; au vert, celui choisi dans l'interface (page Tours) : voir chateau_depart ;
     - liste illisible : coordonnees demandees une fois par royaume (secours, memorisees)."""
     chateaux = await lire_chateaux(jeu, sortie)
     sources, change = {}, False
@@ -911,6 +957,8 @@ async def determiner_sources(jeu, cfg, sortie, lire, memoriser=True, rubrique="t
         sortie("")
         sortie("Je n'ai pas pu lire la liste de tes chateaux sur le compte : j'ai besoin de leurs coordonnees")
         sortie("(une seule fois, elles sont ensuite memorisees).")
+    else:
+        noter_chateaux(chateaux)
     for kid in cfg["royaumes"]:
         nom = "%s (%s)" % (kid, ROYAUMES[kid])
         if chateaux is None:
@@ -921,33 +969,16 @@ async def determiner_sources(jeu, cfg, sortie, lire, memoriser=True, rubrique="t
                 change = True
             sources[kid] = {"x": man[str(kid)][0], "y": man[str(kid)][1]}
             continue
-        dispo = [c for c in chateaux if c["kid"] == kid]
-        if not dispo:
+        if not any(c["kid"] == kid for c in chateaux):
             raise ArretModule("Tu n'as aucun chateau ni avant-poste dans le royaume %s sur ce compte. "
                               "Relance avec --reconfigurer et retire ce royaume." % nom)
-        choisi = next((c for c in dispo if str(c["id"]) == str(cfg["chateaux"].get(str(kid)))), None)
-        if choisi is None and len(dispo) == 1:
-            choisi = dispo[0]
-        if choisi is None:
+        sources[kid], message = chateau_depart(chateaux, kid, cfg["chateaux"].get(str(kid)))
+        if message:
             sortie("")
-            sortie("Royaume %s : tu as %d chateaux. Duquel partent les attaques ? (choix memorise)" % (nom, len(dispo)))
-            for i, c in enumerate(dispo, 1):
-                sortie("    %d) %s" % (i, nom_chateau(c)))
-
-            def _num(texte, n=len(dispo)):
-                v = analyser_numero(texte)
-                if v > n:
-                    raise ValueError("Ecris un numero entre 1 et %d." % n)
-                return v
-            choisi = dispo[await demander_async(lire, sortie, "    > ", _num) - 1]
-            cfg["chateaux"][str(kid)] = choisi["id"]
-            change = True
-        sources[kid] = dict(choisi)
-    if change and memoriser:       # on ne memorise que les choix de chateau (pas les options de la ligne de commande)
+            sortie(message)
+    if change and memoriser:       # on ne memorise que les coordonnees saisies (pas les options de la ligne de commande)
         stocke = dict(lire_config().get(rubrique) or cfg)
-        stocke["chateaux"] = cfg["chateaux"]
-        if "chateaux_manuels" in cfg:
-            stocke["chateaux_manuels"] = cfg["chateaux_manuels"]
+        stocke["chateaux_manuels"] = cfg["chateaux_manuels"]
         memoriser_config(stocke, rubrique=rubrique)
     return sources
 

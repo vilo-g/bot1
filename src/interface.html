@@ -170,6 +170,18 @@ input.faux{border-color:var(--err)}
 .tete-modal{display:flex;align-items:flex-start;gap:12px;margin-bottom:16px}.tete-modal h2{margin:0;font-size:17px}
 .tete-modal .fermer{all:unset;cursor:pointer;margin-left:auto;width:32px;height:32px;border-radius:9px;display:grid;place-items:center;font-size:20px;color:var(--muted);background:var(--panel2)}
 .tete-modal .fermer:hover{color:var(--text)}
+/* château de départ du vert (page Tours) */
+.avec-depart{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:18px;align-items:center}.avec-depart>div{display:grid;gap:18px}
+.depart{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:12px;padding:14px;border:1px solid var(--c);border-radius:12px;background:linear-gradient(135deg,color-mix(in srgb,var(--c) 16%,transparent),var(--panel2) 70%);transition:.12s}
+.depart:hover{background:linear-gradient(135deg,color-mix(in srgb,var(--c) 28%,transparent),var(--panel2) 80%)}
+.depart .drapeau{flex:none;width:34px;height:34px;border-radius:9px;display:grid;place-items:center;font-weight:700;font-size:13px;background:color-mix(in srgb,var(--c) 22%,transparent);color:var(--c)}
+.depart .infos{flex:1;min-width:0}.depart b,.depart small{display:block}.depart small{color:var(--muted);font-size:12px}.depart small.alerte{color:#ff8e7e}
+.depart .changer{color:var(--accent);font-size:12.5px}
+.depart:focus-visible,.modal-depart .royaume:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.modal.modal-depart{max-width:520px}.modal-depart .royaumes{grid-template-columns:1fr 1fr}
+.modal-depart .royaume{font:inherit;color:inherit;text-align:left}.modal-depart .royaume small{display:block}
+@media (max-width:1150px){.avec-depart{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:480px){.modal-depart .royaumes{grid-template-columns:1fr}}
 /* horaires du canto d'un château */
 .modal.modal-canto{max-width:520px}
 .modal-canto h3{margin:16px 0 8px;font-size:15px}
@@ -758,7 +770,7 @@ body.sans-defilement{overflow:hidden}
         </div>
         <div class="carte">
           <h2>Royaumes</h2>
-          <p class="aide">Les engins arrivent dans le château de départ de chaque royaume (le même que pour les tours).</p>
+          <p class="aide">Les engins arrivent dans le château de départ de chaque royaume (le même que pour les tours ; au vert, il se choisit dans la page Tours).</p>
           <div class="royaumes" id="a-royaumes"></div>
           <div id="a-parts"></div>
         </div>
@@ -1029,7 +1041,7 @@ function defautFort(){ return {mode:"auto", cotes:"L", cheval:"F", distance_plum
 function chargerFormulaires(){
   const ct = serveur.config.tours || {}, cf = serveur.config.forteresses || {};
   etat.tours = {commandants: cmdTexte(ct.commandants), royaumes:[...(ct.royaumes||[])], reglages:{}, achat_echelles: !!ct.achat_echelles, deplacement_accelere: !!ct.deplacement_accelere, remplir_cour: !!ct.remplir_cour,
-                vente_equipement: [...(ct.vente_equipement || [])], vente_heros: ct.vente_heros !== false};
+                vente_equipement: [...(ct.vente_equipement || [])], vente_heros: ct.vente_heros !== false, chateaux: {...(ct.chateaux || {})}};
   for(const k of [0,1,2,3]) etat.tours.reglages[k] = reglTours((ct.reglages||{})[k]);
   etat.forteresses = {commandants: cmdTexte(cf.commandants), royaumes:[...(cf.royaumes||[])], reglages:{},
     reserve: Object.assign({secondes:0, max:1}, cf.reserve || {})};
@@ -1118,6 +1130,53 @@ function dessinerVente(){
     : "Vendu : " + ch.join(", ") + (s.vente_heros ? " (pièces et héros)" : " (pièces seulement, héros gardés)")
       + (garde.length ? ". Gardé : " + garde.join(", ") + "." : ". Attention : toutes les raretés sont cochées.");
 }
+// 20/12 : château de départ du vert, choisi ici (avant : demandé dans la console au premier lancement, ce qui bloquait le bot)
+const DEPARTS = ["principal", "ap1", "ap2", "ap3"];
+const nomDepart = cle => cle === "principal" ? "Château principal" : "Avant-poste " + cle.slice(2);
+function departVert(){          // clé choisie (rien : le principal) ; ancien choix fait dans la console : retrouvé parmi les châteaux vus, sinon null
+  const v = etat.tours.chateaux[0] ?? "principal", c = serveur.chateaux || {};
+  if(DEPARTS.includes(v)) return v;
+  const a = (c.avant_postes || []).find(x => x.id === v);
+  return a ? "ap" + a.n : c.principal && c.principal.id === v ? "principal" : null;
+}
+function lieuDepart(cle){       // {texte, absent} : coordonnées vues au dernier lancement du bot
+  const c = serveur.chateaux, l = !c ? null : cle === "principal" ? c.principal : c.avant_postes.find(x => "ap" + x.n === cle);
+  return {texte: l ? "(" + l.x + "," + l.y + ")" : c && cle !== "principal" ? "pas sur le compte" : "", absent: !!c && cle !== "principal" && !l};
+}
+const tetePoste = cle => cle === "principal" ? drapeau(0) : cle ? "AP" + cle.slice(2) : "?";
+function boutonDepart(){
+  const cle = departVert(), lieu = cle ? lieuDepart(cle) : {texte:"son nom s'affichera au prochain lancement du bot"};
+  return el("button",{type:"button", class:"depart", id:"t-depart", "aria-haspopup":"dialog", onclick:ouvrirDepart},
+    el("span",{class:"drapeau"}, tetePoste(cle)),
+    el("span",{class:"infos"}, el("small",{}, "Château de départ"), el("b",{}, cle ? nomDepart(cle) : "Choisi avant, dans la console"),
+      lieu.texte ? el("small",{class: lieu.absent ? "alerte" : ""}, lieu.absent ? "pas sur le compte : le bot partira du principal" : lieu.texte) : null),
+    el("span",{class:"changer"}, "Changer"));
+}
+function ouvrirDepart(){
+  const choisi = departVert(), connus = serveur.chateaux;
+  const fermer = () => { fond.remove(); document.removeEventListener("keydown", clavier); const b = $("#t-depart"); if(b) b.focus({preventScroll:true}); };
+  const clavier = e => {
+    if(e.key === "Escape"){ fermer(); return; }
+    if(e.key !== "Tab") return;                          // Tab reste dans la fenêtre
+    const l = [...fond.querySelectorAll("button")], bout = e.shiftKey ? l[0] : l[l.length - 1];
+    if(document.activeElement === bout || !fond.contains(document.activeElement)){ e.preventDefault(); (e.shiftKey ? l[l.length - 1] : l[0]).focus(); }
+  };
+  const tuile = cle => { const lieu = lieuDepart(cle), on = cle === choisi;
+    return el("button",{type:"button", class:"royaume ap" + (on ? " on" : ""), "data-depart":cle, "aria-pressed":String(on), style: lieu.absent && !on ? "opacity:.45" : "",
+        onclick:() => { etat.tours.chateaux[0] = cle; changer("tours"); fermer(); }},
+      el("span",{class:"drapeau"}, tetePoste(cle)), el("span",{}, el("b",{}, nomDepart(cle)), el("small",{}, lieu.texte || (cle === "principal" ? "si tu ne choisis rien" : "si tu en as un"))),
+      el("span",{class:"coche"})); };
+  const fond = el("div",{class:"fond-modal", onclick:e => { if(e.target === fond) fermer(); }},
+    el("div",{class:"modal modal-depart", role:"dialog", "aria-modal":"true", "aria-label":"Château de départ au vert"},
+      el("div",{class:"tete-modal"}, el("div",{}, el("h2",{}, "Château de départ au vert"),
+        el("p",{class:"aide", style:"margin:2px 0 0"}, "De quel château partent les attaques ? Le bot utilise les soldats et les échelles de ce château, et mesure les distances depuis lui.")),
+        el("button",{type:"button", class:"fermer", title:"Fermer", "aria-label":"Fermer", onclick:fermer}, "×")),
+      el("div",{class:"royaumes"}, DEPARTS.map(tuile)),
+      choisi ? null : el("p",{class:"aide", style:"margin:14px 0 0"}, "En ce moment : le château choisi avant dans la console. Il est gardé tant que tu n'en choisis pas un autre."),
+      el("p",{class:"aide", style:"margin:14px 0 0"}, "Le même château sert au vert pour Tours lev max, Événements, Khan et Achats. Les avant-postes sont numérotés du plus ancien au plus récent."
+        + (connus ? "" : " Leurs coordonnées s'afficheront après un premier lancement du bot ; si tu n'as pas celui que tu choisis, le bot part du château principal."))));
+  document.body.append(fond); document.addEventListener("keydown", clavier); (fond.querySelector('[aria-pressed="true"]') || fond.querySelector("[data-depart]")).focus();
+}
 function dessinerTours(){
   const s = etat.tours;
   const cmd = $("#t-cmd"); if(document.activeElement !== cmd) cmd.value = s.commandants;
@@ -1128,17 +1187,24 @@ function dessinerTours(){
   const zone = $("#t-royaumes"); zone.replaceChildren();
   for(const k of [0,1,2,3]){
     const on = s.royaumes.includes(k);
-    const t = tuileRoyaume(k, on, 0, () => { s.royaumes = on ? s.royaumes.filter(x=>x!==k) : [...s.royaumes, k]; changer("tours"); });
+    const t = tuileRoyaume(k, on, 0, () => { s.royaumes = on ? s.royaumes.filter(x=>x!==k) : [...s.royaumes, k]; changer("tours");
+      // vert coché pour la première fois : on demande tout de suite le château (sauf si le bot a vu que le compte n'a pas d'avant-poste)
+      if(k === 0 && !on && s.chateaux[0] == null && !(serveur.chateaux && !serveur.chateaux.avant_postes.length)) ouvrirDepart(); });
     t.querySelector(".drapeau").replaceChildren(drapeau(k)); zone.append(t);
   }
-  const blocs = $("#t-blocs"); const ouverts = new Set([...blocs.querySelectorAll("details[open]")].map(d=>d.dataset.k)); blocs.replaceChildren();
+  // une carte garde son état (ouverte ou repliée) ; celle d'un royaume qu'on vient de cocher s'ouvre
+  const blocs = $("#t-blocs"), replies = new Set([...blocs.querySelectorAll("details:not([open])")].map(d=>d.dataset.k)); blocs.replaceChildren();
   for(const k of s.royaumes){
     const b = s.reglages[k];
-    const resume = (b.mode === "auto" ? "auto " + texteCotes(b.cotes) + " · " + b.soldats.length + " unité(s)" : "présélections · remplacement " + uniteTours(b.soldats[0]).nom) + " · cheval " + b.cheval + " · " + b.rayon + " cases";
-    const corps = el("div",{class:"corps"}, lignesCommunes("tours", b, true),
+    const depart = k === 0 ? departVert() : null;
+    const resume = (b.mode === "auto" ? "auto " + texteCotes(b.cotes) + " · " + b.soldats.length + " unité(s)" : "présélections · remplacement " + uniteTours(b.soldats[0]).nom) + " · cheval " + b.cheval + " · " + b.rayon + " cases"
+      + (depart && depart !== "principal" ? " · " + nomDepart(depart).toLowerCase() : "");
+    let lignes = lignesCommunes("tours", b, true);
+    if(k === 0) lignes = [lignes[0], el("div",{class:"avec-depart"}, el("div",{}, lignes.slice(1)), boutonDepart())];
+    const corps = el("div",{class:"corps"}, lignes,
       el("div",{class:"ligne haut"}, el("span",{}, b.mode === "presets" ? "Unité de remplacement" : "Soldats"), choixSoldats(b)),
       el("div",{class:"ligne"}, el("span",{},"Distance maximale"), curseur(10, 500, 10, b.rayon, "cases", (v, fin) => { b.rayon = v; changer("tours", fin); })));
-    const d = el("details",{class:"bloc-royaume", style:"--c:"+COULEURS[k], "data-k":k, open: ouverts.size ? ouverts.has(String(k)) : true},
+    const d = el("details",{class:"bloc-royaume", style:"--c:"+COULEURS[k], "data-k":k, open: !replies.has(String(k))},
       el("summary",{}, drapeau(k), "Royaume " + NOMS[k], el("span",{class:"resume"}, resume)), corps);
     blocs.append(d);
   }
@@ -1529,7 +1595,7 @@ function versServeur(mod){
   if(mod === "forteresses") d.reserve = {secondes: +s.reserve.secondes || 0, max: +s.reserve.max || 1};
   if(mod === "tours"){ d.achat_echelles = !!s.achat_echelles; d.deplacement_accelere = !!s.deplacement_accelere; d.remplir_cour = !!s.remplir_cour;
     d.vente_equipement = RARETES.map(r => r[0]).filter(r => (s.vente_equipement || []).includes(r));
-    d.vente_heros = s.vente_heros !== false; }
+    d.vente_heros = s.vente_heros !== false; d.chateaux = {0: s.chateaux[0] ?? null}; }
   return d;
 }
 document.querySelectorAll("[data-enregistrer]").forEach(b => b.addEventListener("click", async () => {
@@ -1555,7 +1621,7 @@ document.querySelectorAll("[data-annuler]").forEach(b => b.addEventListener("cli
   for(const k of Object.keys(s.reglages)) s.reglages[k] = mod === "tours" ? reglTours((c.reglages||{})[k]) : Object.assign(defautFort(), copie((c.reglages||{})[k]) || {});
   if(mod === "forteresses") s.reserve = Object.assign({secondes:0, max:1}, c.reserve || {});
   if(mod === "tours"){ s.achat_echelles = !!c.achat_echelles; s.deplacement_accelere = !!c.deplacement_accelere; s.remplir_cour = !!c.remplir_cour;
-    s.vente_equipement = [...(c.vente_equipement || [])]; s.vente_heros = c.vente_heros !== false; }
+    s.vente_equipement = [...(c.vente_equipement || [])]; s.vente_heros = c.vente_heros !== false; s.chateaux = {...(c.chateaux || {})}; }
   sale[mod] = false; mod === "tours" ? dessinerTours() : dessinerFort(); marquer(mod); (mod === "tours" ? $("#t-erreurs") : $("#f-erreurs")).replaceChildren();
 }));
 window.addEventListener("beforeunload", e => { if(sale.tours || sale.forteresses){ e.preventDefault(); e.returnValue = ""; } });
@@ -1933,9 +1999,9 @@ function dessinerRecrutement(){
     return tuileRoyaume(k, on, 0, () => { r.royaumes = on ? r.royaumes.filter(x => x !== k) : [...r.royaumes, k].sort(); changer("recrutement"); }); }));
   const connus = (serveur.recrutement || {}).avant_postes;
   $("#rc-ap-aide").textContent = connus == null
-    ? "Ils se recrutent comme les royaumes. Numérotés du plus ancien au plus récent ; le bot vérifie au lancement qu'ils existent (leurs coordonnées s'afficheront ici après un premier lancement du module)."
-    : connus.length ? "Ils se recrutent comme les royaumes. Ton compte en a " + connus.length + " (vus au dernier lancement du module)."
-    : "Le bot n'a vu aucun avant-poste au vert sur ton compte au dernier lancement du module.";
+    ? "Ils se recrutent comme les royaumes. Numérotés du plus ancien au plus récent ; le bot vérifie au lancement qu'ils existent (leurs coordonnées s'afficheront ici après un premier lancement du bot)."
+    : connus.length ? "Ils se recrutent comme les royaumes. Ton compte en a " + connus.length + " (vus au dernier lancement du bot)."
+    : "Le bot n'a vu aucun avant-poste au vert sur ton compte au dernier lancement du bot.";
   $("#rc-aps").replaceChildren(...[1,2,3].map(n => { const on = r.avant_postes.includes(n);
     const a = (connus || []).find(x => x.n === n), absent = connus != null && !a;
     return el("div",{class:"royaume ap" + (on ? " on" : ""), style: absent && !on ? "opacity:.45" : "",

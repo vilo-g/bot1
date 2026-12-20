@@ -1508,6 +1508,7 @@ async def lanceur_demarrer(jeu, cfg, ressources, args, partage, sortie=print, li
     chateaux, moi = await lire_compte(jeu)
     if not chateaux:
         raise ArretModule("Module defense : liste de tes chateaux illisible.")
+    tours.noter_chateaux(chateaux)                          # coordonnees affichees dans l'interface
     if not isinstance(moi.get("AID"), int) or moi["AID"] < 0:
         raise ArretModule("Module defense : tu n'es dans aucune alliance (il faut un membre en protection pour abriter les soldats).")
     module = ModuleDefense(jeu, cfg, chateaux, moi, ressources["soldats"], partage=partage, sortie=sortie, simulation=args.simulation)
