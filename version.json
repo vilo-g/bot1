@@ -1,9 +1,11 @@
 {
-  "version": 25,
-  "date": "20/12/2026",
+  "version": 26,
+  "date": "21/12/2026",
   "nouveautes": [
-    "Tours au vert : le château de départ se choisit maintenant dans la page Tours. Dans la carte « Royaume vert », le bouton « Château de départ » ouvre une fenêtre : château principal ou avant-poste 1, 2 ou 3. Elle s'ouvre toute seule la première fois que tu coches le vert. Ton ancien choix est gardé.",
-    "Premier lancement : le bot ne s'arrête plus pour demander dans la console quel château utiliser au vert. Si tu ne choisis rien, il part du château principal. Si l'avant-poste choisi n'est pas sur ton compte, il te prévient et part du château principal.",
-    "Le même château sert au vert pour Tours lev max, Événements, Khan et Achats."
+    "Château de départ au vert : chaque module a maintenant le sien. Un bouton « Château de départ » dans la page de Tours, Tours lev max, Nomades, Samouraïs, Corbeaux de sang, Khan et Achats : château principal ou avant-poste 1, 2 ou 3. Les modules déjà réglés gardent leur château actuel. Mets assez de soldats et d'engins dans chaque château choisi.",
+    "Khan : le château choisi sert seulement à attaquer le camp, la défense reste toujours au château principal. Corbeaux de sang : les camps sont toujours cherchés autour du château principal.",
+    "Attaques depuis un avant-poste : le bot regarde le niveau de son écurie et prend le bon cheval en pièces. Sans écurie, l'armée part à pied. Rien ne change avec les plumes.",
+    "Page Tours : le bot peut aussi vendre les gemmes tout seul, en plus de l'équipement. Tu coches Relique, Unique, et les niveaux de 1 à 13 pour les gemmes normales. Il ne vend jamais les reliques améliorées ni les gemmes posées sur un objet. Attention : il ne voit pas tes favoris.",
+    "Page Compte : le bouton « Créer la copie pour un ami » est retiré."
   ]
 }
