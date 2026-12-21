@@ -455,6 +455,8 @@ body.sans-defilement{overflow:hidden}
 .choix-module .rond,.legende-mod .rond{margin-left:auto;flex:none;width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 3px var(--okbg)}
 .legende-mod{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12px;color:var(--muted)}.legende-mod .rond{margin:0 2px 0 3px}
 .choix-module label.bloque input{cursor:not-allowed}
+.lien-page{all:unset;cursor:pointer;color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+.lien-page:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px}
 /* journal */
 .journal{background:#0b0e13;display:flex;flex-direction:column;min-height:0;border-left:1px solid var(--line)}
 .journal .tete{padding:14px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
@@ -1032,6 +1034,7 @@ function aller(page){
   try{ localStorage.setItem("gge-page", page); }catch(e){}
   if(page === "journal") rafraichirJournal(true);
   if(page === "khan-direct") dessinerKhanDirect();
+  if(page === "accueil" && serveur) dessinerModules();       // réglages changés dans une autre page : étiquettes à jour
 }
 document.querySelectorAll("#menu button").forEach(b => b.addEventListener("click", () => aller(b.dataset.page)));
 
@@ -2917,7 +2920,22 @@ function pastilles(){
 }
 const choixModules = new Set();
 const NOMS_MODULES = {defense:"Défense", montee:"Tours lev max", materiaux:"Matériaux", evenements:"Événements", khan:"Khan"};
+const nomM = n => NOMS_MODULES[n] || (n[0].toUpperCase() + n.slice(1));
+// 21/12 : seuls les modules cochés peuvent bloquer le lancement (changements pas enregistrés, réglages incomplets ou faux)
+let blocagesAffiches = false;
+function blocagesLancement(){
+  return serveur.modules.map(m => m.nom).filter(n => choixModules.has(n)).map(n => sale[n] ? [n, "tes changements ne sont pas enregistrés : enregistre ou annule."]
+    : !configOk(n) ? [n, n === "montee" && !erreursMontee(etatMontee(serveur.config.montee)).length ? "l'armée " + DU[etat.montee.kid] + " n'est pas réglée dans la page Tours."
+      : "les réglages sont incomplets ou faux : complète-les puis enregistre."] : null).filter(Boolean);
+}
+function afficherBlocages(){
+  const l = blocagesLancement(); blocagesAffiches = l.length > 0;
+  $("#l-erreurs").replaceChildren(...l.map(([n, texte]) => { const page = n === "montee" && texte.includes("page Tours") ? "tours" : n;
+    return el("li",{}, el("b",{}, nomM(n)), " : " + texte + " ", el("button",{type:"button", class:"lien-page", onclick:() => aller(page)}, "Ouvrir la page " + nomM(page))); }));
+  return l.length > 0;
+}
 function dessinerModules(){
+  if(blocagesAffiches) afficherBlocages();       // corrigé ou décoché : le message s'en va tout seul
   const zone = $("#choix-modules"); zone.replaceChildren();
   const desc = {tours:"Tours les plus proches, couronne par couronne.", forteresses:"Forteresses lues sur la carte, minuteur personnel.",
     achats:"Surplus de pièces dépensé en engins, après les attaques.",
@@ -2929,7 +2947,6 @@ function dessinerModules(){
     evenements:"Le sous-module activé dans la page Événements : Nomades ou Samouraïs (un camp attaqué en boucle par salves, délai sauté avec des passe-temps) ou Corbeaux de sang (les camps autour du château, engins puis bannières).",
     khan:"Camp du Khan : attaques avec bannières de rage, déclenchement du Khan et défense de ton château principal jusqu'à l'objectif (réglages : page Khan). Seul avec défense, recrutement, matériaux, achats et transferts, qui ne passent que quand il n'a rien à faire."};
   // 16/11 : un module peut en exclure d'autres (le Khan garde le compte pour lui : pas de tours, forteresses, tours lev max ni nomades)
-  const nomM = n => NOMS_MODULES[n] || (n[0].toUpperCase() + n.slice(1));
   const bloquePar = n => serveur.modules.find(x => choixModules.has(x.nom) && x.nom !== n && ((x.incompatibles || []).includes(n)
     || (serveur.modules.find(y => y.nom === n)?.incompatibles || []).includes(x.nom)));
   for(const m of serveur.modules){
@@ -2947,6 +2964,7 @@ function dessinerModules(){
       el("span",{class:"nom"}, nomM(m.nom)),
       prio ? el("span",{class:"prio"}, "prioritaire") : null,
       bloc ? el("span",{class:"etiq gris"}, "pas avec " + nomM(bloc.nom))
+        : on && sale[m.nom] ? el("span",{class:"etiq err"}, "à enregistrer")
         : ok ? el("span",{class:"rond", title:"réglages OK"}) : el("span",{class:"etiq err"}, "à régler")));
   }
 }
@@ -3046,7 +3064,7 @@ function dessinerEtat(){
 $("#l-pause").addEventListener("change", e => { $("#l-pause-sec").disabled = !e.target.checked; });
 $("#b-demarrer").addEventListener("click", async () => {
   $("#l-erreurs").replaceChildren(); $("#l-msg").textContent = "";
-  if(sale.tours || sale.forteresses || sale.achats || sale.defense || sale.transferts || sale.recrutement || sale.materiaux || sale.montee || sale.evenements || sale.khan){ $("#l-erreurs").append(el("li",{},"Enregistre d'abord les réglages modifiés.")); return; }
+  if(afficherBlocages()) return;
   const corps = {modules:[...choixModules], duree:$("#l-duree").value.trim(), ecran_allume:$("#l-ecran").checked, relancer_coupure:$("#l-relance").checked, bloqueur_pub:$("#l-pub").checked, pause_joueur:$("#l-pause").checked, pause_secondes:$("#l-pause-sec").value.trim() || 60};
   try{ await api("/api/demarrer", corps); $("#l-msg").textContent = "Démarré : regarde la fenêtre du bot."; }
   catch(e){ $("#l-erreurs").replaceChildren(...(e.erreurs||["Erreur"]).map(x => el("li",{},x))); }
