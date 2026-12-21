@@ -180,6 +180,29 @@ adresses seulement (`connexion_auto.DOMAINES_PUB`) ; Chrome les met en attente e
   marche quand meme, avec les pubs.`
 - Si une régie change d'adresse, l'ajouter à `DOMAINES_PUB`.
 
+## Défense : joueurs qui cherchent à contourner le bot (21/12)
+
+| Ce que fait l'attaquant | Ce que fait le bot |
+|---|---|
+| Petite attaque, puis une grosse calée sur le retour des soldats | Soldats rentrés à temps : renvoyés aussitôt. Encore là, ou pas encore rentrés, à moins de 15 s de l'attaque : porte |
+| Attaque de quelques cases, vue au dernier moment | Moins de 15 s : porte tout de suite. Entre 15 et 30 s : un envoi rapide, puis la porte s'il rate |
+| Plusieurs châteaux attaqués ensemble | Le plus pressé d'abord ; portes urgentes entre deux envois (5 s d'avance de plus par autre château pressé) |
+| Attaque lancée puis annulée pour faire rentrer les soldats | Même attente avant le rappel que pour une vraie attaque (si elle est réglée) |
+| Petites attaques sans arrêt, jusqu'à la fin du stationnement | Soldats rentrés seuls : suivis, renvoyés, sinon porte |
+| Allié dont la protection finit pendant que les soldats sont chez lui | Le plus proche protégé jusqu'à 1 h après le rappel prévu ; sinon celui dont la protection dure le plus (`ATTENTION : aucun membre protege assez longtemps`) |
+
+- **Retour des soldats** (page Défense) : secondes d'attente après l'attaque, une case par monde (`"attente_rappel": {"0": 180}`, 20 à
+  3600, 20 par défaut ; les avant-postes suivent le vert). Une 2e attaque qui part pendant l'attente : les soldats restent à l'abri.
+- **Limite de portes** : `"porte_max_jour"`, par château et par jour (minuit à minuit, heure du PC), choisie par le joueur et demandée à
+  l'enregistrement quand la porte est cochée. Comptées dans `captures/etat_portes.json` (seulement celles ouvertes par le bot). Limite
+  atteinte : le bot essaie seulement d'envoyer les soldats. Réglages d'avant, sans limite : porte refusée au-delà de 2000 rubis.
+- **Prix** (code du jeu, `getOpenGateCosts`) : `450 × n^(1,1 + n/10)` rubis à la n-ième ouverture du même château : 450, 1 110, 2 090,
+  3 600, 5 910... Quand ce compteur du jeu repart à zéro n'est pas connu.
+- **Pas changé** : chaque attaque est comparée seule aux seuils (plusieurs petites attaques sous le seuil ne sont pas additionnées).
+- **Limite connue** : porte pas cochée, refusée ou limite atteinte, et soldats qui rentrent moins de 3 à 4 s avant l'attaque : pas le
+  temps de les renvoyer.
+- Essayé avec un faux jeu (440 parties au hasard, attaques calées sur les retours), pas encore sur le vrai jeu.
+
 ## Défense : commandants en cas d'attaque (20/12)
 
 Page Défense, carte « Commandants en cas d'attaque » : une case par monde (vert, sables, glacier, feu) et par avant-poste du

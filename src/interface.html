@@ -794,7 +794,8 @@ body.sans-defilement{overflow:hidden}
             (ton bailli la précise en approchant ; le bot décide dès l'apparition de l'attaque, et la défend aussi si elle devient
             assez grosse en approchant). À partir du nombre ci-dessous,
             <b>tous les soldats du château attaqué</b> (pas les engins) partent en soutien chez le membre de l'alliance
-            <b>en protection</b> le plus proche, sur le même monde. Ils sont rappelés dès que l'attaque est passée.
+            <b>en protection</b> le plus proche, sur le même monde (si sa protection dure assez longtemps). Ils sont rappelés après
+            l'attaque.
             Pendant ce temps, les autres modules sont en pause sur ce monde seulement.</p>
           <div class="grille g3">
             <label class="champ">Réagir à partir de (soldats dans l'attaque)<input type="number" id="d-seuil" min="1" placeholder="ex. 500"></label>
@@ -813,6 +814,14 @@ body.sans-defilement{overflow:hidden}
             quelques miettes. Chaque commandant emmène jusqu'à 10 types de soldats, les plus nombreux d'abord.</p>
         </div>
         <div class="carte">
+          <h2>Retour des soldats</h2>
+          <p class="aide">Combien de temps attendre après l'attaque avant de rappeler les soldats, pour chaque monde. Un joueur proche peut
+            lancer une petite attaque, puis une grosse calée sur leur retour : avec quelques minutes d'attente, le bot voit la deuxième
+            avant de les rappeler, et ils restent à l'abri. Pendant l'attente, les modules de ce monde restent en pause.</p>
+          <div class="grille g4" id="d-attentes"></div>
+          <p class="aide" style="margin:8px 0 0">En secondes, de 20 à 3600 (180 = 3 minutes). Case vide : 20 secondes. Les avant-postes suivent le vert.</p>
+        </div>
+        <div class="carte">
           <h2>Commandants en cas d'attaque</h2>
           <p class="aide">Pour chaque monde et chaque avant-poste, un ou plusieurs commandants, séparés par des ; (ex. 2;3). Ils partent en
             premier, avec les soldats les plus nombreux. S'il reste des soldats, le bot prend un commandant qu'aucun module n'utilise,
@@ -824,13 +833,17 @@ body.sans-defilement{overflow:hidden}
         </div>
         <div class="carte">
           <h2>Porte de secours (rubis)</h2>
-          <p class="aide">Si l'attaque est vue trop tard, ou si les soldats n'ont pas pu partir, le bot peut ouvrir la porte du château :
-            les soldats restés ne sont pas tués. L'ouverture est payée en rubis (450 lors de la capture) ; le bot refuse au-delà de
-            <span id="d-prix-max">2000</span> rubis.</p>
+          <p class="aide">Le bot peut ouvrir la porte du château (6 heures, les soldats ne sont pas tués) : quand l'attaque arrive dans moins
+            de 15 secondes et que les soldats sont encore là, quand ils rentrent de l'abri juste avant une autre attaque, ou quand
+            l'envoi a raté.</p>
+          <p class="aide">La porte est payée en rubis, et <b>le prix monte</b> à chaque ouverture du même château :
+            <span id="d-prix-portes"></span>… C'est à toi de fixer la limite. Une fois atteinte, le bot essaie seulement d'envoyer les soldats.</p>
           <div class="grille g3">
             <div class="champ">Activer<label class="interrupteur" style="margin-top:6px"><input type="checkbox" id="d-porte"><i></i>Ouvrir la porte si besoin</label></div>
             <label class="champ">Secondes avant l'arrivée de l'attaque<input type="number" id="d-sec" min="5" max="600"></label>
+            <label class="champ">Portes par jour, par château<input type="number" id="d-porte-max" min="1" max="50" placeholder="ex. 2"></label>
           </div>
+          <p class="aide" style="margin:8px 0 0" id="d-porte-aide"></p>
         </div>
         <div class="carte">
           <h2>Quand tu joues dans la fenêtre du jeu</h2>
@@ -1343,7 +1356,8 @@ const BON_A_SAVOIR = [
     ["", "Si des armées rentrent avant l'attaque, le bot les attend pour tout envoyer ensemble."],
     ["Commandants : ", "ceux que tu choisis pour le monde attaqué partent en premier. Le reste des soldats part avec un commandant qu'aucun module n'utilise, puis un de Tours, puis un des autres modules."],
     ["", "Pendant une attaque, les autres modules sont en pause dans ce monde seulement."],
-    ["", "La porte de secours coûte des rubis. Elle ne sert que si tu coches l'option."]]],
+    ["", "Retour des soldats : tu choisis combien de temps attendre après l'attaque, pour chaque monde."],
+    ["", "La porte de secours coûte des rubis, et son prix monte à chaque ouverture du même château. Elle ne sert que si tu coches l'option, et tu choisis combien de fois par jour au plus."]]],
   ["Canto programmé", false, [
     ["", "Coche aussi le module Défense, sinon le canto ne part pas."],
     ["", "Chaque château a ses horaires : clique dessus dans la page Défense. Avec deux envois (par exemple 08:00 et 20:00 pendant 12 h), les soldats sont rappelés puis renvoyés dès leur retour."],
@@ -1833,6 +1847,8 @@ $("#a-enregistrer").addEventListener("click", async () => {
 /* ------------------------------------------------------------------ module defense */
 function etatDefense(c){ c = copie(c); c = c || {}; const cr = {}; for(const k of CLES_CANTO) cr[k] = String(cmdTexte((c.commandants_royaumes || {})[k]));
   return {seuil: c.seuil != null ? String(c.seuil) : "", porte: !!c.porte, secondes_porte: String(c.secondes_porte || 30), cmds: cr,
+          porte_max: c.porte_max_jour != null ? String(c.porte_max_jour) : "",
+          attentes: Object.fromEntries(["0","1","2","3"].map(k => [k, (c.attente_rappel || {})[k] != null ? String(c.attente_rappel[k]) : ""])),
           min_par_type: String(c.min_par_type || 100), reprise: c.reprise !== false, reprise_secondes: String(c.reprise_secondes || 60),
           engins: c.engins === true, seuil_engins: String(c.seuil_engins || 50), condition_engins: c.condition_engins === "et" ? "et" : "ou",
           canto: {actif: (c.canto || {}).actif === true, en_retard: (c.canto || {}).en_retard === true, chateaux: chateauxCanto(c.canto || {}),
@@ -1847,6 +1863,8 @@ function erreursDefense(d){
   const err = [], s = +d.seuil, sp = +d.secondes_porte;
   if(!/^\d+$/.test(String(d.seuil).trim()) || s < 1) err.push("Indique à partir de combien de soldats dans l'attaque le bot réagit (1 ou plus).");
   if(!/^\d+$/.test(String(d.secondes_porte).trim()) || sp < 5 || sp > 600) err.push("Porte : entre 5 et 600 secondes avant l'arrivée.");
+  if(d.porte_max && (!/^\d+$/.test(d.porte_max) || +d.porte_max < 1 || +d.porte_max > 50)) err.push("Portes par jour et par château : entre 1 et 50.");
+  for(const k in d.attentes){ const v = d.attentes[k]; if(v && (!/^\d+$/.test(v) || +v < 20 || +v > 3600)) err.push("Retour des soldats, " + NOMS[k] + " : entre 20 et 3600 secondes."); }
   if(!/^\d+$/.test(String(d.min_par_type).trim()) || +d.min_par_type < 1) err.push("Indique à partir de combien de soldats un type est envoyé (1 ou plus).");
   if(!/^\d+$/.test(String(d.reprise_secondes).trim()) || +d.reprise_secondes < 10 || +d.reprise_secondes > 600) err.push("Reprise de la main : entre 10 et 600 secondes.");
   if(d.engins && (!/^\d+$/.test(String(d.seuil_engins).trim()) || +d.seuil_engins < 1)) err.push("Indique à partir de combien d'engins dans l'attaque le bot réagit (1 ou plus).");
@@ -1859,7 +1877,19 @@ function dessinerDefense(){
   if(document.activeElement !== $("#d-seuil")) $("#d-seuil").value = d.seuil;
   if(document.activeElement !== $("#d-sec")) $("#d-sec").value = d.secondes_porte;
   if(document.activeElement !== $("#d-min")) $("#d-min").value = d.min_par_type;
-  $("#d-porte").checked = d.porte; $("#d-sec").disabled = !d.porte;
+  $("#d-porte").checked = d.porte; $("#d-sec").disabled = $("#d-porte-max").disabled = !d.porte;
+  // 21/12 : limite de portes par jour et par château, et attente avant le rappel monde par monde
+  if(document.activeElement !== $("#d-porte-max")) $("#d-porte-max").value = d.porte_max;
+  const prix = serveur.prix_portes || [450], nb = /^\d+$/.test(d.porte_max) ? +d.porte_max : 0;
+  $("#d-prix-portes").textContent = prix.map((p, i) => fmtN(p).replace(/\s/g, "\u00a0") + (i ? "" : " rubis la première")).join(", ");
+  $("#d-porte-aide").textContent = !d.porte ? "" : !nb ? "Limite pas encore choisie : le bot refuse une porte à plus de " + fmtN(serveur.prix_porte_max || 2000) + " rubis."
+    : "Au plus " + nb + (nb > 1 ? " portes" : " porte") + " par jour sur chaque château" + (nb <= prix.length ? ", soit environ " + fmtN(prix.slice(0, nb).reduce((a, b) => a + b, 0)) + " rubis par château." : ".");
+  const za = $("#d-attentes");
+  if(!za.children.length) for(const k of ["0","1","2","3"]){
+    const i = el("input",{type:"number", id:"d-attente-"+k, min:"20", max:"3600", placeholder:"20"});
+    i.addEventListener("input", e => { etat.defense.attentes[k] = e.target.value.trim(); changer("defense", false); });
+    za.append(el("label",{class:"champ"}, majuscule(NOMS[k]), i)); }
+  for(const k of ["0","1","2","3"]) if(document.activeElement !== $("#d-attente-"+k)) $("#d-attente-"+k).value = d.attentes[k];
   if(document.activeElement !== $("#d-reprise-sec")) $("#d-reprise-sec").value = d.reprise_secondes;
   $("#d-reprise").checked = d.reprise; $("#d-reprise-sec").disabled = !d.reprise;
   dessinerCanto();
@@ -1886,13 +1916,13 @@ function dessinerDefense(){
     i.classList.toggle("faux", !!err); i.title = err;
     i.previousSibling.textContent = majuscule(nomCanto(k)) + (a ? " (" + a.x + "," + a.y + ")" : k.startsWith("ap") && connus ? " (pas sur le compte)" : "");
   }
-  $("#d-prix-max").textContent = fmtN(serveur.prix_porte_max || 2000);
   $("#d-seuil-rapide").replaceChildren(...[100, 500, 1000, 5000].map(v => el("button",{type:"button", class: +d.seuil === v ? "on" : "",
     onclick:() => { d.seuil = String(v); changer("defense"); }}, fmtN(v) + " soldats")));
 }
 $("#d-seuil").addEventListener("input", e => { etat.defense.seuil = e.target.value.trim(); changer("defense", false); dessinerDefense(); });
 $("#d-min").addEventListener("input", e => { etat.defense.min_par_type = e.target.value.trim(); changer("defense", false); });
 $("#d-sec").addEventListener("input", e => { etat.defense.secondes_porte = e.target.value.trim(); changer("defense", false); });
+$("#d-porte-max").addEventListener("input", e => { etat.defense.porte_max = e.target.value.trim(); changer("defense", false); dessinerDefense(); });
 $("#d-porte").addEventListener("change", e => { etat.defense.porte = e.target.checked; changer("defense"); });
 $("#d-reprise").addEventListener("change", e => { etat.defense.reprise = e.target.checked; changer("defense"); });
 $("#d-reprise-sec").addEventListener("input", e => { etat.defense.reprise_secondes = e.target.value.trim(); changer("defense", false); });
@@ -1987,10 +2017,13 @@ $("#d-annuler").addEventListener("click", () => { etat.defense = etatDefense(ser
 $("#d-enregistrer").addEventListener("click", async () => {
   const liste = $("#d-erreurs"); liste.replaceChildren();
   const d = etat.defense, err = erreursDefense(d);
+  if(d.porte && !d.porte_max) err.push("Porte de secours : indique combien de portes le bot peut ouvrir par jour sur chaque château.");
   if(err.length){ marquer("defense", "Pas enregistré : corrige les points ci-dessous.", "err"); liste.replaceChildren(...err.map(x => el("li",{}, x))); return; }
   try{
     const cr = {}; for(const k of CLES_CANTO) if(d.cmds[k].trim()) cr[k] = cmdListe(d.cmds[k]);
-    const r = await api("/api/config/defense", {seuil: +d.seuil, porte: d.porte, secondes_porte: +d.secondes_porte, commandants_royaumes: cr, min_par_type: +d.min_par_type,
+    const r = await api("/api/config/defense", {seuil: +d.seuil, porte: d.porte, porte_max_jour: d.porte_max ? +d.porte_max : null,
+                                                 attente_rappel: Object.fromEntries(Object.entries(d.attentes).filter(([, v]) => v).map(([k, v]) => [k, +v])),
+                                                 secondes_porte: +d.secondes_porte, commandants_royaumes: cr, min_par_type: +d.min_par_type,
                                                  reprise: d.reprise, reprise_secondes: +d.reprise_secondes, engins: d.engins,
                                                  seuil_engins: /^\d+$/.test(String(d.seuil_engins).trim()) ? +d.seuil_engins : 50,
                                                  condition_engins: d.condition_engins,
