@@ -33,6 +33,9 @@ avec une explication, rien n'est enregistré. Les autres réglages (châteaux ch
 
 ## Démarrer / arrêter
 
+- **Ce qui bloque le lancement** (21/12) : seulement un module **coché** dont la page a des changements pas enregistrés, ou des
+  réglages incomplets ou faux. Le message nomme le module et donne un lien vers sa page. Une page modifiée dont le module n'est pas
+  coché ne bloque plus rien ; le bot utilise toujours les derniers réglages enregistrés.
 - **Démarrer** : vérifie que les modules choisis sont réglés, puis ouvre une fenêtre noire pour le bot (même programme que
   `lancer_bot.bat`, avec `--config-ok` : la configuration n'est pas redemandée). Dans cette fenêtre : mot de passe
   seulement si la session a expiré ; ensuite les modules attaquent tout seuls, sans confirmation.
