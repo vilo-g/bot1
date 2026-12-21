@@ -170,15 +170,16 @@ input.faux{border-color:var(--err)}
 .tete-modal{display:flex;align-items:flex-start;gap:12px;margin-bottom:16px}.tete-modal h2{margin:0;font-size:17px}
 .tete-modal .fermer{all:unset;cursor:pointer;margin-left:auto;width:32px;height:32px;border-radius:9px;display:grid;place-items:center;font-size:20px;color:var(--muted);background:var(--panel2)}
 .tete-modal .fermer:hover{color:var(--text)}
-/* château de départ du vert (page Tours) */
+/* château de départ du vert : un par module */
 .avec-depart{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:18px;align-items:center}.avec-depart>div{display:grid;gap:18px}
-.depart{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:12px;padding:14px;border:1px solid var(--c);border-radius:12px;background:linear-gradient(135deg,color-mix(in srgb,var(--c) 16%,transparent),var(--panel2) 70%);transition:.12s}
+.depart{all:unset;box-sizing:border-box;cursor:pointer;color:var(--text);font-size:14px;display:flex;align-items:center;gap:12px;padding:14px;border:1px solid var(--c);border-radius:12px;background:linear-gradient(135deg,color-mix(in srgb,var(--c) 16%,transparent),var(--panel2) 70%);transition:.12s}
 .depart:hover{background:linear-gradient(135deg,color-mix(in srgb,var(--c) 28%,transparent),var(--panel2) 80%)}
 .depart .drapeau{flex:none;width:34px;height:34px;border-radius:9px;display:grid;place-items:center;font-weight:700;font-size:13px;background:color-mix(in srgb,var(--c) 22%,transparent);color:var(--c)}
 .depart .infos{flex:1;min-width:0}.depart b,.depart small{display:block}.depart small{color:var(--muted);font-size:12px}.depart small.alerte{color:#ff8e7e}
 .depart .changer{color:var(--accent);font-size:12.5px}
 .depart:focus-visible,.modal-depart .royaume:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .modal.modal-depart{max-width:520px}.modal-depart .royaumes{grid-template-columns:1fr 1fr}
+.ligne .depart{max-width:340px}
 .modal-depart .royaume{font:inherit;color:inherit;text-align:left}.modal-depart .royaume small{display:block}
 @media (max-width:1150px){.avec-depart{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:480px){.modal-depart .royaumes{grid-template-columns:1fr}}
@@ -673,9 +674,9 @@ body.sans-defilement{overflow:hidden}
           <button type="button" class="pave-ev" id="ev-pave-corbeaux" aria-expanded="true" aria-controls="ev-corps-corbeaux">
             <img id="ev-logo-corbeaux" alt="" hidden><span><h2>Corbeaux de sang</h2><small id="ev-resume-corbeaux"></small></span><span class="fleche">▼</span></button>
           <div class="corps-ev" id="ev-corps-corbeaux" hidden>
-          <p class="aide">Le bot attaque les camps des Corbeaux de sang autour de ton château du vert avec les commandants choisis ici, le plus proche libre
+          <p class="aide">Le bot attaque les camps des Corbeaux de sang autour de ton château principal du vert avec les commandants choisis ici, le plus proche libre
             d'abord (un seul commandant par camp). Un camp vaincu disparaît de la carte et revient quelques minutes plus tard : le bot le reprend.
-            Il cherche toujours les 10 camps, dans les 20 cases autour du château.
+            Il cherche toujours les 10 camps, dans les 20 cases autour du château principal.
             Pas de délai à sauter, pas de passe-temps, jamais de rubis.</p>
           <p class="aide">Soldats par vague : le maximum du jeu. Tes compétences de légende sont lues au lancement ; le reste du bonus de chaque commandant
             (général, équipement), le bot l'apprend du jeu à ses premières attaques : quand le jeu répond « trop de soldats », rien ne part et il réessaie aussitôt avec un peu moins.</p>
@@ -719,6 +720,7 @@ body.sans-defilement{overflow:hidden}
             <label class="champ">Niveau visé<input type="number" id="mt-niveau" min="1" max="81"></label>
             <div class="champ">Passe-temps à utiliser<div class="choix-passes" id="mt-passes"></div></div>
           </div>
+          <div id="mt-depart"></div>
           <div class="champ" style="margin-top:12px">Ordre des passe-temps<div id="mt-ordre" style="margin-top:6px"></div></div>
           <p class="aide" id="mt-info" style="margin:10px 0 0"></p>
           <div id="mt-progres"></div>
@@ -772,7 +774,7 @@ body.sans-defilement{overflow:hidden}
         </div>
         <div class="carte">
           <h2>Royaumes</h2>
-          <p class="aide">Les engins arrivent dans le château de départ de chaque royaume (le même que pour les tours ; au vert, il se choisit dans la page Tours).</p>
+          <p class="aide">Les engins arrivent dans le château de chaque royaume ; au vert, dans celui que tu choisis plus bas.</p>
           <div class="royaumes" id="a-royaumes"></div>
           <div id="a-parts"></div>
         </div>
@@ -1156,31 +1158,58 @@ function textesVente(){
   $("#t-gemmes-aide").textContent = !gemmes(true) ? "Aucune gemme n'est vendue."
     : "Vendu : " + gemmes(true) + (gemmes(false) ? ". Gardé : " + gemmes(false) + "." : ". Attention : toutes les gemmes sont cochées.");
 }
-// 20/12 : château de départ du vert, choisi ici (avant : demandé dans la console au premier lancement, ce qui bloquait le bot)
+// 21/12 : chaque module a son château de départ au vert (le 20/12 : un seul pour tous, choisi dans la page Tours)
 const DEPARTS = ["principal", "ap1", "ap2", "ap3"];
 const nomDepart = cle => cle === "principal" ? "Château principal" : "Avant-poste " + cle.slice(2);
-function departVert(){          // clé choisie (rien : le principal) ; ancien choix fait dans la console : retrouvé parmi les châteaux vus, sinon null
-  const v = etat.tours.chateaux[0] ?? "principal", c = serveur.chateaux || {};
-  if(DEPARTS.includes(v)) return v;
-  const a = (c.avant_postes || []).find(x => x.id === v);
-  return a ? "ap" + a.n : c.principal && c.principal.id === v ? "principal" : null;
+function departModule(c){       // réglages enregistrés d'un module -> son château ; réglé avant le 21/12 : celui des tours, comme avant ; jamais réglé : le principal
+  if(!c || !c.commandants) return "principal";
+  return c.depart ?? ((serveur.config.tours || {}).chateaux || {})[0] ?? (c.chateaux || {})[0] ?? "principal";
 }
+function cleDepart(v){          // valeur enregistrée -> clé ; ancien choix fait dans la console (identifiant) : retrouvé parmi les châteaux vus, sinon null
+  v = v ?? "principal"; const c = serveur.chateaux || {}, memes = x => String(x.id) === String(v);
+  if(DEPARTS.includes(v)) return v;
+  const a = (c.avant_postes || []).find(memes);
+  return a ? "ap" + a.n : c.principal && memes(c.principal) ? "principal" : null;
+}
+const suffixeDepart = (v, mot="départ") => { const cle = cleDepart(v); return cle && cle !== "principal" ? " · " + mot + " : " + nomDepart(cle).toLowerCase() : ""; };
 function lieuDepart(cle){       // {texte, absent} : coordonnées vues au dernier lancement du bot
   const c = serveur.chateaux, l = !c ? null : cle === "principal" ? c.principal : c.avant_postes.find(x => "ap" + x.n === cle);
   return {texte: l ? "(" + l.x + "," + l.y + ")" : c && cle !== "principal" ? "pas sur le compte" : "", absent: !!c && cle !== "principal" && !l};
 }
 const tetePoste = cle => cle === "principal" ? drapeau(0) : cle ? "AP" + cle.slice(2) : "?";
-function boutonDepart(){
-  const cle = departVert(), lieu = cle ? lieuDepart(cle) : {texte:"son nom s'affichera au prochain lancement du bot"};
-  return el("button",{type:"button", class:"depart", id:"t-depart", "aria-haspopup":"dialog", onclick:ouvrirDepart},
+// d = un module : {id (du bouton), lire(), ecrire(clé), titre et texte (de la fenêtre), pour (qui utilise ce choix), nom (petit titre dans le bouton)}
+const SOLDATS_DEPART = "De quel château partent les attaques ? Le bot utilise les soldats et les engins de ce château.";
+const departTours = () => ({id:"t-depart", nom:"Château de départ", pour:"le module Tours", titre:"Tours : château de départ au vert",
+  texte:"De quel château partent les attaques ? Le bot utilise les soldats et les échelles de ce château, et mesure les distances depuis lui.",
+  lire:() => etat.tours.chateaux[0], ecrire:v => { etat.tours.chateaux[0] = v; changer("tours"); }});
+const departMontee = () => ({id:"mt-depart-bouton", pour:"Tours lev max", titre:"Tours lev max : château de départ au vert",
+  texte:"De quel château partent les attaques sur cette tour ? Le bot utilise les soldats et les échelles de ce château.",
+  lire:() => etat.montee.depart, ecrire:v => { etat.montee.depart = v; changer("montee"); }});
+const departAchats = () => ({id:"a-depart", pour:"les achats", titre:"Achats : château du vert qui reçoit les engins",
+  texte:"Dans quel château arrivent les engins achetés au vert ? Prends celui d'où partent les attaques qui s'en servent.",
+  lire:() => etat.achats.depart, ecrire:v => { etat.achats.depart = v; changer("achats"); }});
+const DEPARTS_EV = {nomades:["Nomades", "les Nomades"], samourais:["Samouraïs", "les Samouraïs"],
+  corbeaux:["Corbeaux de sang", "les Corbeaux de sang", "Les camps sont toujours cherchés autour de ton château principal."],
+  khan:["Khan", "les attaques du camp du Khan", "Seulement pour les attaques du camp : la défense contre le Khan se fait toujours à ton château principal."]};
+function ligneDepartEv(genre){
+  const [nom, pour, aide] = DEPARTS_EV[genre];
+  return el("div",{class:"ligne" + (aide ? " haut" : "")}, el("span",{}, "Château de départ"), el("div",{},
+    boutonDepart({id:"ev-depart-" + genre, pour, titre:nom + " : château de départ", texte:SOLDATS_DEPART + (aide ? " " + aide : ""),
+      lire:() => etat.evenements[genre].depart, ecrire:v => { etat.evenements[genre].depart = v; changer(genre === "khan" ? "khan" : "evenements"); }}),
+    aide ? el("p",{class:"aide", style:"margin:8px 0 0"}, aide) : null));
+}
+function boutonDepart(d){
+  const cle = cleDepart(d.lire()), lieu = cle ? lieuDepart(cle) : {texte:"son nom s'affichera au prochain lancement du bot"};
+  const nom = cle ? nomDepart(cle) : "Choisi avant, dans la console";
+  return el("button",{type:"button", class:"depart", id:d.id, style:"--c:" + COULEURS[0], "aria-haspopup":"dialog", "aria-label":d.titre + ", " + nom + ", changer", onclick:() => ouvrirDepart(d)},
     el("span",{class:"drapeau"}, tetePoste(cle)),
-    el("span",{class:"infos"}, el("small",{}, "Château de départ"), el("b",{}, cle ? nomDepart(cle) : "Choisi avant, dans la console"),
-      lieu.texte ? el("small",{class: lieu.absent ? "alerte" : ""}, lieu.absent ? "pas sur le compte : le bot partira du principal" : lieu.texte) : null),
+    el("span",{class:"infos"}, d.nom ? el("small",{}, d.nom) : null, el("b",{}, nom),
+      lieu.texte ? el("small",{class: lieu.absent ? "alerte" : ""}, lieu.absent ? "pas sur le compte : le bot prendra le principal" : lieu.texte) : null),
     el("span",{class:"changer"}, "Changer"));
 }
-function ouvrirDepart(){
-  const choisi = departVert(), connus = serveur.chateaux;
-  const fermer = () => { fond.remove(); document.removeEventListener("keydown", clavier); const b = $("#t-depart"); if(b) b.focus({preventScroll:true}); };
+function ouvrirDepart(d){
+  const choisi = cleDepart(d.lire()), connus = serveur.chateaux;
+  const fermer = () => { fond.remove(); document.removeEventListener("keydown", clavier); const b = $("#" + d.id); if(b) b.focus({preventScroll:true}); };
   const clavier = e => {
     if(e.key === "Escape"){ fermer(); return; }
     if(e.key !== "Tab") return;                          // Tab reste dans la fenêtre
@@ -1189,18 +1218,17 @@ function ouvrirDepart(){
   };
   const tuile = cle => { const lieu = lieuDepart(cle), on = cle === choisi;
     return el("button",{type:"button", class:"royaume ap" + (on ? " on" : ""), "data-depart":cle, "aria-pressed":String(on), style: lieu.absent && !on ? "opacity:.45" : "",
-        onclick:() => { etat.tours.chateaux[0] = cle; changer("tours"); fermer(); }},
+        onclick:() => { d.ecrire(cle); fermer(); }},
       el("span",{class:"drapeau"}, tetePoste(cle)), el("span",{}, el("b",{}, nomDepart(cle)), el("small",{}, lieu.texte || (cle === "principal" ? "si tu ne choisis rien" : "si tu en as un"))),
       el("span",{class:"coche"})); };
   const fond = el("div",{class:"fond-modal", onclick:e => { if(e.target === fond) fermer(); }},
-    el("div",{class:"modal modal-depart", role:"dialog", "aria-modal":"true", "aria-label":"Château de départ au vert"},
-      el("div",{class:"tete-modal"}, el("div",{}, el("h2",{}, "Château de départ au vert"),
-        el("p",{class:"aide", style:"margin:2px 0 0"}, "De quel château partent les attaques ? Le bot utilise les soldats et les échelles de ce château, et mesure les distances depuis lui.")),
+    el("div",{class:"modal modal-depart", role:"dialog", "aria-modal":"true", "aria-label":d.titre},
+      el("div",{class:"tete-modal"}, el("div",{}, el("h2",{}, d.titre), el("p",{class:"aide", style:"margin:2px 0 0"}, d.texte)),
         el("button",{type:"button", class:"fermer", title:"Fermer", "aria-label":"Fermer", onclick:fermer}, "×")),
       el("div",{class:"royaumes"}, DEPARTS.map(tuile)),
       choisi ? null : el("p",{class:"aide", style:"margin:14px 0 0"}, "En ce moment : le château choisi avant dans la console. Il est gardé tant que tu n'en choisis pas un autre."),
-      el("p",{class:"aide", style:"margin:14px 0 0"}, "Le même château sert au vert pour Tours lev max, Événements, Khan et Achats. Les avant-postes sont numérotés du plus ancien au plus récent."
-        + (connus ? "" : " Leurs coordonnées s'afficheront après un premier lancement du bot ; si tu n'as pas celui que tu choisis, le bot part du château principal."))));
+      el("p",{class:"aide", style:"margin:14px 0 0"}, "Ce choix ne compte que pour " + d.pour + ". Les avant-postes sont numérotés du plus ancien au plus récent."
+        + (connus ? "" : " Leurs coordonnées s'afficheront après un premier lancement du bot ; si tu n'as pas celui que tu choisis, le bot prend le château principal."))));
   document.body.append(fond); document.addEventListener("keydown", clavier); (fond.querySelector('[aria-pressed="true"]') || fond.querySelector("[data-depart]")).focus();
 }
 function dessinerTours(){
@@ -1215,18 +1243,17 @@ function dessinerTours(){
     const on = s.royaumes.includes(k);
     const t = tuileRoyaume(k, on, 0, () => { s.royaumes = on ? s.royaumes.filter(x=>x!==k) : [...s.royaumes, k]; changer("tours");
       // vert coché pour la première fois : on demande tout de suite le château (sauf si le bot a vu que le compte n'a pas d'avant-poste)
-      if(k === 0 && !on && s.chateaux[0] == null && !(serveur.chateaux && !serveur.chateaux.avant_postes.length)) ouvrirDepart(); });
+      if(k === 0 && !on && s.chateaux[0] == null && !(serveur.chateaux && !serveur.chateaux.avant_postes.length)) ouvrirDepart(departTours()); });
     t.querySelector(".drapeau").replaceChildren(drapeau(k)); zone.append(t);
   }
   // une carte garde son état (ouverte ou repliée) ; celle d'un royaume qu'on vient de cocher s'ouvre
   const blocs = $("#t-blocs"), replies = new Set([...blocs.querySelectorAll("details:not([open])")].map(d=>d.dataset.k)); blocs.replaceChildren();
   for(const k of s.royaumes){
     const b = s.reglages[k];
-    const depart = k === 0 ? departVert() : null;
     const resume = (b.mode === "auto" ? "auto " + texteCotes(b.cotes) + " · " + b.soldats.length + " unité(s)" : "présélections · remplacement " + uniteTours(b.soldats[0]).nom) + " · cheval " + b.cheval + " · " + b.rayon + " cases"
-      + (depart && depart !== "principal" ? " · " + nomDepart(depart).toLowerCase() : "");
+      + (k === 0 ? suffixeDepart(s.chateaux[0]) : "");
     let lignes = lignesCommunes("tours", b, true);
-    if(k === 0) lignes = [lignes[0], el("div",{class:"avec-depart"}, el("div",{}, lignes.slice(1)), boutonDepart())];
+    if(k === 0) lignes = [lignes[0], el("div",{class:"avec-depart"}, el("div",{}, lignes.slice(1)), boutonDepart(departTours()))];
     const corps = el("div",{class:"corps"}, lignes,
       el("div",{class:"ligne haut"}, el("span",{}, b.mode === "presets" ? "Unité de remplacement" : "Soldats"), choixSoldats(b)),
       el("div",{class:"ligne"}, el("span",{},"Distance maximale"), curseur(10, 500, 10, b.rayon, "cases", (v, fin) => { b.rayon = v; changer("tours", fin); })));
@@ -1661,7 +1688,7 @@ window.addEventListener("beforeunload", e => { if(sale.tours || sale.forteresses
 function fmtN(n){ return Math.round(+n || 0).toLocaleString("fr-FR").replace(/\u202f|\u00a0/g, " "); }
 function etatAchats(c){ c = copie(c);
   c = c || {};
-  const e = {seuil: c.seuil || "", royaumes:[...(c.royaumes || [])], parts:{}, engins:{}};
+  const e = {seuil: c.seuil || "", royaumes:[...(c.royaumes || [])], parts:{}, engins:{}, depart: departModule(c)};
   for(const k of e.royaumes){ e.parts[k] = (c.parts || {})[k] || 0; e.engins[k] = Object.assign({}, (c.engins || {})[k] || {}); }
   return e;
 }
@@ -1735,8 +1762,8 @@ function dessinerAchats(){
     if(Object.keys(e).length < (serveur.engins || []).length)
       liste.append(el("button",{type:"button", class:"ajouter-soldat", onclick:() => ouvrirGalerieEngins(k)}, el("span",{class:"plus"}, "+"), "Ajouter un engin"));
     blocs.append(el("details",{class:"bloc-royaume", style:"--c:" + COULEURS[k], open:true},
-      el("summary",{}, drapeau(k), "Engins achetés au " + NOMS[k], el("span",{class:"resume", "data-somme-bloc":k})),
-      el("div",{class:"corps"}, liste,
+      el("summary",{}, drapeau(k), "Engins achetés au " + NOMS[k] + (k === 0 ? suffixeDepart(a.depart, "arrivée") : ""), el("span",{class:"resume", "data-somme-bloc":k})),
+      el("div",{class:"corps"}, k === 0 ? el("div",{class:"ligne"}, el("span",{}, "Les engins arrivent dans"), el("div",{}, boutonDepart(departAchats()))) : null, liste,
         el("div",{style:"display:flex;gap:10px;align-items:center;flex-wrap:wrap"}, el("div",{class:"total", style:"margin:0", "data-total-engins":k}),
           Object.keys(e).length > 1 ? el("button",{type:"button", class:"bouton", onclick:() => { egaliser(e, Object.keys(e)); changer("achats"); }}, "Répartir également") : null))));
   }
@@ -1777,7 +1804,7 @@ function ouvrirGalerieEngins(k){
       pris ? el("span",{class:"puce ok"}, "déjà choisi") : el("span",{class:"puce"}, "n° " + g.id)));
   }
   fond.append(el("div",{class:"modal"}, el("div",{class:"tete-modal"}, el("div",{}, el("h2",{}, "Choisir un engin"),
-      el("p",{class:"aide", style:"margin:2px 0 0"}, "Acheté au " + NOMS[k] + ", dans le château de départ. Les pièces sont réparties également, modifiables ensuite.")),
+      el("p",{class:"aide", style:"margin:2px 0 0"}, "Acheté au " + NOMS[k] + ". Les pièces sont réparties également, modifiables ensuite.")),
     el("button",{type:"button", class:"fermer", title:"Fermer", onclick:fermer}, "×")), grille));
   document.body.append(fond); document.addEventListener("keydown", echap);
 }
@@ -1789,7 +1816,7 @@ $("#a-enregistrer").addEventListener("click", async () => {
   const liste = $("#a-erreurs"); liste.replaceChildren();
   const a = etat.achats, err = erreursAchats(a);
   if(err.length){ marquer("achats", "Pas enregistré : corrige les points ci-dessous.", "err"); liste.replaceChildren(...err.map(x => el("li",{}, x))); return; }
-  const corps = {seuil: seuilNombre(a.seuil), royaumes: a.royaumes, parts:{}, engins:{}};
+  const corps = {seuil: seuilNombre(a.seuil), royaumes: a.royaumes, parts:{}, engins:{}, depart: a.depart};
   for(const k of a.royaumes){ corps.parts[k] = +a.parts[k]; corps.engins[k] = {}; for(const w of Object.keys(a.engins[k])) corps.engins[k][w] = +a.engins[k][w]; }
   try{
     await api("/api/config/achats", corps);
@@ -2165,7 +2192,7 @@ function etatCorbeaux(n){ n = copie(n);
   return {commandants: cmdTexte(n.commandants), mode: "auto", cotes: codeCotes(n.cotes || "LMR") || "LMR", cheval: n.cheval || "F", distance_plumes: n.distance_plumes ?? 20,
     soldats: (n.soldats || [216]).slice(), soldats_suite: (n.soldats_suite || []).slice(), vagues_engins: String(ve), ouvertes: ve,
     engins, bannieres: {types: (k.types || []).slice(), ordre: k.ordre === "faibles" ? "faibles" : "forts"},
-    max_attaques: String(n.max_attaques ?? 0), cour: n.remplir_cour ?? true};
+    max_attaques: String(n.max_attaques ?? 0), cour: n.remplir_cour ?? true, depart: departModule(n)};
 }
 function erreursCorbeaux(n){
   const e = [], nb = v => /^\d+$/.test(String(v).trim()), info = infoCorbeaux(), place = info.place || 50, vmax = info.vagues_max || 3;
@@ -2198,7 +2225,7 @@ function erreursCorbeaux(n){
 function corpsCorbeaux(n){
   const eng = l => l.filter(p => p[0]).map(p => [p[0], +p[1]]);
   return {commandants:n.commandants, cotes:n.cotes, cheval:n.cheval, distance_plumes:+n.distance_plumes, soldats:n.soldats, soldats_suite:n.soldats_suite,
-    vagues_engins:+n.vagues_engins, engins:n.engins.slice(0, +n.vagues_engins).map(g => ({flanc:eng(g.flanc), centre:eng(g.centre)})), bannieres:n.bannieres, max_attaques:+n.max_attaques, remplir_cour:n.cour};
+    vagues_engins:+n.vagues_engins, engins:n.engins.slice(0, +n.vagues_engins).map(g => ({flanc:eng(g.flanc), centre:eng(g.centre)})), bannieres:n.bannieres, max_attaques:+n.max_attaques, remplir_cour:n.cour, depart:n.depart};
 }
 function dessinerSous(){
   const ev = etat.evenements, info = (serveur && serveur.evenements) || {};
@@ -2214,7 +2241,7 @@ function dessinerSous(){
 function dessinerCorbeaux(){
   const n = etat.evenements.corbeaux, info = infoCorbeaux(), M = "evenements", place = info.place || 50;
   const champ = (titre, k, attrs) => el("label",{class:"champ"}, titre, el("input", Object.assign({value:n[k], oninput:e => { n[k] = e.target.value.trim(); changer(M, false); }}, attrs)));
-  const lignes = [el("div",{class:"grille g3"}, champ("Commandants", "commandants", {type:"text", placeholder:"ex. 1;2;3"}))];
+  const lignes = [el("div",{class:"grille g3"}, champ("Commandants", "commandants", {type:"text", placeholder:"ex. 1;2;3"})), ligneDepartEv("corbeaux")];
   lignes.push(...lignesCommunes(M, n, false).slice(1));
   const ve = +n.vagues_engins || 1;
   lignes.push(el("div",{class:"ligne haut"}, el("span",{},"Vagues d'engins : soldats"), choixSoldats(n, M)));
@@ -2269,7 +2296,7 @@ function etatCamp(n, genre="nomades"){ n = copie(n);
     engins: {flanc: eng(e.flanc, 2), centre: eng(e.centre, 3)}, coffres: {actif: !!k.actif, types: (k.types || []).slice(), ordre: k.ordre || "forts"},
     cour: !!(n.remplir_cour || n.soldats_cour), passes: (n.passes || ["MS5","MS4","MS3"]).slice(),
     max_attaques: String(n.max_attaques ?? 0), max_tablettes: String(n[MAX_GAIN[genre]] ?? 0),   // samouraïs : jetons
-    bannieres: (n.bannieres || [106]).slice(), declencher: !!n.declencher,
+    bannieres: (n.bannieres || [106]).slice(), declencher: !!n.declencher, depart: departModule(n),
     en_cours: String(n.en_cours ?? 3), objectif_declenchements: String(n.objectif_declenchements ?? n.objectif_defenses ?? 0), objectif_points: String(n.objectif_points ?? 0),
     defense: etatDefenseKhan(n.defense)};
 }
@@ -2361,7 +2388,7 @@ function corpsCamp(n, genre){
   const eng = l => l.filter(p => p[0]).map(p => [p[0], +p[1]]);
   const c = {x:+n.x, y:+n.y, commandants:n.commandants, mode:n.mode, cotes:n.cotes, soldats:n.soldats, soldats_suite:n.soldats_suite, presets:n.presets.map(Number),
     cheval:n.cheval, distance_plumes:+n.distance_plumes, engins:{flanc:eng(n.engins.flanc), centre:eng(n.engins.centre)}, coffres:n.coffres,
-    remplir_cour: n.cour, passes:n.passes, max_attaques:+n.max_attaques, [MAX_GAIN[genre]]:+n.max_tablettes};
+    remplir_cour: n.cour, passes:n.passes, max_attaques:+n.max_attaques, [MAX_GAIN[genre]]:+n.max_tablettes, depart:n.depart};
   if(genre === "khan"){
     Object.assign(c, {bannieres:n.bannieres, declencher:n.declencher});
     if(n.declencher) Object.assign(c, {en_cours:+n.en_cours, objectif_declenchements:+n.objectif_declenchements, objectif_points:+n.objectif_points, defense:corpsDefenseKhan(n.defense)});
@@ -2381,6 +2408,7 @@ function dessinerCamp(genre){
   const lignes = [khan ? el("div",{class:"grille g3"}, champ("Commandants", "commandants", {type:"text", placeholder:"ex. 4;5"}))
     : el("div",{class:"grille g3"}, champ("Camp : coordonnée X", "x", {type:"number", min:0, max:2000}), champ("Camp : coordonnée Y", "y", {type:"number", min:0, max:2000}),
     champ("Commandants", "commandants", {type:"text", placeholder:"ex. 1;2;3"}))];
+  lignes.push(ligneDepartEv(genre));
   n.mode = "auto";                                   // nomades : remplissage automatique seulement
   lignes.push(...lignesCommunes(M, n, false).slice(1));
   if(n.mode === "auto"){
@@ -2651,7 +2679,7 @@ function resumeCamps(){
   for(const g of ["nomades","khan","samourais"]){
     const n = etat.evenements[g], p = tous.find(x => x.evenement === g);
     $("#ev-resume-" + g).textContent = (g !== "khan" ? (n.x && n.y ? "Camp (" + n.x + "," + n.y + ")" : "Pas encore réglé") : (n.commandants ? "Camp du Khan de l'alliance" : "Pas encore réglé"))
-      + (n.commandants ? " · commandants " + n.commandants : "")
+      + (n.commandants ? " · commandants " + n.commandants + suffixeDepart(n.depart) : "")
       + (p ? " · en cours : " + p.attaques + " attaque(s)" + (g === "khan" ? ", rage " + (p.rage ?? "?") + " / " + (p.rage_max ?? "?") + (p.declencher ? ", " + (p.defenses || 0) + " défense(s), " + (p.points || 0) + " point(s)" : "") : ", " + p.tablettes + " " + (g === "samourais" ? "jeton(s)" : "tablette(s)")) : "");
     const logo = logoCamp(g), img = $("#ev-logo-" + g);
     if(logo && img.hidden){ img.src = logo; img.hidden = false; }
@@ -2736,7 +2764,7 @@ function progresEvenements(){
   const pc = Object.values(((serveur.bot || {}).etat === "en_marche" && serveur.bot.evenements) || {}).find(x => x.evenement === "corbeaux");
   const nc = etat.evenements.corbeaux, logo = infoCorbeaux().logo, img = $("#ev-logo-corbeaux");
   if(logo && img.hidden){ img.src = logo; img.hidden = false; }
-  $("#ev-resume-corbeaux").textContent = (nc.commandants ? "Camps autour du château du vert · commandants " + nc.commandants : "Pas encore réglé")
+  $("#ev-resume-corbeaux").textContent = (nc.commandants ? "Camps autour du château principal du vert · commandants " + nc.commandants + suffixeDepart(nc.depart) : "Pas encore réglé")
     + (pc ? " · en cours : " + pc.attaques + " attaque(s)" : "");
   $("#ev-progres-corbeaux").replaceChildren(...(pc ? [el("p",{class:"aide", style:"margin:8px 0 0;color:var(--text)"},
     "En cours : " + pc.attaques + " attaque(s) envoyée(s)" + (pc.max_attaques ? " sur " + pc.max_attaques : "") + ", " + pc.en_route + " en route, "
@@ -2799,7 +2827,7 @@ function nomPasse(c){ const p = ((serveur && serveur.montee && serveur.montee.pa
 function etatMontee(c){ c = copie(c); c = c || {};
   return {kid: Number.isInteger(c.kid) ? c.kid : 3, x: c.x != null ? String(c.x) : "", y: c.y != null ? String(c.y) : "",
           commandants: cmdTexte(c.commandants), niveau_vise: String(c.niveau_vise || ((serveur && serveur.montee) || {}).niveau_vise || 71),
-          passes: Array.isArray(c.passes) ? [...c.passes] : ["MS5","MS4","MS3"], ordre_passes: c.ordre_passes === "faibles" ? "faibles" : "forts"}; }
+          passes: Array.isArray(c.passes) ? [...c.passes] : ["MS5","MS4","MS3"], ordre_passes: c.ordre_passes === "faibles" ? "faibles" : "forts", depart: departModule(c)}; }
 // niveau maximum d'une tour selon le monde (17/11) : vert 81, feu 71, sables 61, glacier 51
 const nivMax = k => { const s = (serveur && serveur.montee) || {}; return (s.niveaux_max_mondes || {})[String(k)] || s.niveau_max || 71; };
 function erreursMontee(m){
@@ -2823,6 +2851,8 @@ function dessinerMontee(){
     el("input",{type:"checkbox", checked:m.passes.includes(c), onchange:e => { m.passes = e.target.checked ? [...m.passes, c] : m.passes.filter(x => x !== c); changer("montee"); }}), t)));
   $("#mt-ordre").replaceChildren(segment([["forts","Les plus forts d'abord"],["faibles","Les plus faibles d'abord"]], m.ordre_passes,
     v => { m.ordre_passes = v; changer("montee"); }));
+  // tour du vert : le château de départ se choisit (dans les autres mondes, il n'y en a qu'un)
+  $("#mt-depart").replaceChildren(...(m.kid === 0 ? [el("div",{class:"champ", style:"margin-top:12px;max-width:340px"}, "Château de départ", boutonDepart(departMontee()))] : []));
   const lim = nivMax(m.kid);
   $("#mt-niveau").max = String(lim);
   const ct = ((serveur.config || {}).tours || {}).commandants, tc = Array.isArray(ct) ? ct : cmdListe(ct), communs = cmdListe(m.commandants).filter(x => tc.includes(x));
@@ -2855,7 +2885,7 @@ $("#mt-enregistrer").addEventListener("click", async () => {
   const m = etat.montee, err = erreursMontee(m);
   if(err.length){ marquer("montee", "Pas enregistré : corrige les points ci-dessous.", "err"); liste.replaceChildren(...err.map(x => el("li",{}, x))); return; }
   try{
-    const rep = await api("/api/config/montee", {kid: m.kid, x: +m.x, y: +m.y, commandants: m.commandants, niveau_vise: +m.niveau_vise, passes: m.passes, ordre_passes: m.ordre_passes});
+    const rep = await api("/api/config/montee", {kid: m.kid, x: +m.x, y: +m.y, commandants: m.commandants, niveau_vise: +m.niveau_vise, passes: m.passes, ordre_passes: m.ordre_passes, depart: m.depart});
     serveur.config.montee = rep.config; etat.montee = etatMontee(rep.config); sale.montee = false; marquer("montee", "Enregistré dans config.json.", "ok"); dessinerMontee(); pastilles(); dessinerModules();
   }catch(ex){
     marquer("montee", "Pas enregistré : corrige les points ci-dessous.", "err");

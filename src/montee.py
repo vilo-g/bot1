@@ -797,7 +797,7 @@ def config_module(tout):
         raise ArretModule("Tours lev max : l'armee %s n'est pas reglee dans le module tours (page Tours, royaume %s). "
                           "Regle-la (au besoin coche ce royaume, enregistre, puis decoche-le)." % (DU_MONDE[kid], ROYAUMES[kid]))
     cfg = {"commandants": list(c["commandants"]), "royaumes": [kid], "reglages": {str(kid): dict(regl)},
-           "chateaux": dict(ct.get("chateaux") or {}), "vagues_base": ct.get("vagues_base", tours.NB_VAGUES_BASE),
+           "chateaux": tours.chateaux_module(ct, c), "vagues_base": ct.get("vagues_base", tours.NB_VAGUES_BASE),
            "avec_bonus": bool(ct.get("avec_bonus", False)), "niveau_min": 0, "achat_echelles": bool(ct.get("achat_echelles", False)),
            "remplir_cour": bool(ct.get("remplir_cour", False)),          # 30/11 : cour remplie (case de la page Tours)
            "kid": kid, "x": c["x"], "y": c["y"], "passes": list(c["passes"]), "niveau_vise": c.get("niveau_vise", NIVEAU_VISE),
@@ -826,7 +826,7 @@ def lanceur_ressources(cfg, sortie=print):
 
 
 async def lanceur_demarrer(jeu, cfg, ressources, args, partage, sortie=print, lire=None):
-    sources = await tours.determiner_sources(jeu, cfg, sortie, lire, memoriser=False)
+    sources = await tours.determiner_sources(jeu, cfg, sortie, lire, memoriser=False, page="Tours lev max")
     sortie("")
     sortie("CHATEAU DE DEPART : %s" % tours.lignes_sources(sources)[0])
     presets = None
@@ -835,7 +835,7 @@ async def lanceur_demarrer(jeu, cfg, ressources, args, partage, sortie=print, li
         tours.verifier_presets(cfg, presets)
         if not presets:
             raise ArretModule("Mode preselections : les preselections du compte ne sont pas chargees.")
-    await tours.assurer_chevaux(jeu, cfg, sortie, lire, args.simulation)
+    await tours.assurer_chevaux(jeu, cfg, sortie, lire, args.simulation, sources)
     module = ModuleMontee(jeu, cfg, sources, ressources["effets"], max_v=(ressources.get("max_victoires") or {}).get(cfg["kid"]),
                           sortie=sortie, lire=lire, simulation=args.simulation, confirmer=False, presets=presets,
                           fiches_outils=ressources["fiches_outils"], partage=partage)

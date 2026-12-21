@@ -26,6 +26,11 @@ samouraï aux coordonnées, aucun camp des Corbeaux de sang autour du château),
 - Arrêt : après N attaques et / ou N tablettes gagnées (0 = pas de limite). Les tablettes sont comptées avec le stock que le
   jeu envoie quelques secondes après chaque combat.
 
+## Château de départ (21/12)
+
+Nomades, Samouraïs, Corbeaux de sang et Khan ont chacun leur château de départ (principal ou avant-poste 1 à 3), choisi dans leur
+page : voir « Châteaux de départ » dans `docs/module-tours.md`. Les soldats et les engins doivent être dans ce château.
+
 ## Samouraïs (20/11)
 
 - Même fonctionnement et mêmes réglages que les nomades (rubrique `samourais` de `evenements`) : un camp samouraï donné par ses
@@ -47,10 +52,10 @@ samouraï aux coordonnées, aucun camp des Corbeaux de sang autour du château),
 
 ## Corbeaux de sang (18/11)
 
-- Les camps des Corbeaux de sang (objets de type 21 ou 34 sur la carte du royaume vert) autour du château, attaqués avec les commandants choisis : le plus proche libre d'abord, un seul commandant par camp. Un
+- Les camps des Corbeaux de sang (objets de type 21 ou 34 sur la carte du royaume vert) autour du château principal, attaqués avec les commandants choisis : le plus proche libre d'abord, un seul commandant par camp. Un
   camp vaincu disparaît de la carte et revient quelques minutes plus tard ; la carte est relue avant chaque départ. Pas de délai,
   pas de passe-temps.
-- Recherche des camps (18/12, plus de réglage) : il y a toujours 10 camps près du château (de 4 à 12 cases sur la capture du
+- Recherche des camps (18/12, plus de réglage) : il y a toujours 10 camps près du château principal (de 4 à 12 cases sur la capture du
   18/11). Le bot lit la carte, zone la plus proche d'abord, jusqu'à connaître les 10, jamais à plus de 20 cases ; les 10 connus,
   il ne la lit plus. Un camp vaincu n'est plus compté : dès qu'un commandant est prêt, le bot cherche de nouveau jusqu'à 10 (une
   même zone relue au plus une fois par minute ; 3 zones par passage s'il y a déjà un camp libre à attaquer). Un ancien réglage
@@ -95,6 +100,7 @@ Module à part (case **Khan** du tableau de bord), réglé dans sa page **Khan**
 
 - **Attaque** : le bot trouve le camp du Khan de l'alliance, l'attaque avec les commandants choisis (engins nomades en vague 1,
   bannières de rage aux vagues suivantes, juste ce qu'il faut pour remplir la barre). Le délai du camp est sauté avec les passe-temps.
+- **Château de départ** (21/12) : au choix, seulement pour les attaques du camp ; la défense se fait toujours au château principal.
 - **Déclencher le Khan** (option) : le bot garde N attaques du Khan en route vers le château principal du royaume vert. Il déclenche
   dès que la barre est pleine et qu'il en manque une ; chaque défense rend de la rage, le reste est complété par des attaques du camp.
 - **Défense** (comme l'écran de défense du jeu) : par côté (flanc gauche, centre, flanc droit) un engin et une quantité par case
