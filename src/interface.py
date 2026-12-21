@@ -569,7 +569,7 @@ def normaliser_defense(data, ancienne=None):
     erreurs = []
     cfg = {k: v for k, v in ancienne.items() if k not in ("seuil", "porte", "secondes_porte", "commandants_royaumes", "min_par_type",
                                                           "reprise", "reprise_secondes", "engins", "seuil_engins",
-                                                          "condition_engins", "canto")}
+                                                          "condition_engins", "canto", "attente_rappel", "porte_max_jour")}
     # 10/12 : canto programme (heure, duree, chateaux, bot lance apres l'heure)
     c = data.get("canto", ancienne.get("canto"))
     if c is not None:
@@ -639,6 +639,24 @@ def normaliser_defense(data, ancienne=None):
     if sp is not None:
         cfg["secondes_porte"] = sp
     cfg["porte"] = bool(data.get("porte"))
+    # 21/12 : nombre de portes par jour et par chateau, choisi par le joueur (obligatoire quand la porte est activee)
+    pm = data.get("porte_max_jour")
+    if pm not in (None, ""):
+        cfg["porte_max_jour"] = _entier(pm, "Portes ouvertes par jour et par château, au plus", 1, defense.PORTES_JOUR_MAX, erreurs)
+    elif cfg["porte"]:
+        erreurs.append("Porte de secours : indique combien de portes le bot peut ouvrir par jour sur chaque château.")
+    # 21/12 : attente apres l'attaque avant de rappeler les soldats, monde par monde
+    ar = data.get("attente_rappel") or {}
+    if not isinstance(ar, dict) or any(k not in ("0", "1", "2", "3") for k in ar):
+        erreurs.append("Retour des soldats : monde inconnu.")
+    else:
+        cfg["attente_rappel"] = {}
+        for k in sorted(ar):
+            if ar[k] in (None, ""):
+                continue
+            v = _entier(ar[k], "Retour des soldats, %s (secondes)" % _nom_chateau(k), defense.MARGE_RAPPEL, defense.RAPPEL_MAX, erreurs)
+            if v is not None:
+                cfg["attente_rappel"][k] = v
     # 06/12 : tenir compte aussi des engins de l'attaque (soldats OU engins, ou soldats ET engins)
     if not isinstance(data.get("engins", False), bool):
         erreurs.append("Engins de l'attaque : oui ou non.")
@@ -1225,7 +1243,7 @@ def tout_etat():
             "materiaux": catalogue_materiaux(),
             "recrutement": dict(catalogue_recrutement(), avant_postes=(connus or {}).get("avant_postes"), fetes=liste_fetes()),
             "chateaux": connus,
-            "prix_porte_max": defense.PRIX_PORTE_MAX,
+            "prix_porte_max": defense.PRIX_PORTE_MAX, "prix_portes": list(defense.PRIX_PORTES),
             "engins": [{"id": w, "nom": achats.NOMS_ENGINS[w], "prix": prix[w],
                         "image": "images/engins/%d.png" % w if os.path.exists(os.path.join(DOSSIER_IMAGES, "engins", "%d.png" % w)) else None}
                        for w in achats.ENGINS],
