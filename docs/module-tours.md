@@ -72,9 +72,14 @@ commande pour le château d'un autre joueur renvoie la liste de CE joueur.
   s'ouvre toute seule la première fois que le vert est coché ;
 - **aucune question dans la console** (avant le 20/12, le bot attendait une réponse au premier lancement) : sans choix, le bot
   part du château principal et le dit si le compte a des avant-postes ; avant-poste choisi mais absent du compte :
-  `ERREUR DE REGLAGE : avant-poste 3 choisi au vert mais le compte n'en a que 2. Le bot part du chateau principal...` ;
+  `ERREUR DE REGLAGE : avant-poste 3 choisi au vert mais le compte n'en a que 2. Ce module utilise le chateau principal...`
+  (la page à corriger est nommée) ;
 - ancien choix fait dans la console (identifiant du château) : toujours valable, jusqu'à un nouveau choix dans l'interface ;
-- le même château sert au vert pour Tours lev max, Événements, Khan et Achats ;
+- **un choix par module** (21/12) : Tours lev max, Nomades, Samouraïs, Corbeaux de sang, Khan et Achats ont chacun leur bouton dans
+  leur page (`"depart": "principal" | "ap1" | "ap2" | "ap3"` dans leurs réglages). Un module réglé avant le 21/12, sans `depart`,
+  garde le château des tours (`tours.chateaux_module`) ; quand celui des tours change, l'interface note d'abord l'ancien dans ces
+  modules (`figer_departs`). Khan : seulement les attaques du camp, la défense reste au château principal. Corbeaux : les camps
+  sont toujours cherchés autour du château principal. Achats : le château où arrivent les engins ;
 - royaume choisi sans château : arrêt avec un message clair ;
 - liste illisible (le serveur ne répond pas) : secours = coordonnées demandées une fois par royaume (`chateaux_manuels`).
 Le château principal et les avant-postes du vert sont notés à chaque lancement dans `captures/chateaux.json` (tous les modules
@@ -138,6 +143,11 @@ désactivée par défaut). Comme pour les événements :
   gardent leur propre réglage ; les forteresses n'ont pas de cour.
 
 ## Cheval
+
+**Avant-poste** (21/12) : le jeu ne propose que les chevaux de l'écurie du château de départ. Au lancement, le bot ouvre
+l'avant-poste choisi (`jca` → `jaa`, bâtiments `gca.BD`) et prend le cheval payé en pièces de son écurie : niveau 1 (bâtiment 214) →
+`HBW 1001`, niveau 2 (215) → 1004, niveau 3 (226) → 1007 ; sans écurie, l'armée part à pied (`HBW -1, PTT 0`) ; pas lue : 1007.
+En plumes, rien ne change. Pas encore vu sur le vrai jeu.
 
 CONFIRME sur le vrai jeu (apprentissage + attaque du bot, 01/11) : **pieces = `HBW 1007, PTT 0`** (cheval « Horse » de l'ecurie 3,
 paye en pieces) ; **plumes = `HBW -1, PTT 1`** (le serveur repond `HBW 1009`). Le module apprend ces deux champs a partir

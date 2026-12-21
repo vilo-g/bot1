@@ -53,10 +53,11 @@ async def chateau_principal(jeu):
 
 
 async def lanceur_demarrer(jeu, cfg, ressources, args, partage, sortie=print, lire=None):
-    sources = await tours.determiner_sources(jeu, cfg, sortie, lire, memoriser=False)
+    # 21/12 : les attaques du camp partent du chateau choisi dans la page Khan ; la defense, elle, est toujours au chateau principal
+    sources = await tours.determiner_sources(jeu, cfg, sortie, lire, memoriser=False, page="Khan")
     sortie("")
-    sortie("CHATEAU DE DEPART : %s" % tours.lignes_sources(sources)[0])
-    await tours.assurer_chevaux(jeu, cfg, sortie, lire, args.simulation)
+    sortie("CHATEAU DE DEPART DES ATTAQUES DU CAMP : %s" % tours.lignes_sources(sources)[0])
+    await tours.assurer_chevaux(jeu, cfg, sortie, lire, args.simulation, sources)
     chateau = await chateau_principal(jeu) if cfg.get("declencher") else None
     if chateau is not None:
         sortie("CHATEAU DEFENDU CONTRE LE KHAN : chateau principal (%d,%d)" % (chateau["x"], chateau["y"]))

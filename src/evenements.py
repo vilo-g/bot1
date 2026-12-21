@@ -610,7 +610,7 @@ class ModuleNomades(montee.ModuleMontee):
         self._sauver_etat()
 
     def _construire(self, adi, pos, tour, kid, chateau):
-        return construire_attaque(self.cfg, adi, pos, tour, chateau, self.effets, self.appris, self.camps, self.types_effets,
+        return construire_attaque(self.cfg, adi, pos, tour, chateau, self.effets, self._chevaux(kid), self.camps, self.types_effets,
                                   presets=self.presets, cheval_inconnu_ok=self.simulation, niveau_joueur=self.niveau_joueur,
                                   zone=self.TYPE_CIBLE, genre=self.GENRE)
 
@@ -962,7 +962,7 @@ class ModuleKhan(ModuleNomades):
         if besoin is None or besoin <= 0:
             raise PlusDeSoldats("Khan : la barre de rage est deja pleine, pas d'attaque.")
         pourcent = bannieres_pour(besoin, p["rage_attaque"])
-        cra, info = construire_attaque(self.cfg, adi, pos, tour, chateau, self.effets, self.appris, self.camps, self.types_effets,
+        cra, info = construire_attaque(self.cfg, adi, pos, tour, chateau, self.effets, self._chevaux(kid), self.camps, self.types_effets,
                                        cheval_inconnu_ok=self.simulation, niveau_joueur=self.niveau_joueur, zone=ZONE_KHAN,
                                        indice_palier=9, outils_suite={"types": self.cfg["bannieres"], "bonus": BANNIERES, "pourcent": pourcent})
         attendue = int(p["rage_attaque"] * (1 + info["bonus_suite"] / 100.0))
@@ -1021,7 +1021,9 @@ ZONES_CORBEAUX = (21, 34)
 NIVEAU_CORBEAUX = 70
 # 18/12 (demande du joueur) : plus de reglage, il y a toujours 10 camps pres du chateau (capture : de 4 a 12 cases). Le bot lit la
 # carte jusqu'a les avoir tous les 10, jamais a plus de 20 cases. Un ancien reglage "rayon" de config.json est ignore.
-RAYON_CORBEAUX = 20            # cases autour du chateau ou chercher les camps
+# 21/12 : on cherche autour du chateau PRINCIPAL (la ou la capture les montre), meme quand les attaques partent d'un avant-poste :
+# voir ModuleCorbeaux._centre. Autour d'un avant-poste eloigne : jamais regarde, on ne sait pas s'il y en a.
+RAYON_CORBEAUX = 20            # cases autour du chateau principal ou chercher les camps
 NB_CAMPS_CORBEAUX = 10         # camps presents en meme temps : une fois tous connus, le bot ne lit plus la carte
 VAGUES_ENGINS_MAX = 3         # 18/11 : 1 a 3 vagues d'engins, chacune avec ses engins
 # Engins des vagues d'engins : identifiant -> (nom du jeu, famille, effet, gloire en %). Noms : fichier de langue francais du jeu
@@ -1337,7 +1339,7 @@ def construire_corbeaux(cfg, adi, pos, camp, chateau, effets, appris, types_effe
 def resume_corbeaux(cfg):
     b = tours.cfg_royaume(cfg, KID)
     e, k = cfg["engins"], cfg["bannieres"]
-    return ["CORBEAUX DE SANG : les %d camps du royaume vert a moins de %d cases du chateau, le plus proche libre d'abord ; commandants %s "
+    return ["CORBEAUX DE SANG : les %d camps du royaume vert a moins de %d cases du chateau principal, le plus proche libre d'abord ; commandants %s "
             "(le module tours ne les prend pas ; les forteresses peuvent en garder)" % (NB_CAMPS_CORBEAUX, b["rayon"], ";".join(str(p) for p in cfg["commandants"])),
             "armee : cotes %s, soldats des vagues d'engins : %s, des vagues de bannieres : %s" % (
                 combat.texte_cotes(b["cotes"]), ";".join(map(str, b["soldats"])), ";".join(map(str, cfg.get("soldats_suite") or [])) or "les memes"),
@@ -1395,10 +1397,14 @@ class ModuleCorbeaux(tours.ModuleTours):
     def _est_camp(self, e):
         return isinstance(e, list) and len(e) >= 4 and e[0] in ZONES_CORBEAUX and isinstance(e[1], int) and isinstance(e[2], int)
 
+    def _centre(self, kid):
+        """Les camps sont autour du chateau principal : la carte y est lue, meme si les attaques partent d'un avant-poste (21/12)."""
+        return self.sources[kid].get("principal") or self.sources[kid]
+
     def _tours_connues(self):
         res = {}
         for kid in self._royaumes_actifs():
-            src, rayon = self.sources[kid], self._reglages(kid)["rayon"]
+            src, rayon = self._centre(kid), self._reglages(kid)["rayon"]
             for lu, entrees in self.cache.get(kid, {}).values():
                 for e in entrees.values():
                     if self._est_camp(e) and math.hypot(e[1] - src["x"], e[2] - src["y"]) <= rayon:
@@ -1483,7 +1489,7 @@ class ModuleCorbeaux(tours.ModuleTours):
 
     def _construire(self, adi, pos, tour, kid, chateau, extra=None):
         bas = self.extras.get(pos, [0, None])[0]
-        return construire_corbeaux(self.cfg, adi, pos, tour, chateau, self.effets, self.appris, self.types_effets,
+        return construire_corbeaux(self.cfg, adi, pos, tour, chateau, self.effets, self._chevaux(kid), self.types_effets,
                                    cheval_inconnu_ok=self.simulation, legende=self.legende,
                                    extra=bas if extra is None else extra, extra_sur=bas, niveau_joueur=self.niveau_joueur,
                                    cour=pos not in self.sans_cour)
@@ -1715,19 +1721,20 @@ class ModuleCorbeaux(tours.ModuleTours):
                 "pause": "plus assez de soldats ou d'engins pour la vague 1" if self.sans_stock.get(KID, 0) > t else ""}
 
     async def preparer(self):
-        """Cherche les 10 camps autour du chateau (20 cases au plus) : aucun = l'evenement n'est pas en cours, ou
+        """Cherche les 10 camps autour du chateau principal (20 cases au plus) : aucun = l'evenement n'est pas en cours, ou
         ce n'est pas le bon sous-module (demande du joueur : le bot doit s'en rendre compte et arreter ce module)."""
         lu = await self._lire_legende()
         if self.cfg.get("remplir_cour", True) and not await self._lire_niveau():
             self._noter("   niveau du joueur pas lu (le jeu n'a pas repondu) : la cour restera vide jusqu'au premier combat.")
         await self._chercher_camps(complet=True)
-        camps = sorted(self._tours_connues(), key=lambda k: math.hypot(k[1] - self.sources[KID]["x"], k[2] - self.sources[KID]["y"]))
+        src = self.sources[KID]                  # le plus proche du chateau de depart
+        camps = sorted(self._tours_connues(), key=lambda k: math.hypot(k[1] - src["x"], k[2] - src["y"]))
         if not camps:
             self.fini = True
-            raise ArretModule("CORBEAUX DE SANG : aucun camp des Corbeaux de sang a moins de %d cases de ton chateau du vert. "
+            raise ArretModule("CORBEAUX DE SANG : aucun camp des Corbeaux de sang a moins de %d cases de ton chateau principal du vert. "
                               "L'evenement n'est pas en cours, ou ce n'est pas le bon sous-module : dans la page Evenements, active "
                               "celui de l'evenement en cours (Nomades ou Corbeaux de sang)." % self._reglages(KID)["rayon"])
-        self._noter("CORBEAUX DE SANG : %d camp(s) vu(s) sur %d a moins de %d cases du chateau (le plus proche en (%d,%d))%s."
+        self._noter("CORBEAUX DE SANG : %d camp(s) vu(s) sur %d a moins de %d cases du chateau principal (le plus proche en (%d,%d))%s."
                     % (len(camps), NB_CAMPS_CORBEAUX, self._reglages(KID)["rayon"], camps[0][1], camps[0][2],
                        "" if len(camps) >= NB_CAMPS_CORBEAUX else " ; le bot continue de chercher les autres"))
         g = self.legende
@@ -1775,7 +1782,7 @@ def config_corbeaux(tout):
     if c["cheval"] == "CF":
         bloc["distance_plumes"] = c["distance_plumes"]
     cfg = {"sous_module": "corbeaux", "commandants": list(c["commandants"]), "royaumes": [KID], "reglages": {str(KID): bloc},
-           "chateaux": dict(ct.get("chateaux") or {}), "vagues_base": ct.get("vagues_base", tours.NB_VAGUES_BASE), "avec_bonus": True,
+           "chateaux": tours.chateaux_module(ct, c), "vagues_base": ct.get("vagues_base", tours.NB_VAGUES_BASE), "avec_bonus": True,
            "niveau_min": 0, "achat_echelles": False, "vagues_engins": c["vagues_engins"],
            "engins": [{g: [list(p) for p in e[g]] for g in ("flanc", "centre")}
                       for e in engins_par_vague(migrer_engins_corbeaux(c["engins"]), c["vagues_engins"])],
@@ -1808,7 +1815,7 @@ def config_module(tout):
     else:
         bloc.update({"presets": list(c["presets"]), "soldat": tours.ID_SOLDAT})
     cfg = {"commandants": list(c["commandants"]), "royaumes": [KID], "reglages": {str(KID): bloc},
-           "chateaux": dict(ct.get("chateaux") or {}), "vagues_base": ct.get("vagues_base", tours.NB_VAGUES_BASE), "avec_bonus": True,
+           "chateaux": tours.chateaux_module(ct, c), "vagues_base": ct.get("vagues_base", tours.NB_VAGUES_BASE), "avec_bonus": True,
            "niveau_min": 0, "achat_echelles": False, "kid": KID, "x": c["x"], "y": c["y"], "passes": list(c["passes"]),
            "engins": {g: [list(p) for p in (c.get("engins") or d["defaut"])[g]] for g in ("flanc", "centre")},
            "coffres": dict(c.get("coffres") or {"actif": False, "types": [], "ordre": "forts"}),
@@ -1835,7 +1842,7 @@ def lanceur_ressources(cfg, sortie=print):
 
 
 async def lanceur_demarrer(jeu, cfg, ressources, args, partage, sortie=print, lire=None):
-    sources = await tours.determiner_sources(jeu, cfg, sortie, lire, memoriser=False)
+    sources = await tours.determiner_sources(jeu, cfg, sortie, lire, memoriser=False, page="Evenements")
     sortie("")
     sortie("CHATEAU DE DEPART : %s" % tours.lignes_sources(sources)[0])
     presets = None
@@ -1844,7 +1851,7 @@ async def lanceur_demarrer(jeu, cfg, ressources, args, partage, sortie=print, li
         tours.verifier_presets(cfg, presets)
         if not presets:
             raise ArretModule("Mode preselections : les preselections du compte ne sont pas chargees.")
-    await tours.assurer_chevaux(jeu, cfg, sortie, lire, args.simulation)
+    await tours.assurer_chevaux(jeu, cfg, sortie, lire, args.simulation, sources)
     if cfg.get("sous_module") == "corbeaux":
         module = ModuleCorbeaux(jeu, cfg, sources, ressources["effets"], types_effets=ressources.get("types_effets"),
                                 sortie=sortie, lire=lire, simulation=args.simulation, confirmer=False, partage=partage)

@@ -155,6 +155,32 @@ def _reglages_communs(src, nom, erreurs, b):
                 b["distance_plumes"] = d
 
 
+def _depart(data, ancienne, nom, erreurs):
+    """21/12 : chateau de depart du vert propre au module : {"depart": "principal" | "ap1" a "ap3"} (ou l'identifiant choisi dans
+    la console avant le 20/12). Absent de la demande : l'ancien est garde ; {} : aucun choix (celui des tours, comme avant)."""
+    v = data.get("depart") or (ancienne.get("depart") if isinstance(ancienne, dict) else None)
+    if not v:
+        return {}
+    if v in tours.DEPARTS_VERT or isinstance(v, int) and not isinstance(v, bool) and v > 0:
+        return {"depart": v}
+    erreurs.append("%s, château de départ au vert : le château principal ou un avant-poste (1 à 3)." % nom)
+    return {}
+
+
+def figer_departs(tout):
+    """21/12 : un module regle avant ce jour n'a pas encore son chateau de depart : il utilise celui des tours. Quand le joueur
+    change celui des tours, on note l'ancien dans ces modules : le changement ne concerne que les tours. -> {rubrique: reglages}."""
+    ct = tout.get("tours") if isinstance(tout.get("tours"), dict) else {}
+    sans = lambda c: isinstance(c, dict) and not c.get("depart")
+    fige = lambda c: dict(c, depart=tours.chateaux_module(ct, c).get("0") or "principal")
+    res = {r: fige(tout[r]) for r in (montee.RUBRIQUE, achats.RUBRIQUE) if sans(tout.get(r))}
+    ev = tout.get(evenements.RUBRIQUE)
+    parties = {g: fige(ev[g]) for g in ("nomades", "samourais", "corbeaux", "khan") if sans(ev.get(g))} if isinstance(ev, dict) else {}
+    if parties:
+        res[evenements.RUBRIQUE] = dict(ev, **parties)
+    return res
+
+
 def _royaumes(v, permis, erreurs):
     if not isinstance(v, list) or not v or not all(isinstance(k, int) and not isinstance(k, bool) and k in permis for k in v):
         erreurs.append("Royaumes : coche au moins un royaume (%s)." % ", ".join(tours.ROYAUMES[k] for k in permis))
@@ -226,7 +252,8 @@ def normaliser_tours(data, ancienne=None):
     else:
         cfg["vente_gemmes"] = [r for r in tours.RARETES_GEMMES if r in (gemmes or [])]
         cfg["vente_gemmes_niveaux"] = sorted(niveaux or [])
-    # 20/12 : chateau de depart du vert (avant : demande dans la console au premier lancement) ; rien = chateau principal
+    # 20/12 : chateau de depart du vert (avant : demande dans la console au premier lancement) ; rien = chateau principal.
+    # 21/12 : celui des tours seulement, les autres modules ont le leur (voir _depart)
     ch = dict(ancienne["chateaux"]) if isinstance(ancienne.get("chateaux"), dict) else {}
     if isinstance(data.get("chateaux"), dict):
         depart = data["chateaux"].get("0")
@@ -389,6 +416,7 @@ def normaliser_achats(data, ancienne=None):
     if cfg["royaumes"] and len(parts) == len(cfg["royaumes"]) and total != 100:
         erreurs.append("La répartition entre royaumes doit faire 100 %% (actuellement %d %%)." % total)
     cfg["parts"], cfg["engins"] = parts, engins
+    cfg.update(_depart(data, ancienne, "Achats", erreurs))
     cfg.setdefault("commandants", [])
     if not erreurs and not achats.config_valide(cfg):
         erreurs.append("Configuration incomplète.")
@@ -427,6 +455,7 @@ def normaliser_montee(data, ancienne=None):
     mx = montee.NIVEAUX_MAX.get(kid, montee.NIVEAU_MAX_SAISIE) if isinstance(kid, int) else montee.NIVEAU_MAX_SAISIE
     nv = _entier(data.get("niveau_vise", montee.NIVEAU_VISE), "Niveau visé (%d au plus pour une tour %s)"
                  % (mx, montee.DU_MONDE.get(kid, "de ce monde")), 1, mx, erreurs)
+    cfg.update(_depart(data, ancienne, "Tours lev max", erreurs))
     if erreurs:
         raise ErreurSaisie(erreurs)
     cfg.update({"kid": kid, "x": x, "y": y, "commandants": cmds,
@@ -888,11 +917,11 @@ def normaliser_evenements(data, ancienne=None):
     cfg = dict(ancienne) if isinstance(ancienne, dict) else {}
     for genre in ("nomades", "khan", "samourais"):
         if isinstance(data.get(genre), dict):
-            cfg[genre] = _normaliser_camp(data[genre], genre, erreurs)
+            cfg[genre] = _normaliser_camp(data[genre], genre, erreurs, cfg.get(genre))
         else:
             cfg.pop(genre, None)
     if isinstance(data.get("corbeaux"), dict):
-        cfg["corbeaux"] = _normaliser_corbeaux(data["corbeaux"], erreurs)
+        cfg["corbeaux"] = _normaliser_corbeaux(data["corbeaux"], erreurs, cfg.get("corbeaux"))
     else:
         cfg.pop("corbeaux", None)
     if "actif" in data:                                  # 18/11 : un seul sous-module du module Evenements tourne
@@ -930,7 +959,7 @@ def _engins_corbeaux(liste, nom, cases, erreurs):
     return res
 
 
-def _normaliser_corbeaux(d, erreurs):
+def _normaliser_corbeaux(d, erreurs, ancienne=None):
     """Reglages des Corbeaux de sang de la page Evenements -> dict valide (evenements.corbeaux_valides), ou None (erreurs ajoutees)."""
     nb = len(erreurs)
     n = {"commandants": _commandants(d.get("commandants", ""), erreurs)}
@@ -963,6 +992,7 @@ def _normaliser_corbeaux(d, erreurs):
     n["bannieres"] = {"types": [w for w in evenements.BANNIERES_CORBEAUX if w in (k.get("types") or [])],
                       "ordre": "faibles" if k.get("ordre") == "faibles" else "forts"}
     n["max_attaques"] = _entier(d.get("max_attaques", 0), "Corbeaux de sang, arrêt après un nombre d'attaques", 0, 10 ** 6, erreurs)
+    n.update(_depart(d, ancienne, "Corbeaux de sang", erreurs))
     if len(erreurs) > nb:
         return None
     if not evenements.corbeaux_valides(n):
@@ -972,7 +1002,7 @@ def _normaliser_corbeaux(d, erreurs):
     return n
 
 
-def _normaliser_camp(d, genre, erreurs):
+def _normaliser_camp(d, genre, erreurs, ancienne=None):
     khan = genre == "khan"
     tables = evenements.CAMPS["samourais" if genre == "samourais" else "nomades"]
     nb_avant = len(erreurs)
@@ -1008,6 +1038,7 @@ def _normaliser_camp(d, genre, erreurs):
     if not isinstance(p, list) or not p or not all(c in montee.PASSES for c in p):
         erreurs.append("Nomades, passe-temps : coche au moins un passe-temps (24 h, 5 h, 1 h, 30 min ou 10 min).")
     n["remplir_cour"] = bool(d.get("remplir_cour"))
+    n.update(_depart(d, ancienne, NOMS_CAMPS[genre][0], erreurs))
     if khan:
         n.pop("coffres", None)
         n["bannieres"] = [w for w in evenements.BANNIERES if w in (d.get("bannieres") or [])]
@@ -1217,6 +1248,10 @@ def enregistrer(rubrique, data):
         tout = tout if isinstance(tout, dict) else {}
         if rubrique == "tours":
             cfg = normaliser_tours(data, tout.get("tours"))
+            avant = tours.chateaux_module(tout.get("tours"), {}).get("0")
+            if (cfg["chateaux"].get("0") or "principal") != (avant or "principal"):
+                for r, c in figer_departs(tout).items():
+                    tours.memoriser_config(c, rubrique=r)
         elif rubrique == "forteresses":
             autres = (tout.get("tours") or {}).get("commandants") if isinstance(tout.get("tours"), dict) else []
             cfg = normaliser_forteresses(data, tout.get(forteresses.RUBRIQUE), autres if isinstance(autres, list) else [])

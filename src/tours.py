@@ -270,7 +270,7 @@ TYPES_CHATEAU = {1: "chateau", 4: "avant-poste", 12: "avant-poste"}   # types vu
 TYPES_PRINCIPAUX = (1, 12)      # chateau principal (grand empire) / chateau d'un royaume
 TYPE_AVANT_POSTE = 4            # avant-poste du grand empire (vert)
 AVANT_POSTES = (1, 2, 3)        # numerotes par ordre de creation (identifiant)
-DEPARTS_VERT = ("principal", "ap1", "ap2", "ap3")   # chateau de depart du vert, choisi dans l'interface (page Tours, 20/12)
+DEPARTS_VERT = ("principal", "ap1", "ap2", "ap3")   # chateau de depart du vert, choisi dans la page de chaque module (21/12)
 FICHIER_CHATEAUX = os.path.join(DOSSIER_CAPTURES, "chateaux.json")     # chateaux du vert vus au dernier lancement (interface)
 
 
@@ -806,6 +806,11 @@ def options_cheval_necessaires(cfg):
 # Plus besoin de lancer une attaque a la main la premiere fois. captures/chevaux.json (--apprendre-cheval C|F) les remplace
 # s'il existe.
 CHEVAUX_DEFAUT = {"C": {"HBW": 1007, "PTT": 0}, "F": {"HBW": -1, "PTT": 1}}
+# 21/12 : le jeu ne propose que les chevaux de l'ecurie du chateau de depart, et un avant-poste a souvent une ecurie plus petite
+# que le chateau principal (vu sur une capture : niveau 1, chevaux 1001 a 1003). Batiment -> (niveau, cheval paye en pieces),
+# items.json (buildings.unlockHorses, horses.costFactorC1).
+ECURIES = {214: (1, 1001), 215: (2, 1004), 226: (3, 1007)}
+A_PIED = {"HBW": -1, "PTT": 0}         # aucun cheval choisi (chateau sans ecurie)
 
 
 def charger_chevaux(chemin=None):
@@ -878,8 +883,51 @@ async def apprendre_cheval(jeu, option, sortie=print, lire=None, delai=600):
     return champs
 
 
-async def assurer_chevaux(jeu, cfg, sortie, lire, simulation=False):
-    """Verifie que les reglages de cheval necessaires sont connus ; sinon les apprend maintenant (sauf simulation)."""
+def ecurie_depuis_jaa(payload, cid):
+    """Niveau de l'ecurie du chateau `cid` (0 : pas d'ecurie), lu dans la reponse jaa a son ouverture : gca.A = [type, x, y,
+    identifiant, ...], gca.BD = [[batiment, ...], ...]. None : illisible, ou la reponse est celle d'un autre chateau."""
+    d = T.json_ou_none(payload)
+    try:
+        if d["gca"]["A"][3] != cid:
+            return None
+        batiments = {b[0] for b in d["gca"]["BD"] if isinstance(b, list) and b}
+    except (KeyError, TypeError, IndexError):
+        return None
+    return max((n for w, (n, _) in ECURIES.items() if w in batiments), default=0) if batiments else None
+
+
+async def adapter_chevaux(jeu, sources, sortie=print):
+    """21/12 : attaques qui partent d'un avant-poste. On l'ouvre (jca, comme le jeu) pour lire son ecurie : le cheval paye en
+    pieces est celui de CE chateau (sources[0]["cheval"], voir ModuleTours._chevaux). En plumes, rien a changer : le jeu prend
+    lui-meme le meilleur cheval du chateau. Sans ecurie, les armees partent a pied."""
+    src = (sources or {}).get(0) or {}
+    if not src.get("ap"):
+        return
+    niveau = None
+    for _ in range(2):
+        try:
+            await jeu.vider()
+            await jeu.envoyer("jca", {"CID": src["id"], "KID": 0})
+            rep = await jeu.attendre("jaa", 15)
+        except T.ErreurCDP:
+            break
+        niveau = ecurie_depuis_jaa(rep[2], src["id"]) if rep and rep[1] == 0 else None
+        if niveau is not None:
+            break
+    if niveau is None:
+        sortie("Ecurie de l'avant-poste %d pas lue (pas de reponse du jeu) : meme cheval que pour le chateau principal." % src["ap"])
+    elif niveau == 0:
+        src["cheval"] = {"C": dict(A_PIED), "F": dict(A_PIED)}
+        sortie("L'avant-poste %d n'a pas d'ecurie : ses armees partent a pied (trajets plus longs)." % src["ap"])
+    else:
+        src["cheval"] = {"C": {"HBW": next(h for n, h in ECURIES.values() if n == niveau), "PTT": 0}}
+        sortie("Ecurie de l'avant-poste %d : niveau %d (cheval en pieces de ce niveau)." % (src["ap"], niveau))
+
+
+async def assurer_chevaux(jeu, cfg, sortie, lire, simulation=False, sources=None):
+    """Verifie que les reglages de cheval necessaires sont connus ; sinon les apprend maintenant (sauf simulation).
+    sources : chateaux de depart ; pour un avant-poste, le cheval est celui de son ecurie (adapter_chevaux)."""
+    await adapter_chevaux(jeu, sources, sortie)
     for opt in options_cheval_necessaires(cfg):
         if opt in charger_chevaux():
             continue
@@ -972,33 +1020,44 @@ def noter_chateaux(chateaux, fichier=None):
         pass
 
 
-def chateau_depart(chateaux, kid, choix=None):
+def chateaux_module(ct, c):
+    """21/12 (demande du joueur) : chaque module a son chateau de depart au vert, choisi dans sa page ("depart" dans ses reglages
+    `c`). Un module regle avant n'en a pas encore : celui du module tours (`ct`), comme avant. -> "chateaux" de sa configuration."""
+    ch = dict(c.get("chateaux") or {})             # achats : ancien choix fait dans la console, si les tours n'en ont pas
+    ch.update((ct or {}).get("chateaux") or {})
+    if c.get("depart"):
+        ch["0"] = c["depart"]
+    return ch
+
+
+def chateau_depart(chateaux, kid, choix=None, page="Tours"):
     """-> (chateau de depart du royaume, message ou None). choix : "principal" ; "ap1" a "ap3" (avant-poste du vert) ; un
     identifiant (choisi dans la console avant le 20/12) ; None : pas encore choisi. Pas de choix, ou choix absent du compte :
-    chateau principal, avec un message. Le bot ne demande jamais rien (avant, il attendait une reponse dans la console)."""
+    chateau principal, avec un message (`page` : page de l'interface ou le changer). Le bot ne demande jamais rien.
+    Un avant-poste porte aussi la position du chateau principal ("principal" : {"x", "y"})."""
     aps = avant_postes(chateaux) if kid == 0 else []
+    p = dict(chateau_principal(chateaux, kid))
     for n, c in enumerate(aps, 1):
         if choix == "ap%d" % n or str(c["id"]) == str(choix):
-            return dict(c, ap=n), None
+            return dict(c, ap=n, principal={"x": p["x"], "y": p["y"]}), None
     c = next((c for c in chateaux if c["kid"] == kid and str(c["id"]) == str(choix)), None)
     if c is not None:
         return dict(c), None
-    p = dict(chateau_principal(chateaux, kid))
     if choix == "principal" or choix is None and not aps:
         return p, None
     if choix is None:
-        return p, ("Tu as %d avant-poste(s) au vert : le bot part du chateau principal. Pour changer : interface, page Tours, "
-                   "royaume vert." % len(aps))
+        return p, ("Tu as %d avant-poste(s) au vert : ce module utilise le chateau principal. Pour changer : interface, page %s."
+                   % (len(aps), page))
     quoi = "avant-poste %s choisi au vert mais le compte n'en a %s" % (
         choix[2:], "que %d" % len(aps) if aps else "aucun") if choix in DEPARTS_VERT else (
         "le chateau choisi pour le royaume %s n'est plus sur le compte" % ROYAUMES[kid])
-    return p, "ERREUR DE REGLAGE : %s. Le bot part du chateau principal%s." % (
-        quoi, " ; corrige la page Tours, royaume vert" if kid == 0 else "")
+    return p, "ERREUR DE REGLAGE : %s. Ce module utilise le chateau principal%s." % (
+        quoi, " ; corrige la page %s de l'interface" % page if kid == 0 else "")
 
 
-async def determiner_sources(jeu, cfg, sortie, lire, memoriser=True, rubrique="tours"):
+async def determiner_sources(jeu, cfg, sortie, lire, memoriser=True, rubrique="tours", page="Tours"):
     """Chateau de depart de chaque royaume choisi : {kid: {"x","y","id"(si lu sur le compte),"type"}}.
-    - le chateau principal du royaume ; au vert, celui choisi dans l'interface (page Tours) : voir chateau_depart ;
+    - le chateau principal du royaume ; au vert, celui choisi dans la page `page` de l'interface : voir chateau_depart ;
     - liste illisible : coordonnees demandees une fois par royaume (secours, memorisees)."""
     chateaux = await lire_chateaux(jeu, sortie)
     sources, change = {}, False
@@ -1022,7 +1081,7 @@ async def determiner_sources(jeu, cfg, sortie, lire, memoriser=True, rubrique="t
         if not any(c["kid"] == kid for c in chateaux):
             raise ArretModule("Tu n'as aucun chateau ni avant-poste dans le royaume %s sur ce compte. "
                               "Relance avec --reconfigurer et retire ce royaume." % nom)
-        sources[kid], message = chateau_depart(chateaux, kid, cfg["chateaux"].get(str(kid)))
+        sources[kid], message = chateau_depart(chateaux, kid, cfg["chateaux"].get(str(kid)), page)
         if message:
             sortie("")
             sortie(message)
@@ -1770,10 +1829,18 @@ class ModuleTours:
         t = self.horloge()
         return any(v > t for v in self.libre_a.values())
 
+    def _centre(self, kid):
+        """Chateau autour duquel la carte est lue : celui de depart (les corbeaux de sang surchargent cette methode)."""
+        return self.sources[kid]
+
+    def _chevaux(self, kid):
+        """Reglages du cheval, au depart du chateau de ce royaume (un avant-poste a sa propre ecurie : adapter_chevaux)."""
+        return dict(self.appris, **(self.sources[kid].get("cheval") or {}))
+
     def _couronnes(self, kid):
         """Zones de 13x13 autour du chateau du royaume, rangees par couronnes de 13 cases (0 = autour du chateau, 1 = de 13 a 26...)."""
         if kid not in self._crans:
-            src, rayon = self.sources[kid], self._reglages(kid)["rayon"]
+            src, rayon = self._centre(kid), self._reglages(kid)["rayon"]
             niveaux = {}
             for z in T.carres(src["x"], src["y"], rayon):
                 dx = max(z[0] - src["x"], 0, src["x"] - z[2])
@@ -2461,7 +2528,7 @@ class ModuleTours:
 
     def _construire(self, adi, pos, tour, kid, chateau):
         """Paquet cra du commandant `pos` sur la cible (voir construire_attaque) ; les forteresses surchargent cette methode."""
-        return construire_attaque(self.cfg, adi, pos, tour, kid, chateau, self.effets, self.appris,
+        return construire_attaque(self.cfg, adi, pos, tour, kid, chateau, self.effets, self._chevaux(kid),
                                   cheval_inconnu_ok=self.simulation, presets=self.presets, fiches_outils=self.fiches_outils,
                                   unites=getattr(self, "unites", None), niveau_joueur=self.niveau_joueur,
                                   cour=not self.cour_refusee and pos not in self.sans_cour)
@@ -2793,7 +2860,7 @@ async def principal(args):
                     print("PRESELECTIONS UTILISEES (lues sur ton compte) :")
                     for ligne in lignes_presets(cfg, presets):
                         print("  - " + ligne)
-                await assurer_chevaux(jeu, cfg, print, lire_async, args.simulation)
+                await assurer_chevaux(jeu, cfg, print, lire_async, args.simulation, sources)
                 module = ModuleTours(jeu, cfg, sources, effets, sortie=print, lire=lire_async, vivante=vivante,
                                      simulation=args.simulation, max_attaques=args.max_attaques,
                                      confirmer=getattr(args, "confirmer", False), presets=presets, fiches_outils=fiches_outils,
@@ -2848,7 +2915,7 @@ async def lanceur_demarrer(jeu, cfg, ressources, args, partage, sortie=print, li
         sortie("PRESELECTIONS UTILISEES (lues sur ton compte) :")
         for ligne in lignes_presets(cfg, presets):
             sortie("  - " + ligne)
-    await assurer_chevaux(jeu, cfg, sortie, lire, args.simulation)
+    await assurer_chevaux(jeu, cfg, sortie, lire, args.simulation, sources)
     module = ModuleTours(jeu, cfg, sources, ressources["effets"], sortie=sortie, lire=lire, simulation=args.simulation,
                          confirmer=getattr(args, "confirmer", False), presets=presets, fiches_outils=ressources["fiches_outils"], partage=partage)
     module.unites = ressources.get("unites")
