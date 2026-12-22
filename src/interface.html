@@ -1413,7 +1413,7 @@ const BON_A_SAVOIR = [
     ["", "Pendant le canto, recrutement, achats, matériaux et transferts continuent. Les nouveaux soldats restent au château."]]],
   ["Bérimond", false, [
     ["", "Le bot fait tout dans l'ordre : il recharge le camp en soldats, attaque, puis construit entre deux attaques."],
-    ["Camp fictif : ", "dans la partie Camp, choisis « Avec mon dessin » pour poser tes bâtiments comme dans le jeu. Le bot déplace ceux qui sont déjà construits, puis fait le reste dans l'ordre où tu les as posés. Il ne démolit rien. Pour changer une place, change le dessin : sinon il la remet comme dans le dessin. « Ranger au mieux » replace tout pour garder le plus de place libre pour des tentes."],
+    ["Camp fictif : ", "dans la partie Camp, choisis « Avec mon dessin » pour poser tes bâtiments comme dans le jeu. Le bot déplace ceux qui sont déjà construits, puis fait le reste dans l'ordre où tu les as posés. Il ne démolit rien. Pour changer une place, change le dessin : sinon il la remet comme dans le dessin. « Ranger au mieux » emboîte tout pour regrouper la place libre : tentes, décorations..."],
     ["Rubis : ", "seulement pour les bâtiments que tu choisis, jamais plus que le total affiché quand tu enregistres. Si tu changes un niveau, le total est recalculé."],
     ["Bois et pierre : ", "ce sont ceux du camp. S'il en manque, le bot attend : les attaques en rapportent."],
     ["Nourriture : ", "tes soldats mangent aussi à Bérimond, et les soldats à l'hydromel ont besoin d'hydromel au camp. Le bot te prévient dans le journal quand il reste moins de 2 h, mais n'en envoie pas."],
@@ -3132,61 +3132,94 @@ function apercuBe(cv, d){
   dessinerSolBe(c, d, false); for(const o of objetsBe(d)) dessinerObjetBe(c, o, {}, encore);
 }
 
-/* rangement automatique : tous les bâtiments du dessin sont replacés pour garder le plus de carrés de 5 × 5 libres (une tente chacun).
-   Les bâtiments qui ne font pas 5 × 5 sont posés l'un après l'autre depuis un coin ; l'ordre et le sens sont améliorés au hasard, puis les tentes remplissent. */
-function chercheurBe(d){
+/* rangement automatique : tous les bâtiments du dessin sont emboîtés depuis un coin, bande après bande, pour que la place libre reste d'un seul tenant
+   et serve à n'importe quel bâtiment (tente, cuisine, drapeau...). Des milliers d'essais au hasard, le meilleur est gardé. */
+const MESURES_BE = [[5, 5], [4, 5], [3, 3]];              // la place libre est mesurée en tentes, en cuisines ou terrains d'entraînement, et en drapeaux ou armureries
+function emboiteurBe(d){
   const rects = [[0, 0, 20, 20], ...d.terrains.map(t => [t[0], t[1], ...solBe(t)])];
   const x0 = Math.min(...rects.map(r => r[0])), y0 = Math.min(...rects.map(r => r[1])), L = Math.max(...rects.map(r => r[0] + r[2])) - x0, H = Math.max(...rects.map(r => r[1] + r[3])) - y0;
-  const vide = new Uint8Array(L * H).fill(1), remplir = (g, p, l, h, v = 1) => { for(let j = 0; j < h; j++) g.fill(v, p + j * L, p + j * L + l); };
-  for(const [x, y, l, h] of rects) remplir(vide, (y - y0) * L + x - x0, l, h, 0);
-  // 8 façons de parcourir le terrain, toujours depuis un coin : bit 0 = par colonnes, bit 1 = depuis la droite, bit 2 = depuis le bas
-  const parcours = Array.from({length:8}, (_, k) => { const o = [], A = k & 1 ? L : H, B = k & 1 ? H : L;
-    for(let a = 0; a < A; a++) for(let b = 0; b < B; b++){ let x = k & 1 ? a : b, y = k & 1 ? b : a; if(k & 2) x = L - 1 - x; if(k & 4) y = H - 1 - y; if(!vide[y * L + x]) o.push(y * L + x); } return Int32Array.from(o); });
-  const place = (g, k, c, l, h) => { let x = c % L, y = (c / L) | 0; if(k & 2) x -= l - 1; if(k & 4) y -= h - 1; if(x < 0 || y < 0 || x + l > L || y + h > H) return -1;
-    for(let j = y; j < y + h; j++) for(let i = j * L + x, fin = i + l; i < fin; i++) if(g[i]) return -1; return y * L + x; };
-  const carres = (g0, k) => { const g = g0.slice(), res = []; for(const c of parcours[k]){ if(g[c]) continue; const p = place(g, k, c, 5, 5); if(p >= 0){ remplir(g, p, 5, 5); res.push(p); } } return res; };
-  const plusDeCarres = g => { let m = []; for(let k = 0; k < 8; k++){ const l = carres(g, k); if(l.length > m.length) m = l; } return m; };
-  const poser = s => { const g = vide.slice(), pos = []; for(const o of s.l){ const l = o.r ? o.h : o.l, h = o.r ? o.l : o.h; let p = -1; for(const c of parcours[s.k]) if(!g[c] && (p = place(g, s.k, c, l, h)) >= 0) break;
-      if(p < 0) return null; remplir(g, p, l, h); pos.push(p); } return [g, pos]; };
+  const vide = new Uint8Array(L * H).fill(1), remplir = (g, x, y, l, h, v = 1) => { for(let j = y; j < y + h; j++) g.fill(v, j * L + x, j * L + x + l); };
+  for(const [x, y, l, h] of rects) remplir(vide, x - x0, y - y0, l, h, 0);
+  // les 8 façons de regarder le terrain (4 coins, 2 sens). fond : cases libres sous chaque case, avant le bord du terrain
+  const vues = Array.from({length:8}, (_, k) => { const t = k & 1, l = t ? H : L, h = t ? L : H, mur = new Uint8Array(l * h), fond = new Int16Array(l * h);
+    const vers = (x, y) => { if(k & 2) x = l - 1 - x; if(k & 4) y = h - 1 - y; return t ? [y, x] : [x, y]; };
+    for(let y = h - 1; y >= 0; y--) for(let x = 0; x < l; x++){ const [a, b] = vers(x, y), c = y * l + x; mur[c] = vide[b * L + a]; fond[c] = mur[c] ? 0 : 1 + (y < h - 1 ? fond[c + l] : 0); }
+    return {l, h, mur, fond, rect:([, x, y, a, b]) => { const p = vers(x, y), q = vers(x + a - 1, y + b - 1); return [Math.min(p[0], q[0]), Math.min(p[1], q[1]), t ? b : a, t ? a : b]; }}; });
+  // combien de bâtiments l × h tiennent encore ? (g est modifiée) sens : 1 = depuis le début, -1 = depuis la fin
+  const tient = (g, x, y, l, h) => { for(let j = y; j < y + h; j++) for(let i = j * L + x, f = i + l; i < f; i++) if(g[i]) return false; return true; };
+  const caser = (g, l, h, sens, col) => { let n = 0; const X = L - l, Y = H - h, A = col ? X : Y, B = col ? Y : X;
+    for(let a = 0; a <= A; a++) for(let b = 0; b <= B; b++){ const u = sens > 0 ? a : A - a, v = sens > 0 ? b : B - b, x = col ? u : v, y = col ? v : u; if(!g[y * L + x] && tient(g, x, y, l, h)){ remplir(g, x, y, l, h); n++; b += (col ? h : l) - 1; } }
+    return n; };
+  const place = (g0, [l, h]) => { let m = 0; for(const sens of [1, -1]) for(const col of [0, 1]) for(const [a, b] of l === h ? [[l, h]] : [[l, h], [h, l]]){ const g = g0.slice(); let n = caser(g, a, b, sens, col); if(a !== b) n += caser(g, b, a, sens, col); if(n > m) m = n; } return m; };
   // contour de la place libre : plus il est court, mieux elle est regroupée
   const contour = g => { let n = 0; for(let i = 0; i < g.length; i++) if(!g[i]){ const x = i % L; if(!x || g[i - 1]) n++; if(x === L - 1 || g[i + 1]) n++; if(i < L || g[i - L]) n++; if(i >= g.length - L || g[i + L]) n++; } return n; };
-  return {L, H, x0, y0, vide, remplir, plusDeCarres, poser, contour, xy: p => [p % L + x0, ((p / L) | 0) + y0], libres: parcours[0].length};
+  const mesurer = g => { const n = MESURES_BE.map(m => place(g, m)); return {n, note:n.reduce((s, k, i) => s + k * MESURES_BE[i][0] * MESURES_BE[i][1], 0) - contour(g) * .4}; };
+  // même vue avec un bloc de a × b cases gardé libre, au bout du terrain ; null s'il n'y tient pas
+  const reserver = (v, a, b) => { const {l, h, fond} = v; for(let y = h - b; y >= 0; y--) for(let x = l - a; x >= 0; x--){ let ok = true; for(let i = x; ok && i < x + a; i++) ok = fond[y * l + i] >= b; if(!ok) continue;
+      const mur = v.mur.slice(), f = fond.slice(); for(let i = x; i < x + a; i++){ for(let j = y; j < y + b; j++) mur[j * l + i] = 1; for(let j = y + b - 1; j >= 0; j--) f[j * l + i] = mur[j * l + i] ? 0 : 1 + f[(j + 1) * l + i]; } return {...v, mur, fond:f}; }
+    return null; };
+  return {L, H, x0, y0, vide, remplir, vues, reserver, mesurer, libres:vide.length - vide.reduce((s, v) => s + v, 0)};
 }
-async function rangerCampBe(d, reel, suivre, arret, duree = 5000){
-  const c = chercheurBe(d), tentes = [], autres = [], ou = new Map();              // ou : ce qui est déjà à chaque place
-  d.batiments.forEach((b, i) => { const [l, h] = tailleBe(d, b[0], 0), [a, e] = tailleBe(d, b[0], b[4]); ou.set([b[2], b[3], a, e].join(), i); if(l === 5 && h === 5) tentes.push(i); else autres.push({i, l, h, r:0}); });
-  const g0 = c.vide.slice(); d.batiments.forEach(b => c.remplir(g0, (b[3] - c.y0) * c.L + b[2] - c.x0, ...tailleBe(d, b[0], b[4])));
-  const avant = c.plusDeCarres(g0).length, max = Math.floor((c.libres - autres.reduce((s, o) => s + o.l * o.h, 0)) / 25) - tentes.length;
-  const copier = s => ({k:s.k, l:s.l.map(o => ({...o}))}), t0 = performance.now(), hasard = Math.random; let meilleur = null, pause = t0;
-  const noter = s => { const p = c.poser(s); if(!p) return -1e6; const carres = c.plusDeCarres(p[0]), n = carres.length - tentes.length; if(n < 0) return -1e5 + n;
-    if(!meilleur || n >= meilleur.n){ let restent = 0; s.l.forEach((o, k) => { if(ou.has([...c.xy(p[1][k]), o.r ? o.h : o.l, o.r ? o.l : o.h].join())) restent++; }); for(const q of carres) if(ou.has([...c.xy(q), 5, 5].join())) restent++;
-      if(!meilleur || n > meilleur.n || restent > meilleur.restent) meilleur = {n, restent, s:copier(s), pos:p[1], carres}; }
-    return n - c.contour(p[0]) * .012; };
-  const fini = () => { const t = performance.now() - t0; return arret() || t > duree || avant >= max || (meilleur && meilleur.n >= max && t > duree * .3); };
+// un emboîtement complet. types : [côté, côté, nombre] ; debut : étapes gardées d'un essai d'avant. -> étapes [[type, x, y, l, h]...], ou null si tout ne rentre pas
+function emboiterBe(vue, types, debut, r){
+  const {l:L, h:H, mur, fond} = vue, haut = new Int16Array(L), n = types.map(t => t[2]), etapes = []; let reste = n.reduce((s, k) => s + k, 0);
+  const monter = (x, y) => { while(y < H && mur[y * L + x]) y++; haut[x] = y; }; for(let x = 0; x < L; x++) monter(x, 0);
+  const faire = e => { for(const [t, x, y, l, h] of e.p){ n[t]--; reste--; for(let i = x; i < x + l; i++) if(y + h > haut[i]) monter(i, y + h); } for(const [x, y] of e.v) monter(x, y); etapes.push(e); };
+  for(const e of debut) faire(e);
+  const gout = [.5 + r(), r() * 6, r() * 12, r() * 1.5];      // goûts de cet essai : trous, bandes à niveau, hasard, grands d'abord
+  while(reste){
+    let y = H, x = 0; for(let i = 0; i < L; i++) if(haut[i] < y){ y = haut[i]; x = i; } if(y >= H) return null;
+    let W = 1; while(x + W < L && haut[x + W] === y) W++;
+    const gauche = x ? haut[x - 1] : H, droite = x + W < L ? haut[x + W] : H, hauteurs = new Set(); let choix = null;
+    types.forEach(([a, b], t) => { if(n[t]) for(const c of a === b ? [a] : [a, b]) for(let m = 1; m <= 3 && m <= n[t] && (m === 1 || c * m <= 10); m++) hauteurs.add(c * m); });
+    for(const h of hauteurs){ let w = 0; while(w < W && fond[y * L + x + w] >= h) w++; if(!w) continue;
+      const cols = []; types.forEach(([a, b], t) => { if(n[t]) for(const [c, l] of a === b ? [[a, b]] : [[a, b], [b, a]]) if(l <= w && !(h % c) && h / c <= Math.min(3, n[t])){ cols.push([t, l, c, h / c]); break; } }); if(!cols.length) continue;
+      for(let i = cols.length - 1; i > 0; i--){ const j = Math.floor(r() * (i + 1)); [cols[i], cols[j]] = [cols[j], cols[i]]; }
+      // largeurs possibles avec les colonnes i et suivantes
+      const R = Array(cols.length + 1); R[cols.length] = new Uint8Array(w + 1); R[cols.length][0] = 1;
+      for(let i = cols.length - 1; i >= 0; i--){ const [t, l, , m] = cols[i], max = Math.floor(n[t] / m), u = new Uint8Array(w + 1).fill(255), s = R[i + 1], o = new Uint8Array(w + 1); for(let k = 0; k <= w; k++){ if(s[k]) u[k] = 0; else if(k >= l && u[k - l] < max) u[k] = u[k - l] + 1; o[k] = u[k] < 255 ? 1 : 0; } R[i] = o; }
+      let T = w; while(T && !R[0][T]) T--; if(!T) continue;
+      const note = -(W - T) * h * gout[0] + (y + h === gauche || y + h === droite ? gout[1] : 0) + r() * gout[2] + h * gout[3]; if(!choix || note > choix[0]) choix = [note, h, w, T, cols, R]; }
+    if(!choix){ const f = fond[y * L + x], but = Math.min(gauche, droite, y + f), v = []; for(let i = x; i < x + W && fond[y * L + i] === f; i++) v.push([i, but]); faire({p:[], v}); continue; }
+    const [, h, w, T, cols, R] = choix, p = []; let s = T, ici = r() < .5 ? x : x + w - T; if(T < w && (gauche > y) !== (droite > y) ) ici = gauche > y ? x : x + w - T;
+    cols.forEach(([t, l, c, m], i) => { const ok = []; for(let k = 0; k * l <= s && k * m <= n[t]; k++) if(R[i + 1][s - k * l]) ok.push(k); const k = ok[Math.floor(r() * ok.length)]; s -= k * l; for(let q = 0; q < k; q++, ici += l) for(let e = 0; e < m; e++) p.push([t, ici, y + e * c, l, c]); });
+    faire({p, v:[]});
+  }
+  return etapes;
+}
+async function rangerCampBe(d, reel, suivre, arret, duree = 6000){
+  const c = emboiteurBe(d), types = [], indices = [], ou = new Map(), r = Math.random;             // ou : ce qui est déjà à chaque place
+  d.batiments.forEach((b, i) => { const [l, h] = tailleBe(d, b[0], b[4]), a = Math.min(l, h), e = Math.max(l, h); ou.set([b[2], b[3], l, h].join(), i); let t = types.findIndex(q => q[0] === a && q[1] === e); if(t < 0){ t = types.length; types.push([a, e, 0]); indices.push([]); } types[t][2]++; indices[t].push(i); });
+  const g0 = c.vide.slice(); d.batiments.forEach(b => c.remplir(g0, b[2] - c.x0, b[3] - c.y0, ...tailleBe(d, b[0], b[4])));
+  const libres = c.libres - types.reduce((s, t) => s + t[0] * t[1] * t[2], 0), max = MESURES_BE.map(m => Math.floor(libres / (m[0] * m[1]))), avant = c.mesurer(g0);
+  const achetes = casesSolBe({terrains:reel ? reel.terrains : d.terrains}), neuve = (x, y) => !achetes.has(cleCase(x, y));
+  // blocs libres à viser, du plus utile au moins utile ; un bloc qui ne marche jamais est de moins en moins essayé
+  let blocs = []; const val = (a, b) => MESURES_BE.reduce((s, [l, h]) => s + l * h * Math.max(Math.floor(a / l) * Math.floor(b / h), Math.floor(a / h) * Math.floor(b / l)), 0) - (a + b) * .8;
+  for(let a = 3; a <= c.L; a++) for(let b = 3; b <= c.H && a * b <= libres; b++) blocs.push({a, b, v:val(a, b), rate:0});
+  blocs.sort((a, b) => b.v - a.v);
+  const viser = () => { if(meilleur) blocs = blocs.filter(b => b.v > meilleur.brut); if(!blocs.length) return null; let m = null; for(let i = 0; i < 4; i++){ const b = blocs[Math.floor(r() * Math.min(40, blocs.length))], n = b.v - b.rate * 3; if(!m || n > m[0]) m = [n, b]; } return m[1]; };
+  const t0 = performance.now(), garde = []; let meilleur = null, pause = t0, mieux = t0, essais = 0;
+  // on s'arrête plus tôt si plus rien n'est à gagner, ou si rien n'est mieux depuis un moment
+  const fini = () => { const t = performance.now(); return arret() || t - t0 > duree || (meilleur && t - mieux > duree * (meilleur.n.every((k, i) => k >= max[i]) ? .15 : .5)); };
   while(!fini()){
-    let s = {k:Math.floor(hasard() * 8), l:autres.map(o => ({...o, r:hasard() < .5 ? 1 : 0}))}; const ordre = new Map(s.l.map(o => [o, hasard()])); s.l.sort((a, b) => ordre.get(a) - ordre.get(b)); if(hasard() < .5) s.l.sort((a, b) => b.l * b.h - a.l * a.h);
-    let v = noter(s); const N = s.l.length ? 1200 : 1;
-    for(let i = 0; i < N && !fini(); i++){
-      const n = copier(s), a = Math.floor(hasard() * n.l.length), b = Math.floor(hasard() * n.l.length), z = hasard();
-      if(!n.l.length) break; if(z < .45) [n.l[a], n.l[b]] = [n.l[b], n.l[a]]; else if(z < .7) n.l.splice(b, 0, n.l.splice(a, 1)[0]); else if(z < .97) n.l[a].r = 1 - n.l[a].r; else n.k = Math.floor(hasard() * 8);
-      const w = noter(n); if(w >= v || hasard() < Math.exp((w - v) / (.6 * (1 - i / N) + .01))){ s = n; v = w; }
-      if(performance.now() - pause > 25){ suivre(Math.min(1, (performance.now() - t0) / duree)); await new Promise(r => setTimeout(r)); pause = performance.now(); } }
-    if(!autres.length) break;
+    const base = garde.length && r() < .5 ? garde[Math.floor(r() * garde.length)] : null, bloc = !base && r() < .7 ? viser() : null; let vue = base ? base.vue : c.vues[Math.floor(r() * 8)];
+    if(bloc){ vue = c.reserver(vue, bloc.a, bloc.b); bloc.rate++; if(!vue) continue; }
+    const e = emboiterBe(vue, types, base ? base.e.slice(0, Math.floor(r() * base.e.length)) : [], r); essais++;
+    if(e){ const g = c.vide.slice(), pos = []; let restent = 0; for(const q of e) for(const p of q.p){ const f = vue.rect(p); c.remplir(g, ...f); f[0] += c.x0; f[1] += c.y0; pos.push([p[0], f]); if(ou.has(f.join())) restent++; }
+      const m = c.mesurer(g), s = {vue, e, pos, g, n:m.n, brut:m.note, note:m.note + restent * .3};
+      if(!meilleur || s.note > meilleur.note){ if(!meilleur || s.brut > meilleur.brut) mieux = performance.now(); meilleur = s; }
+      garde.push(s); garde.sort((a, b) => b.note - a.note); if(garde.length > 8) garde.length = 8; }
+    if(performance.now() - pause > 25){ suivre(Math.min(1, (performance.now() - t0) / duree)); await new Promise(f => setTimeout(f)); pause = performance.now(); }
   }
   if(arret()) return null;
-  if(!meilleur || meilleur.n <= avant) return {avant, apres:avant, batiments:null, max};
-  // qui va où : ce qui est déjà bien placé ne bouge pas, les autres prennent la place la plus proche
-  const res = copie(d.batiments), poserA = (i, x, y, l, h) => { const [a, b] = tailleBe(d, res[i][0], 0); res[i][2] = x; res[i][3] = y; if(a !== b) res[i][4] = a === l && b === h ? 0 : 1; };
-  const attribuer = (indices, places) => { const reste = new Set(indices), libres = []; for(const p of places){ const i = ou.get(p.join()); if(i != null && reste.has(i)) reste.delete(i); else libres.push(p); }
-    for(const i of reste){ const b = d.batiments[i]; let k = 0, m = 1e9; libres.forEach((p, q) => { const e = Math.hypot(p[0] - b[2], p[1] - b[3]); if(e < m){ m = e; k = q; } }); poserA(i, ...libres.splice(k, 1)[0]); } };
-  const tailles = new Map(); meilleur.s.l.forEach((o, k) => { const cle = o.l + "x" + o.h; if(!tailles.has(cle)) tailles.set(cle, [[], []]); const t = tailles.get(cle); t[0].push(o.i); t[1].push([...c.xy(meilleur.pos[k]), o.r ? o.h : o.l, o.r ? o.l : o.h]); });
-  for(const [indices, places] of tailles.values()) attribuer(indices, places);
-  // les carrés laissés libres : groupés, d'abord sur les terrains pas encore achetés, là où il y a le moins de tentes à bouger
-  const prevus = casesSolBe({terrains:reel ? reel.terrains : d.terrains}), carres = meilleur.carres.map(p => [...c.xy(p), 5, 5]), neuf = q => prevus.has(cleCase(q[0] + 2, q[1] + 2)) ? 0 : 1; let choix = null;
-  for(const m of carres){ const l = [...carres].sort((a, b) => neuf(b) - neuf(a) || Math.hypot(a[0] - m[0], a[1] - m[1]) - Math.hypot(b[0] - m[0], b[1] - m[1])), libres = l.slice(0, meilleur.n);
-    const prix = libres.reduce((s, q) => s + (ou.has(q.join()) ? 1 : 0) + Math.hypot(q[0] - m[0], q[1] - m[1]) * .02, 0); if(!choix || prix < choix[0]) choix = [prix, l.slice(meilleur.n)]; }
-  attribuer(tentes, choix[1]);
-  return {avant, apres:meilleur.n, max, batiments:res, bouges:res.filter((b, i) => b[2] !== d.batiments[i][2] || b[3] !== d.batiments[i][3] || b[4] !== d.batiments[i][4]).length};
+  // un gain plus petit qu'un drapeau ne vaut pas de tout déplacer
+  const rend = {avant:avant.n, max, essais, libres}; if(!meilleur || meilleur.brut < avant.note + 8) return {...rend, apres:avant.n, batiments:null};
+  // qui va où : ce qui est déjà bien placé ne bouge pas ; les autres, dans l'ordre du dessin, prennent la place la plus proche, d'abord sur les terrains déjà achetés
+  const res = copie(d.batiments);
+  indices.forEach((l, t) => { const reste = new Set(l), places = []; for(const [u, f] of meilleur.pos) if(u === t){ const i = ou.get(f.join()); if(i != null && reste.has(i)) reste.delete(i); else places.push(f); }
+    for(const i of reste){ const b = d.batiments[i]; let k = 0, m = 1e9; places.forEach((f, q) => { const e = Math.hypot(f[0] - b[2], f[1] - b[3]) + (neuve(f[0], f[1]) || neuve(f[0] + f[2] - 1, f[1] + f[3] - 1) ? 1000 : 0); if(e < m){ m = e; k = q; } });
+      const [x, y, w, h] = places.splice(k, 1)[0], [a, e] = tailleBe(d, b[0], 0); res[i][2] = x; res[i][3] = y; if(a !== e) res[i][4] = a === w && e === h ? 0 : 1; } });
+  return {...rend, apres:meilleur.n, batiments:res, bouges:res.filter((b, i) => b[2] !== d.batiments[i][2] || b[3] !== d.batiments[i][3] || b[4] !== d.batiments[i][4]).length};
 }
 
 function ouvrirCampFictif(depart, garder){
@@ -3252,10 +3285,12 @@ function ouvrirCampFictif(depart, garder){
     cherche = true; main = null; choisi = -1; outil = "poser"; change(); corps.inert = true; btGarder.disabled = true; const depart = d;
     let r = null; try{ r = await rangerCampBe(d, reel, k => dire("Je cherche le meilleur rangement... " + Math.round(k * 100) + " %"), () => !fond.isConnected); }catch(e){ console.error(e); }
     cherche = false; corps.inert = false; if(!fond.isConnected) return;
-    const places = n => n + (n > 1 ? " tentes" : " tente") + " de plus";
+    const s = (n, m) => n + " " + m + (n > 1 ? "s" : ""), places = n => s(n[0], "tente") + ", ou " + s(n[1], "cuisine") + ", ou " + s(n[2], "drapeau").replace("aus", "aux");
+    // camp construit presque plein : le bot n'a pas de quoi faire tous les échanges
+    const sol = reel ? casesSolBe(reel).size : 0, serre = sol && 1 - casesPrisesBe(reel).size / sol < .08;
     if(!r || d !== depart) dire("Le rangement n'a pas marché, ton dessin n'a pas changé.", "err");
-    else if(!r.batiments) dire("Ton camp est déjà bien rangé : je ne trouve pas mieux (" + (r.avant ? "il reste la place pour " + places(r.avant) : "plus de place pour une tente") + ").");
-    else { garderAvant(); d.batiments = r.batiments; dire("Rangé : il y a maintenant la place pour " + places(r.apres) + " (avant : " + r.avant + "). " + r.bouges + " bâtiments à déplacer, gratuitement."); }
+    else if(!r.batiments) dire("Ton camp est déjà bien rangé : je ne trouve pas mieux (" + (r.avant.some(n => n) ? "il reste la place pour " + places(r.avant) : "il n'y a plus de place") + ").");
+    else { garderAvant(); d.batiments = r.batiments; dire("Rangé : il y a maintenant la place pour " + places(r.apres) + " de plus (avant : " + r.avant.join(", ") + "). " + s(r.bouges, "bâtiment") + (r.bouges > 1 ? " changent" : " change") + " de place, c'est gratuit." + (serre ? " Ton camp construit est presque plein : le bot ne pourra peut-être pas faire tous les échanges." : ""), serre ? "err" : ""); }
     change(); }
   const mettreNiveau = v => { const b = main || d.batiments[choisi]; if(!b) return; if(main){ main.niveau = v; } else { garderAvant(); b[1] = v; } niveaux[main ? main.nom : b[0]] = v; change(); };
   const clicTerrain = p => { const t = terrainSous(p);
@@ -3327,7 +3362,7 @@ function ouvrirCampFictif(depart, garder){
   const btTerrain = petit("Agrandir le terrain", () => { outil = outil === "terrain" ? "poser" : "terrain"; main = null; choisi = -1; cadre = false; dire(""); change(); }), btDefaire = petit("Annuler le dernier geste", defaire, {title:"Ctrl + Z"});
   const zoomer = (k, x, y) => { const r = cv.getBoundingClientRect(); if(x == null){ x = r.width / 2; y = r.height / 2; } const z = Math.min(2.5, Math.max(.2, vue.z * k)); vue.x = x - (x - vue.x) * z / vue.z; vue.y = y - (y - vue.y) * z / vue.z; vue.z = z; peindre(); };
   const coche = (texte, lu, ecrire) => el("label",{class:"cf-coche"}, el("input",{type:"checkbox", checked:lu, onchange:e => { ecrire(e.target.checked); peindre(); }}), texte);
-  const btRanger = petit("Ranger au mieux", ranger, {title:"Le bot cherche comment placer tous les bâtiments du dessin en perdant le moins de place possible"});
+  const btRanger = petit("Ranger au mieux", ranger, {title:"Emboîte tous les bâtiments du dessin pour regrouper la place libre : tentes, décorations..."});
   const outils = el("div",{class:"cf-outils"}, btTerrain, btRanger, btDefaire,
     petit("Repartir de mon camp", () => { garderAvant(); d = copie(reel); main = null; choisi = -1; cadre = false; dire("C'est ton camp vu par le bot."); change(); }, {disabled:!reel, title:reel ? "" : "Le bot n'a pas encore vu ton camp"}),
     petit("Tout enlever", () => { garderAvant(); d = {...d, batiments:d.batiments.filter(b => b[0] === "FactionMaintent")}; main = null; choisi = -1; dire("Bâtiments enlevés du dessin. « Annuler le dernier geste » les remet."); change(); }),

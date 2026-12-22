@@ -29,6 +29,7 @@ Messages du jeu (capture du 22/12 + code du jeu) :
 """
 import asyncio
 import copy
+import heapq
 import json
 import math
 import os
@@ -146,6 +147,7 @@ LIRE_ETAT = 60                 # s entre deux lectures des soldats et ressources
 LIRE_EVENEMENT = 120
 PAUSE_REFUS_CAMP = 600         # s : construction refusee par le jeu, reessayee plus tard
 ETAPES_CAMP = 10               # actions de construction au plus par passage
+PLACES_VIDEES = 5             # dessin : le bot libere la place des prochains batiments a construire, pas de tous d'un coup
 DEPLACEMENTS_MAX = 15          # batiments deplaces au plus d'affilee (dessin), les autres modules passent entre deux
 MIN_RECHARGE = 10              # soldats : en dessous, pas d'envoi (un trajet pour si peu ne sert a rien)
 TRAJET_SOLDATS = 7200          # s : trajet au plus d'un envoi de soldats (1 h 36 vu)
@@ -688,7 +690,7 @@ class _Demenagement:
             for o in self.decal[self.dims[k][s]]:
                 self.depart[p + o] = k + 1
         rang = {o: k for k, o in enumerate(self.oids)}
-        self.buts, self.zones = [None] * len(bats), []        # zones : places a vider pour les batiments pas encore construits
+        self.buts, self.zones = [None] * len(bats), []        # zones : places a vider pour les prochains batiments a construire
         faits = set()
         for o, i in paires.items():
             nom, _, x, y, sens = d["batiments"][i]
@@ -696,7 +698,7 @@ class _Demenagement:
             if o in rang and self._dedans(ox + x, oy + y, self.dims[rang[o]][sens]):
                 self.buts[rang[o]] = (self._case(ox + x, oy + y), sens)
         for i, c in enumerate(d["batiments"]):
-            if i not in faits and c[0][0] != "#" and self._dedans(ox + c[2], oy + c[3], taille_dessin(c[0], c[4])):
+            if len(self.zones) < PLACES_VIDEES and i not in faits and c[0][0] != "#" and self._dedans(ox + c[2], oy + c[3], taille_dessin(c[0], c[4])):
                 t = taille_dessin(c[0], c[4])
                 self.decal.setdefault(t, [j * self.L + k for j in range(t[1]) for k in range(t[0])])
                 self.zones.append([self._case(ox + c[2], oy + c[3]) + o for o in self.decal[t]])
@@ -710,6 +712,9 @@ class _Demenagement:
                 and all(self.depart[(y + j) * self.L + x + i] >= 0 for i in range(t[0]) for j in range(t[1])))
 
     # ------------------------------------------------ le camp pendant un essai
+    def _trop_tard(self):
+        return time.monotonic() > self.fin
+
     def _tient(self, k, p, s):
         t = self.dims[k][s]
         if p % self.L + t[0] > self.L or p // self.L + t[1] > self.H:
@@ -764,12 +769,30 @@ class _Demenagement:
         choix, s0 = [], self.pos[k][1]
         a, b = self.dims[k]
         aire = [x[0][0] * x[0][1] + (0 if self.mobiles[n] else 9999) + (30 if self.buts[n] == self.pos[n] else 0) for n, x in enumerate(self.dims)]
+        # prix de chaque case, en sommes cumulees : le prix d'une place se lit d'un coup, seules les meilleures sont regardees de pres
+        L, cout = self.L, [0.0] + [v / (x[0][0] * x[0][1]) for v, x in zip(aire, self.dims)]
+        cout[k + 1] = 0.0
+        S = [0.0] * ((L + 1) * (self.H + 1))
+        for y in range(self.H):
+            t = 0.0
+            for x in range(L):
+                g = self.g[y * L + x]
+                t += 9999.0 if g < 0 or self.interdit[y * L + x] else cout[g]
+                S[(y + 1) * (L + 1) + x + 1] = S[y * (L + 1) + x + 1] + t
         for s in ((s0,) if a == b else (s0, 1 - s0)):
             t = self.dims[k][s]
             zone = self.decal[t]
+            if self._trop_tard():
+                return None
+            places = []
             for p in self.cases:
-                if self.interdit[p] or p % self.L + t[0] > self.L or p // self.L + t[1] > self.H:
-                    continue
+                x, y = p % L, p // L
+                if x + t[0] <= L and y + t[1] <= self.H:
+                    h, m = y * (L + 1) + x, (y + t[1]) * (L + 1) + x
+                    v = S[m + t[0]] - S[m] - S[h + t[0]] + S[h]
+                    if v < 9000:
+                        places.append((v, p))
+            for _, p in heapq.nsmallest(40, places):
                 qui = {self.g[p + o] for o in zone}
                 if -1 in qui or any(self.interdit[p + o] for o in zone):
                     continue
@@ -786,7 +809,7 @@ class _Demenagement:
     def _vider(self, zone, sauf, fond):
         """Enleve tout ce qui occupe ces cases (sauf un batiment) -> True si c'est fait."""
         qui = {self.g[c] - 1 for c in zone if self.g[c]} - {sauf}
-        if not all(self.mobiles[k] for k in qui) or time.monotonic() > self.fin:
+        if not all(self.mobiles[k] for k in qui) or self._trop_tard():
             return False
         ancien = self.interdit
         self.interdit = bytearray(ancien)
@@ -827,7 +850,7 @@ class _Demenagement:
             mal = self._mal()
             if mal < meilleur[0]:
                 meilleur = (mal, len(self.suite))
-            if not mal or time.monotonic() > self.fin:
+            if not mal or self._trop_tard():
                 break
             self.vises = bytearray(len(self.g))
             cibles = [([self.buts[k][0] + o for o in self.decal[self.dims[k][self.buts[k][1]]]], k) for k in sorted(self.reste)]
