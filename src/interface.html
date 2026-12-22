@@ -1021,7 +1021,7 @@ function choixCotes(valeur, choisir){
   return el("div",{style:"display:flex;gap:10px;align-items:center;flex-wrap:wrap"}, boite, aide);
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
-const VERSION = "2026-12-22-berimond1";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2026-12-22-berimond2";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
 const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null, berimond:null};      // formulaires en cours
 const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false, berimond:false};
@@ -1359,7 +1359,7 @@ function choixSoldats(b, mod="tours"){
     zone.append(el("button",{type:"button", class:"ajouter-soldat", onclick:() => ouvrirGalerie(b, false, mod)}, el("span",{class:"plus"}, "+"), "Ajouter une unité"));
   const aNiveaux = liste.some(id => uniteTours(id).niveaux);
   return el("div",{}, zone, el("p",{class:"aide", style:"margin:8px 0 0"},
-    (liste.length > 1 ? "La 1re unité part d'abord ; s'il en manque, la suivante complète (2 unités au plus par flanc)." : "Ajoute d'autres unités pour compléter quand celle-ci manque.")
+    (liste.length > 1 ? "La 1re unité part d'abord ; s'il en manque, la suivante complète (2 unités au plus par flanc)." : !liste.length ? "Choisis au moins une unité." : "Ajoute d'autres unités pour compléter quand celle-ci manque.")
     + (aNiveaux ? " Soldat à niveaux : le plus haut niveau en stock part d'abord, complété par le niveau en dessous, et ainsi de suite (chaque niveau prend une case)." : "")));
 }
 // 18/12 : fenêtre « Bon à savoir » : [titre, ouverte au départ, [[début en gras, texte], ...]]
@@ -2966,7 +2966,7 @@ function etatBerimond(c){ c = copie(c) || {}; const camp = c.camp || {}, r = c.r
   return {camp:{actif: !!camp.actif, tentes: tente(camp.tentes), premium: tente(camp.premium), batiments: {...(camp.batiments || {})}, agrandir: camp.agrandir !== false,
                 passes: Array.isArray(camp.passes) ? camp.passes : ["MS5","MS4","MS3"], depart: camp.depart || 0},
     recharge:{actif: !!r.actif, depart: r.depart || "principal", soldats: r.soldats || [], seuil: r.seuil != null ? String(r.seuil) : "", passes: Array.isArray(r.passes) ? r.passes : ["MS5","MS4","MS3"]},
-    attaque:{actif: !!a.actif, commandants: cmdTexte(a.commandants), voie: a.voie || "milieu", soldats: a.soldats || [], vagues: String(a.vagues ?? 3), vagues_engins: String(a.vagues_engins ?? 1),
+    attaque:{actif: !!a.actif, commandants: cmdTexte(a.commandants), voie: a.voie || "milieu", cotes: codeCotes(a.cotes || "LMR") || "LMR", soldats: a.soldats || [], vagues: String(a.vagues ?? 3), vagues_engins: String(a.vagues_engins ?? 1),
              cheval: a.cheval || "F", engins:{flanc: cases(g.flanc, 2), centre: cases(g.centre, 3)}}}; }
 const affichageBe = {rubis:0, vu:"", n:0};       // total de rubis écrit dans la page ; données utilisées pour la dessiner ; nombre d'enregistrements
 const vuBe = () => JSON.stringify([serveur.berimond, serveur.config.berimond]);
@@ -3051,6 +3051,7 @@ function dessinerBerimond(){
   const la = [...tete(a, "Attaques des tours", "Chaque voie a une seule tour attaquable à la fois. Le bot l'attaque en boucle avec tes commandants, puis passe à la suivante quand elle tombe.")];
   if(a.actif){
     la.push(el("div",{class:"ligne"}, el("span",{}, "Tours à attaquer"), segment(VOIES_BE, a.voie, v => { a.voie = v; changer(M); })));
+    la.push(el("div",{class:"ligne"}, el("span",{}, "Côtés à remplir"), choixCotes(a.cotes, v => { a.cotes = v; changer(M); })));
     la.push(el("div",{class:"grille g3"}, champ("be-cmd", "Commandants", a, "commandants", {type:"text", placeholder:"ex. 1;2;3"}),
       champ("be-vagues", "Vagues par attaque", a, "vagues", {type:"number", min:1, max:info.vagues_max}),
       champ("be-vagues-engins", "Vagues avec engins", a, "vagues_engins", {type:"number", min:0, max:info.vagues_max})));
@@ -3058,10 +3059,12 @@ function dessinerBerimond(){
     const bloc = (g, titre) => el("div",{class:"bloc-engins"}, el("div",{class:"tete"}, el("b",{}, titre), el("small",{}, info.place_engins[g] + " engins au plus")), a.engins[g].map(p => el("div",{class:"engin"},
       choixEngin(p, a.engins[g], info.engins.filter(e => g === "centre" || !e[4]), () => changer(M), {bonus: e => e[2], defaut:"10", large:true}),
       p[0] ? el("input",{type:"number", min:1, max:info.place_engins[g], value:p[1], title:"quantité", oninput:e => { p[1] = e.target.value.trim(); changer(M, false); }}) : el("span",{}))));
-    la.push(el("div",{class:"ligne haut"}, el("span",{}, "Engins"), el("div",{}, el("div",{class:"engins-ev"}, bloc("flanc", "Chaque flanc"), bloc("centre", "Centre")),
+    la.push(el("div",{class:"ligne haut"}, el("span",{}, "Engins"), el("div",{}, el("div",{class:"engins-ev"},
+        // engins des côtés choisis seulement ; ceux d'un côté décoché restent gardés pour quand tu le recoches
+        /[LR]/.test(a.cotes) ? bloc("flanc", !a.cotes.includes("R") ? "Flanc gauche" : !a.cotes.includes("L") ? "Flanc droit" : "Chaque flanc") : null, a.cotes.includes("M") ? bloc("centre", "Centre") : null),
       el("p",{class:"aide", style:"margin:8px 0 0"}, "Ce sont les engins qui sont au camp de Bérimond. S'il en manque pour la 1re vague, le bot attend et le dit."))));
     la.push(el("div",{class:"ligne"}, el("span",{}, "Cheval"), segment([["F","Plumes"], ["N","Sans cheval"]], a.cheval, v => { a.cheval = v; changer(M); })));
-    la.push(el("p",{class:"aide"}, "Le bot remplit chaque vague au maximum : aux premières attaques, il cherche combien de soldats le jeu accepte pour chaque commandant. Une attaque part seulement si toutes ses vagues sont complètes. Après 2 attaques perdues de suite, il arrête d'attaquer."));
+    la.push(el("p",{class:"aide"}, "Le bot remplit au maximum les côtés choisis, à chaque vague : aux premières attaques, il cherche combien de soldats le jeu accepte pour chaque commandant. Une attaque part seulement si toutes ses vagues sont complètes. Après 2 attaques perdues de suite, il arrête d'attaquer."));
   }
   $("#be-attaque").replaceChildren(...la);
   if(actif && $("#" + actif)) $("#" + actif).focus({preventScroll:true});
