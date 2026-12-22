@@ -52,7 +52,7 @@ DOSSIER_IMAGES = os.path.join(ICI, "images")
 NOMS_UNITES = {215: "Vierge à bouclier", 2069: "Guerrier à arc court relique", 2029: "Guerrier à hache relique",
                6: "Frondeur vétéran", 35: "Lanceur de kunai renégat",
                10: "Horreur mortelle vétéran", 9: "Horreur démoniaque vétéran"}     # noms avec accents pour la page
-VERSION = "2026-12-22-berimond5"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
+VERSION = "2026-12-22-berimond6"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
 ETAT_PERIME = 30            # secondes : sans nouvelle du bot depuis plus longtemps, on le considere arrete
 JOURNAUX = {"bot": lambda: bot.FICHIER_CONSOLE, "tours": lambda: tours.FICHIER_JOURNAL,
             "forteresses": lambda: forteresses.FICHIER_JOURNAL}
@@ -513,6 +513,8 @@ def page_berimond(cfg):
     return {"ok": berimond.config_valide(cfg), "familles": familles, "extensions": cat["extensions"], "batiments": cat["batiments"], "noms": NOMS_BATIMENTS_BERIMOND, "places": berimond.PLACES,
             "engins": [[w, NOMS_ENGINS_BERIMOND[w], effet(cat["engins"][w]), _image("engins", w), w in berimond.ENGINS_CENTRE]
                        for w in berimond.ENGINS],
+            "engins_points": list(berimond.ENGINS_POINTS), "cases_cour": combat.CASES_COUR,
+            "cases_vague": {c: {g: combat.NB_CASES[(c, g)] for g in "TU"} for c in "LMR"},
             "cases": berimond.CASES_ENGINS, "place_engins": {"flanc": combat.outils_flanc(82), "centre": combat.outils_front(82)},
             "soldats_camp": [{"id": 13, "nom": "Auxiliaire de mêlée", "type": "corps à corps", "vitesse": 30, "attaque": 116, "niveaux": None,
                               "image": None},
@@ -545,8 +547,48 @@ def _engins_berimond(liste, nom, genre, erreurs):
     return res[:berimond.CASES_ENGINS[genre]]
 
 
+def _grille_berimond(g, nom, erreurs):
+    """Attaque vague par vague de la page : cases vides ignorées, quantité vide = au maximum (0)."""
+    permis = tours.IDS_UNITES_TOURS + berimond.SOLDATS_CAMP
+    g = g if isinstance(g, dict) else {}
+    noms = {"L": "flanc gauche", "M": "centre", "R": "flanc droit"}
+
+    def cases(liste, ou, nb, ids, maxi, places=None):
+        res = []
+        for p in liste if isinstance(liste, list) else []:
+            if not isinstance(p, list) or len(p) != 2 or not p[0]:
+                continue
+            if p[0] not in ids:
+                erreurs.append("%s, %s : ce choix ne va pas ici." % (nom, ou))
+                continue
+            res.append([p[0], 0 if p[1] in (None, "", 0, "0") else _entier(p[1], "%s, %s : quantité (vide = au maximum)" % (nom, ou), 1, maxi, erreurs)])
+        if len(res) > nb:
+            erreurs.append("%s, %s : %d cases au plus." % (nom, ou, nb))
+        if places and sum(q or 0 for _, q in res) > places:
+            erreurs.append("%s, %s : %d engins au plus." % (nom, ou, places))
+        return res
+    vagues = g.get("vagues") if isinstance(g.get("vagues"), list) else []
+    res = {"vagues": [], "secours": [w for w in berimond.ENGINS_POINTS if w in (g.get("secours") if isinstance(g.get("secours"), list) else [])]}
+    if not 1 <= len(vagues) <= berimond.VAGUES_MAX:
+        erreurs.append("%s : entre 1 et %d vagues." % (nom, berimond.VAGUES_MAX))
+    for i, v in enumerate(vagues[:berimond.VAGUES_MAX]):
+        w = {}
+        for c in "LMR":
+            s, ou = v.get(c) if isinstance(v, dict) and isinstance(v.get(c), dict) else {}, "vague %d, %s" % (i + 1, noms[c])
+            w[c] = {"T": cases(s.get("T"), ou, combat.NB_CASES[(c, "T")], [e for e in berimond.ENGINS if c == "M" or e not in berimond.ENGINS_CENTRE],
+                               berimond.QUANTITE_MAX, combat.outils_front(82) if c == "M" else combat.outils_flanc(82)),
+                    "U": cases(s.get("U"), ou, combat.NB_CASES[(c, "U")], permis, berimond.SOLDATS_CASE_MAX)}
+            if w[c]["T"] and not w[c]["U"]:
+                erreurs.append("%s, %s : mets au moins 1 soldat avec les engins." % (nom, ou))
+        res["vagues"].append(w)
+    if res["vagues"] and not any(res["vagues"][0][c][g2] for c in "LMR" for g2 in "TU"):
+        erreurs.append("%s : la vague 1 est vide, mets au moins 1 soldat." % nom)
+    res["cour"] = cases(g.get("cour"), "cour", combat.CASES_COUR, permis, berimond.SOLDATS_CASE_MAX)
+    return res
+
+
 def _armee_berimond(s, nom, erreurs):
-    """Une armée de la page Bérimond : présélections ou remplissage automatique (seulement les réglages du mode choisi), et le cheval."""
+    """Une armée de la page Bérimond : présélections, vague par vague ou remplissage automatique (seulement les réglages du mode choisi), et le cheval."""
     permis = tours.IDS_UNITES_TOURS + berimond.SOLDATS_CAMP
     a = {"mode": s.get("mode", "auto"), "cheval": s.get("cheval")}
     if a["cheval"] not in berimond.CHEVAUX:
@@ -565,8 +607,11 @@ def _armee_berimond(s, nom, erreurs):
         v = s.get("vagues_presets")
         a["vagues_presets"] = 0 if v in (None, "", 0) else _entier(v, "%s : nombre de vagues (vide = toutes)" % nom, 1, berimond.VAGUES_MAX, erreurs)
         return a
+    if a["mode"] == "vagues":
+        a["grille"] = _grille_berimond(s.get("grille"), nom, erreurs)
+        return a
     if a["mode"] != "auto":
-        erreurs.append("%s : choisis le remplissage automatique ou les présélections." % nom)
+        erreurs.append("%s : choisis le remplissage automatique, vague par vague ou les présélections." % nom)
     g = s.get("engins") if isinstance(s.get("engins"), dict) else {}
     cotes = combat.normaliser_cotes(s.get("cotes", "LMR"))
     if cotes is None:

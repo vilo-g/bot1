@@ -330,6 +330,24 @@ input.faux{border-color:var(--err)}
 .armee-be{display:grid;gap:14px;border:1px solid var(--line2);border-radius:calc(14px*var(--rk));padding:16px}
 .armee-be h3{margin:0;font-size:15px}.armee-be .tete{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}.armee-be .aide{margin:0}.armee-be h3+.aide,.armee-be .tete+.aide{margin-top:-10px}
 @media (max-width:520px){.armee-be{padding:12px 10px}.armee-be .soldat{min-width:0;flex-wrap:wrap}}
+/* attaque vague par vague : une rangée par vague, comme l'écran d'attaque du jeu */
+.grille-be{display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}.grille-be>*{min-width:0}
+.vague-be{border:1px solid var(--line2);border-radius:calc(12px*var(--rk));padding:10px;background:var(--col-def);display:grid;grid-template-columns:86px minmax(0,1fr);gap:12px;align-items:start}
+.vague-be>.nom{display:grid;gap:6px;align-content:start}.vague-be>.nom>b{font-size:14px}
+.vague-be>.nom>.actions{display:flex;gap:4px;flex-wrap:wrap}
+.vague-be .actions button{all:unset;cursor:pointer;min-width:24px;height:24px;border-radius:calc(7px*var(--rk));display:grid;place-items:center;font-size:13px;color:var(--muted);background:var(--panel3)}
+.vague-be .actions button:hover,.vague-be .actions button:focus-visible{color:var(--text);background:var(--line2)}
+.cotes-be{display:grid;grid-template-columns:105px minmax(0,325px) 105px;gap:16px}
+.cote-be{display:grid;gap:5px;align-content:start;min-width:0}.cote-be>small{color:var(--muted);font-size:11.5px;display:flex;justify-content:space-between;gap:6px;white-space:nowrap}.cote-be>small.trop{color:var(--errtx)}
+.cases-be{display:grid;grid-template-columns:repeat(2,minmax(0,50px));gap:5px}.cases-be.centre{grid-template-columns:repeat(6,minmax(0,50px))}.cases-be.cour{grid-template-columns:repeat(8,minmax(0,50px))}
+:root .cases-be .tuile.vide .plus{font-size:10.5px;color:#a8966e}.cases-be .tuile{width:100%;height:auto;aspect-ratio:1}.cases-be .tuile img{width:88%;height:88%}
+.tuile .plus-pts{position:absolute;left:2px;top:0;font-style:normal;font-size:10px;font-weight:700;color:#ffd97a;text-shadow:0 0 3px #000,0 0 3px #000}
+.pop-def.be{top:calc(100% + 6px);scroll-margin:12px;width:min(400px,calc(100vw - 24px))}.pop-def.be .choix{grid-template-columns:repeat(4,minmax(0,1fr));max-height:370px;overflow:hidden auto}
+.pop-def.be .choix button{min-width:0;align-content:start}.pop-def.be .choix small{overflow-wrap:anywhere;line-height:1.2;color:var(--text)}.pop-def.be .choix .court{height:40px;display:grid;place-items:center;text-align:center;line-height:1.15}
+.pop-def.be .reglage{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.pop-def.be .reglage .bouton{padding:6px 11px;font-size:13px}.pop-def.be .reglage .fin{margin-left:auto}
+@media (max-width:700px){.vague-be{grid-template-columns:minmax(0,1fr);gap:8px}.vague-be>.nom{grid-template-columns:auto auto;justify-content:space-between;align-items:center}
+.cotes-be{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.cotes-be>.cote-be:nth-child(2){order:3;grid-column:1/-1}}
+@media (max-width:460px){.cases-be.cour{grid-template-columns:repeat(4,minmax(0,50px))}.cases-be.centre{grid-template-columns:repeat(3,minmax(0,50px))}}
 .etapes-be{margin:0;padding-left:22px;color:var(--muted);display:grid;gap:4px}.etapes-be b{color:var(--text)}
 .choix-engin{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;padding:5px 12px;border:1px solid var(--line2);border-radius:calc(10px*var(--rk));background:var(--panel);color:var(--text);font:inherit;cursor:pointer;text-align:left}
 .choix-engin:hover,.choix-engin[aria-expanded=true]{border-color:var(--accent)}
@@ -1128,7 +1146,7 @@ function choixCotes(valeur, choisir){
   return el("div",{style:"display:flex;gap:10px;align-items:center;flex-wrap:wrap"}, boite, aide);
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
-const VERSION = "2026-12-22-berimond5";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2026-12-22-berimond6";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
 const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null, berimond:null};      // formulaires en cours
 const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false, berimond:false};
@@ -1499,6 +1517,7 @@ const BON_A_SAVOIR = [
     ["Rubis : ", "seulement pour les bâtiments que tu choisis, jamais plus que le total affiché quand tu enregistres. Si tu changes un niveau, le total est recalculé."],
     ["Bois et pierre : ", "ce sont ceux du camp. S'il en manque, le bot attend : les attaques en rapportent."],
     ["Nourriture : ", "tes soldats mangent aussi à Bérimond, et les soldats à l'hydromel ont besoin d'hydromel au camp. Le bot te prévient dans le journal quand il reste moins de 2 h, mais n'en envoie pas."],
+    ["Vague par vague : ", "dans la partie Attaques, ce mode te laisse régler chaque case de l'attaque, flanc gauche, centre et flanc droit séparés. Une quantité vide veut dire « au maximum »."],
     ["Engins : ", "le bot ne les achète pas. Il utilise ceux qui sont au camp."],
     ["Rubis puis points : ", "les tours tombent avec les attaques de toute ta faction. Le bot passe aux points quand la dernière tour du milieu est là, avec l'armée des points, puis revient au milieu une fois ton total atteint."],
     ["", "Quand tu ouvres ton camp dans le jeu pendant que le bot construit, change de château puis reviens pour voir les nouveaux bâtiments."]]],
@@ -3117,9 +3136,15 @@ const TEMPS_BE = {rubis:"rubis", points:"points", apres:"objectif fait", suite:"
 const CAMPS_BE = [[0,"Je le choisis moi-même"], [1,"900 bois et pierre"], [2,"9 000 bois et pierre"]];
 // une armée d'attaque : les deux façons de la remplir restent gardées quand on change
 function etatArmeeBe(a){ a = a || {}; const g = a.engins || {}, cases = (l, n) => Array.from({length:n}, (_, i) => l && l[i] ? [l[i][0], String(l[i][1])] : [0, ""]);
-  return {mode: a.mode === "presets" ? "presets" : "auto", presets: Array.isArray(a.presets) ? a.presets.slice(0, 4) : [1,1,1,1], remplacement: a.remplacement || (a.soldats || []).slice(0, 1),
+  return {mode: ["presets","vagues"].includes(a.mode) ? a.mode : "auto", grille: etatGrilleBe(a.grille), presets: Array.isArray(a.presets) ? a.presets.slice(0, 4) : [1,1,1,1], remplacement: a.remplacement || (a.soldats || []).slice(0, 1),
     vagues_presets: a.vagues_presets ? String(a.vagues_presets) : "", cotes: codeCotes(a.cotes || "LMR") || "LMR", soldats: a.soldats || [], vagues: String(a.vagues ?? 3), vagues_engins: String(a.vagues_engins ?? 1),
     cheval: a.cheval === "N" ? "C" : a.cheval || "F", engins:{flanc: cases(g.flanc, 2), centre: cases(g.centre, 3)}}; }
+// attaque vague par vague : toutes les cases sont là (0 = vide), quantité "" = au maximum
+function casesBe(l, n){ return Array.from({length:n}, (_, i) => l && l[i] && l[i][0] ? [l[i][0], l[i][1] ? String(l[i][1]) : ""] : [0, ""]); }
+function vagueBe(v){ v = v || {}; const n = infoBe().cases_vague || {L:{T:2,U:2}, M:{T:3,U:6}, R:{T:2,U:2}};
+  return Object.fromEntries(["L","M","R"].map(c => [c, {T: casesBe((v[c] || {}).T, n[c].T), U: casesBe((v[c] || {}).U, n[c].U)}])); }
+function etatGrilleBe(g){ g = g || {};
+  return {vagues: (Array.isArray(g.vagues) && g.vagues.length ? g.vagues : [null, null, null, null]).map(vagueBe), cour: casesBe(g.cour, infoBe().cases_cour || 8), secours: Array.isArray(g.secours) ? g.secours.slice() : []}; }
 const copieArmeeBe = a => Object.fromEntries(Object.keys(etatArmeeBe()).map(k => [k, copie(a[k])]));
 function etatBerimond(c){ c = copie(c) || {}; const camp = c.camp || {}, r = c.recharge || {}, a = c.attaque || {}, o = a.objectif || {};
   const tente = o => ({nb: o && o.nb ? String(o.nb) : "", niveau: (o && o.niveau) || 0});
@@ -3648,7 +3673,7 @@ function dessinerBerimond(){
 function armeeBe(b, id, avant){
   const M = "berimond", info = infoBe(), unites = [...(info.soldats_camp || []), ...(serveur.unites_tours || [])], l = [];
   const champ = (cle, titre, nom, opt) => el("label",{class:"champ"}, titre, el("input",{id:id + "-" + cle, value:b[nom], ...opt, oninput:e => { b[nom] = e.target.value.trim(); changer(M, false); }}));
-  l.push(el("div",{class:"ligne"}, el("span",{}, "Mode d'attaque"), segment([["auto","Remplissage automatique"],["presets","Présélections du jeu"]], b.mode, v => { b.mode = v; changer(M); })));
+  l.push(el("div",{class:"ligne"}, el("span",{}, "Mode d'attaque"), segment([["auto","Remplissage automatique"],["vagues","Vague par vague"],["presets","Présélections du jeu"]], b.mode, v => { b.mode = v; changer(M); })));
   if(b.mode === "presets"){
     l.push(el("div",{class:"ligne"}, el("span",{}, "Présélection par vague"), el("div",{class:"presets"}, [0,1,2,3].map(i => el("label",{class:"champ"}, i === 3 ? "Vague 4 et +" : "Vague " + (i + 1),
       el("input",{type:"number", id:id + "-preset-" + (i + 1), min:1, max:30, value:b.presets[i] ?? 1, oninput:e => { b.presets[i] = e.target.value === "" ? "" : +e.target.value; changer(M, false); }}))))));
@@ -3656,6 +3681,17 @@ function armeeBe(b, id, avant){
     l.push(el("div",{class:"ligne haut"}, el("span",{}, "Unité de remplacement"), choixRemplacement({soldats:b.remplacement, unites, lieu:"du camp"}, M)));
     l.push(el("div",{class:"ligne"}, el("span",{}, "Cheval"), segment(CHEVAL.slice(0, 2), b.cheval, v => { b.cheval = v; changer(M); })));
     l.push(el("p",{class:"aide"}, "Les soldats et les engins de chaque vague viennent de tes présélections du jeu (numéros 1 à 30). S'il manque des engins pour la 1re vague, le bot attend et le dit."));
+    return l;
+  }
+  if(b.mode === "vagues"){
+    const g = b.grille, points = info.engins.filter(e => (info.engins_points || []).includes(e[0])).sort((x, y) => info.engins_points.indexOf(x[0]) - info.engins_points.indexOf(y[0]));
+    l.push(el("div",{class:"grille g2"}, avant || null, el("div",{class:"champ"}, "Cheval", segment(CHEVAL.slice(0, 2), b.cheval, v => { b.cheval = v; changer(M); }))));
+    l.push(grilleBe(g, id));
+    l.push(el("div",{class:"ligne haut"}, el("span",{}, "Si un bonus de points manque"), el("div",{}, el("div",{class:"choix-passes", style:"margin-top:0"}, points.map(e => el("label",{class:"passe" + (g.secours.includes(e[0]) ? " on" : "")},
+        el("input",{type:"checkbox", checked:g.secours.includes(e[0]), onchange:x => { g.secours = x.target.checked ? [...g.secours, e[0]] : g.secours.filter(w => w !== e[0]); changer(M); }}), e[2].replace("points", "").trim()))),
+      el("p",{class:"aide", style:"margin:8px 0 0"}, "Le bot prend à la place le plus fort des bonus cochés. Rien de coché, ou plus rien en stock : l'attaque part sans."))));
+    l.push(el("p",{class:"aide"}, "Clique sur une case pour choisir le soldat ou l'engin et sa quantité (vide = le maximum que le jeu accepte). Par flanc : 30 engins au plus sur les premières tours, 40 à partir du niveau 70 ; au centre : 40, puis 50. "
+      + "S'il manque des soldats, ou des échelles, béliers, fagots ou boucliers pour la vague 1, le bot attend et le dit. Un commandant qui a moins de vagues que toi ici fait seulement les premières."));
     return l;
   }
   l.push(el("div",{class:"ligne"}, el("span",{}, "Côtés à remplir"), choixCotes(b.cotes, v => { b.cotes = v; changer(M); })));
@@ -3672,6 +3708,65 @@ function armeeBe(b, id, avant){
   l.push(el("div",{class:"ligne"}, el("span",{}, "Cheval"), segment(CHEVAL.slice(0, 2), b.cheval, v => { b.cheval = v; changer(M); })));
   l.push(el("p",{class:"aide"}, "Le bot remplit au maximum les côtés choisis, à chaque vague : aux premières attaques, il cherche combien de soldats le jeu accepte pour chaque commandant."));
   return l;
+}
+// grille des vagues ; elle se redessine seule (la page ne bouge pas pendant que tu choisis)
+function grilleBe(g, id){
+  const info = infoBe(), zone = el("div",{class:"grille-be", id:id + "-grille"}), max = info.vagues_max || 20;
+  const change = () => { changer("berimond", false); dessiner(); };
+  const cases = (liste, genre, centre, cls="") => el("div",{class:"cases-be " + cls}, liste.map(p => tuileBe(p, genre, centre, () => changer("berimond", false), change)));
+  const somme = l => { const x = l.filter(p => p[0]); const n = x.reduce((s, p) => s + (+p[1] || 0), 0); return x.some(p => !p[1]) ? "au maximum" : fmtN(n) + (n > 1 ? " soldats" : " soldat"); };
+  const cote = (s, c, titre) => { const seuls = s.T.some(p => p[0]) && !s.U.some(p => p[0]), n = s.T.reduce((x, p) => x + (p[0] ? +p[1] || 0 : 0), 0), place = info.place_engins[c === "M" ? "centre" : "flanc"];
+    return el("div",{class:"cote-be"}, el("small",{}, titre), cases(s.T, "T", c === "M", c === "M" ? "centre" : ""), cases(s.U, "U", c === "M", c === "M" ? "centre" : ""),
+      el("small",{class: seuls || n > place ? "trop" : ""}, seuls ? "il faut 1 soldat" : n > place ? place + " engins max" : s.U.some(p => p[0]) ? somme(s.U) : " ")); };
+  const bouton = (texte, titre, action) => el("button",{type:"button", title:titre, "aria-label":titre, onclick:() => { action(); change(); }}, texte);
+  function dessiner(){
+    zone.replaceChildren(...g.vagues.map((v, i) => el("div",{class:"vague-be"},
+        el("div",{class:"nom"}, el("b",{}, "Vague " + (i + 1)), el("div",{class:"actions"},
+          i > 0 ? bouton("↑", "Vague " + (i + 1) + " : copier la vague au-dessus", () => { g.vagues[i] = vagueBe(g.vagues[i - 1]); }) : null,
+          i < g.vagues.length - 1 ? bouton("↓", "Vague " + (i + 1) + " : copier dans toutes les vagues suivantes", () => { for(let k = i + 1; k < g.vagues.length; k++) g.vagues[k] = vagueBe(v); }) : null,
+          g.vagues.length > 1 ? bouton("×", "Retirer la vague " + (i + 1), () => { g.vagues.splice(i, 1); }) : null)),
+        el("div",{class:"cotes-be"}, cote(v.L, "L", "Flanc gauche"), cote(v.M, "M", "Centre"), cote(v.R, "R", "Flanc droit")))),
+      g.vagues.length < max ? el("div",{}, el("button",{type:"button", class:"bouton", id:id + "-ajouter-vague", onclick:() => { g.vagues.push(vagueBe()); change(); }}, "+ Ajouter une vague")) : "",
+      el("div",{class:"vague-be"}, el("div",{class:"nom"}, el("b",{}, "★ Cour")), el("div",{class:"cote-be"}, cases(g.cour, "U", true, "cour"),
+        el("small",{}, g.cour.some(p => p[0]) ? somme(g.cour) + ", pris après ceux des vagues" : "vide : aucun soldat dans la cour"))));
+  }
+  dessiner();
+  return zone;
+}
+const COURTS_BE = {13:"Aux. mêlée", 14:"Aux. dist."};
+// une case de la grille : clic = fenêtre avec les images et la quantité ; apres : à chaque réglage, fini : quand la fenêtre se ferme
+function tuileBe(p, genre, centre, apres, fini){
+  const info = infoBe(), engin = genre === "T";
+  const choix = engin ? info.engins.filter(e => centre || !e[4]).map(e => ({id:e[0], nom:e[1], effet:e[2], image:e[3]}))
+    : [...(info.soldats_camp || []), ...(serveur.unites_tours || [])].map(u => ({id:u.id, nom:u.nom, effet:u.type, image:u.image}));
+  const place = engin ? info.place_engins[centre ? "centre" : "flanc"] : 100000;
+  const visuel = x => x.image ? el("img",{src:x.image, alt:x.nom}) : el("span",{class:"court"}, COURTS_BE[x.id] || x.nom);
+  const t = el("button",{type:"button"});
+  const dessiner = () => { const x = choix.find(y => y.id === p[0]), ok = !x || p[1] === "" || (/^\d+$/.test(p[1]) && +p[1] >= 1 && +p[1] <= place), pts = x && engin && /^points\D*(\d+)/.exec(x.effet);
+    t.className = "tuile" + (x ? "" : " vide") + (ok ? "" : " manque");
+    t.title = x ? x.nom + " (" + x.effet + ") : " + (p[1] || "au maximum") : (engin ? "Engin" : "Soldat") + " : case vide, clique pour choisir";
+    t.replaceChildren(...(x ? [visuel(x), pts ? el("i",{class:"plus-pts"}, "+" + pts[1] + " %") : "", el("i",{class:"qte"}, p[1] || "max")] : [el("span",{class:"plus mot"}, engin ? "engin" : "soldat")])); };
+  dessiner();
+  t.addEventListener("click", () => {
+    const boite = t.parentNode; if(boite.querySelector(".pop-def")) return;       // le clic dehors l'a déjà fermée
+    const poser = () => { dessiner(); apres(); };
+    const fermer = () => { document.removeEventListener("click", dehors, true); document.removeEventListener("keydown", touche, true); pop.remove(); if(t.isConnected) fini(); };
+    const dehors = ev => { if(pop.contains(ev.target)) return; if(t.contains(ev.target)) ev.stopPropagation(); fermer(); };
+    const touche = ev => { if(ev.key === "Escape" || ev.key === "Enter" && ev.target === qte){ ev.stopPropagation(); fermer(); } };
+    const qte = el("input",{type:"number", min:1, max:place, value:p[1], placeholder:"max", "aria-label":"Quantité (vide = au maximum)", oninput:ev => { p[1] = ev.target.value.trim(); poser(); }});
+    const mettre = v => { p[1] = v; qte.value = v; poser(); };
+    const marques = () => liste.querySelectorAll("button").forEach((b, i) => b.classList.toggle("on", choix[i].id === p[0]));
+    const liste = el("div",{class:"choix"}, choix.map(x => el("button",{type:"button", title:x.nom, onclick:() => { p[0] = x.id; poser(); marques(); qte.focus(); qte.select(); }}, visuel(x), engin ? null : el("small",{}, x.nom), el("b",{}, x.effet))));
+    const pop = el("div",{class:"pop-def be"}, liste,
+      el("div",{class:"reglage"}, el("label",{class:"en-ligne"}, "Quantité", qte), el("button",{type:"button", class:"bouton", onclick:() => mettre("1")}, "1"), el("button",{type:"button", class:"bouton", onclick:() => mettre("")}, "Max")),
+      el("div",{class:"reglage"}, el("button",{type:"button", class:"bouton", onclick:() => { p[0] = 0; p[1] = ""; poser(); fermer(); }}, "Vider la case"), el("button",{type:"button", class:"bouton principal fin", onclick:fermer}, "OK")));
+    boite.append(pop); marques();
+    const r = pop.getBoundingClientRect(), trop = r.right - (document.documentElement.clientWidth - 12);      // toujours dans l'écran
+    if(trop > 0) pop.style.left = -Math.min(trop, r.left - 12) + "px";
+    pop.scrollIntoView({block:"nearest"});
+    setTimeout(() => { document.addEventListener("click", dehors, true); document.addEventListener("keydown", touche, true); }, 0);
+  });
+  return el("div",{class:"place-tuile"}, t);
 }
 function progresBerimond(){
   const p = (serveur.bot || {}).etat === "en_marche" && serveur.bot.berimond, zone = $("#be-progres"); if(!zone) return;

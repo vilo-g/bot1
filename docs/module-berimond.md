@@ -69,7 +69,7 @@ Deux façons de dire au bot quoi construire (`camp.mode` dans `config.json`) : *
 
 - **Voie** : milieu (rubis et points, tours plus fortes), haut ou bas (points). Une seule tour est attaquable par voie ; le bot
   passe à la suivante quand elle tombe.
-- **Mode d'attaque** : remplissage automatique, ou présélections du jeu (plus bas).
+- **Mode d'attaque** : remplissage automatique, vague par vague, ou présélections du jeu (plus bas). Chaque mode garde ses réglages.
 - **Côtés à remplir** (automatique) : flanc gauche, centre, flanc droit, un ou plusieurs (les 3 au départ). Soldats et engins ne vont que sur les
   côtés choisis.
 - **Vagues par attaque** : une attaque part seulement si toutes les vagues demandées sont complètes. **Vagues avec engins** : les
@@ -83,6 +83,27 @@ Deux façons de dire au bot quoi construire (`camp.mode` dans `config.json`) : *
   1042, 1027 (`PTT 0`). Les autres chevaux de l'écurie se paient en rubis : le bot ne les prend jamais. Le niveau de l'écurie est relu
   toutes les 30 min et après un refus. Camp sans écurie : les armées partent à pied, et le bot le dit.
 - Deux attaques perdues de suite : il arrête d'attaquer, le camp et la recharge continuent.
+
+### Vague par vague
+
+L'attaque se règle case par case, comme dans l'écran d'attaque du jeu : par vague, flanc gauche, centre et flanc droit séparés.
+`grille` dans `config.json` : `vagues` (une par ligne : `L`, `M`, `R`, avec `T` les engins et `U` les soldats, `[numéro, quantité]`),
+`cour` et `secours`.
+
+- Cases : 2 engins et 2 soldats par flanc, 3 engins et 6 soldats au centre, 8 soldats dans la cour (ligne ★). 20 vagues au plus.
+- Quantité vide dans la page (0 dans `config.json`) : au maximum. Les nombres écrits passent d'abord, puis les cases « max » se
+  partagent la place qui reste, la première d'abord. Soldat à niveaux : le plus haut d'abord, dans les cases encore libres.
+- Il faut au moins 1 soldat sur un côté qui a des engins, et au moins 1 soldat dans la vague 1.
+- Engins : 30 par flanc et 40 au centre sur les premières tours, 40 et 50 à partir du niveau 70. Au-delà, le bot limite.
+- Les nombres de soldats écrits partent tels quels. Si le jeu refuse (code 313), le bot les limite à la place permise, qu'il
+  cherche comme en mode automatique. Une attaque refusée n'est jamais renvoyée identique.
+- Il manque des soldats, ou des échelles, béliers, fagots ou boucliers pour la vague 1 : l'attaque attend. Dans les vagues
+  suivantes, elle part avec les engins qu'il reste.
+- **Si un bonus de points manque** : le plus fort des bonus cochés le remplace. Rien de coché ou plus rien en stock : l'attaque part
+  quand même.
+- Un commandant qui a moins de vagues que la grille fait seulement les premières, et le bot le dit.
+- Cour : remplie après les vagues, avec les soldats qui restent. La place vient de la formule du jeu (niveau du joueur, niveau de la
+  tour, bonus du commandant). Si le jeu refuse, le bot essaie la même attaque sans la cour et retient la réponse pour ce commandant.
 
 ### Présélections du jeu
 
@@ -132,5 +153,6 @@ milieu, liste des tours attaquables des trois voies. Le camp de la capture a ser
 - le choix du camp de départ (`fsc`) ;
 - le passage à la tour suivante quand une tour tombe ;
 - une attaque avec les présélections du jeu à Bérimond ;
+- une attaque « vague par vague », avec et sans la cour (acceptée ou non par le jeu sur une tour de Bérimond) ;
 - l'objectif « rubis, puis points » : le total de points qui monte, et ce que le jeu annonce quand la dernière tour du milieu tombe ;
 - et tout le module lancé par le bot, de bout en bout.
