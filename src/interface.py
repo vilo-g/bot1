@@ -52,7 +52,7 @@ DOSSIER_IMAGES = os.path.join(ICI, "images")
 NOMS_UNITES = {215: "Vierge à bouclier", 2069: "Guerrier à arc court relique", 2029: "Guerrier à hache relique",
                6: "Frondeur vétéran", 35: "Lanceur de kunai renégat",
                10: "Horreur mortelle vétéran", 9: "Horreur démoniaque vétéran"}     # noms avec accents pour la page
-VERSION = "2026-12-22-berimond4"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
+VERSION = "2026-12-22-berimond5"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
 ETAT_PERIME = 30            # secondes : sans nouvelle du bot depuis plus longtemps, on le considere arrete
 JOURNAUX = {"bot": lambda: bot.FICHIER_CONSOLE, "tours": lambda: tours.FICHIER_JOURNAL,
             "forteresses": lambda: forteresses.FICHIER_JOURNAL}
@@ -545,6 +545,48 @@ def _engins_berimond(liste, nom, genre, erreurs):
     return res[:berimond.CASES_ENGINS[genre]]
 
 
+def _armee_berimond(s, nom, erreurs):
+    """Une armée de la page Bérimond : présélections ou remplissage automatique (seulement les réglages du mode choisi), et le cheval."""
+    permis = tours.IDS_UNITES_TOURS + berimond.SOLDATS_CAMP
+    a = {"mode": s.get("mode", "auto"), "cheval": s.get("cheval")}
+    if a["cheval"] not in berimond.CHEVAUX:
+        erreurs.append("%s : choisis le cheval, pièces ou plumes." % nom)
+    if a["mode"] == "presets":
+        p = s.get("presets")
+        n = tours.NB_PRESELECTIONS_DEMANDEES
+        if not isinstance(p, list) or len(p) < n:
+            erreurs.append("%s : %d numéros de présélection." % (nom, n))
+        else:
+            a["presets"] = [_entier(x, "%s, présélection vague %s" % (nom, i + 1 if i < n - 1 else "%d et +" % n), 1, tours.NB_PRESELECTIONS_MAX, erreurs)
+                            for i, x in enumerate(p[:n])]
+        a["remplacement"] = s.get("remplacement")
+        if not berimond._soldats_valides(a["remplacement"], permis) or len(a["remplacement"]) != 1:
+            erreurs.append("%s : choisis l'unité de remplacement." % nom)
+        v = s.get("vagues_presets")
+        a["vagues_presets"] = 0 if v in (None, "", 0) else _entier(v, "%s : nombre de vagues (vide = toutes)" % nom, 1, berimond.VAGUES_MAX, erreurs)
+        return a
+    if a["mode"] != "auto":
+        erreurs.append("%s : choisis le remplissage automatique ou les présélections." % nom)
+    g = s.get("engins") if isinstance(s.get("engins"), dict) else {}
+    cotes = combat.normaliser_cotes(s.get("cotes", "LMR"))
+    if cotes is None:
+        erreurs.append("%s : choisis au moins un côté (flanc gauche, centre, flanc droit)." % nom)
+
+    def engins(genre, titre, choisi):                    # un côté pas choisi ne bloque pas l'enregistrement
+        e = []
+        liste = _engins_berimond(g.get(genre), "%s, engins, %s" % (nom, titre), genre, e)
+        if choisi:
+            erreurs.extend(e)
+        return liste if choisi or not e else []
+
+    a.update(cotes=cotes, soldats=_soldats_berimond(s.get("soldats"), nom, permis, erreurs),
+             vagues=_entier(s.get("vagues"), "%s : nombre de vagues" % nom, 1, berimond.VAGUES_MAX, erreurs),
+             vagues_engins=_entier(s.get("vagues_engins"), "%s : vagues avec engins" % nom, 0, berimond.VAGUES_MAX, erreurs),
+             engins={"flanc": engins("flanc", "chaque flanc" if set("LR") <= set(cotes or "LR") else "flanc", set(cotes or "LMR") & set("LR")),
+                     "centre": engins("centre", "centre", "M" in (cotes or "LMR"))})
+    return a
+
+
 def normaliser_berimond(data, ancienne=None):
     """Page Berimond -> rubrique "berimond" (camp, recharge, attaques), ou ErreurSaisie. Une partie decochee garde ses derniers
     reglages. Le total de rubis est calcule ici et ne peut pas depasser celui que la page a affiche."""
@@ -606,28 +648,20 @@ def normaliser_berimond(data, ancienne=None):
                  passes=passes(s.get("passes"), [c for c in berimond.PASSES if c in transferts.PASSES]))
     if cfg["attaque"]["actif"]:
         a, s = cfg["attaque"], src["attaque"]
-        g = s.get("engins") if isinstance(s.get("engins"), dict) else {}
-        cotes = combat.normaliser_cotes(s.get("cotes", "LMR"))
-        if cotes is None:
-            erreurs.append("Attaques : choisis au moins un côté (flanc gauche, centre, flanc droit).")
-
-        def engins(genre, nom, choisi):                  # un côté pas choisi ne bloque pas l'enregistrement
-            e = []
-            liste = _engins_berimond(g.get(genre), nom, genre, e)
-            if choisi:
-                erreurs.extend(e)
-            return liste if choisi or not e else []
-
-        a.update(commandants=_commandants(s.get("commandants", ""), erreurs), voie=s.get("voie"), cheval=s.get("cheval"), cotes=cotes,
-                 soldats=_soldats_berimond(s.get("soldats"), "Attaques", tours.IDS_UNITES_TOURS + berimond.SOLDATS_CAMP, erreurs),
-                 vagues=_entier(s.get("vagues"), "Attaques : nombre de vagues", 1, berimond.VAGUES_MAX, erreurs),
-                 vagues_engins=_entier(s.get("vagues_engins"), "Attaques : vagues avec engins", 0, berimond.VAGUES_MAX, erreurs),
-                 engins={"flanc": engins("flanc", "Engins, chaque flanc" if set("LR") <= set(cotes or "LR") else "Engins, flanc", set(cotes or "LMR") & set("LR")),
-                         "centre": engins("centre", "Engins, centre", "M" in (cotes or "LMR"))})
+        ancien = a.get("objectif") if isinstance(a.get("objectif"), dict) else {}
+        so = s.get("objectif") if isinstance(s.get("objectif"), dict) else {}
+        o = a["objectif"] = dict(ancien, actif=so.get("actif") is True)          # décoché : garde ses derniers réglages
+        a.update(commandants=_commandants(s.get("commandants", ""), erreurs), voie=s.get("voie"))
+        a.update(_armee_berimond(s, "Armée des rubis" if o["actif"] else "Attaques", erreurs))
         if a["voie"] not in berimond.VOIES:
             erreurs.append("Attaques : choisis les tours du milieu, du haut ou du bas.")
-        if a["cheval"] not in berimond.CHEVAUX:
-            erreurs.append("Attaques : choisis le cheval, pièces ou plumes.")
+        if o["actif"]:
+            o.update(points=_entier(so.get("points"), "Objectif : nombre de points", 1, berimond.POINTS_MAX, erreurs), voie=so.get("voie"),
+                     continuer=so.get("continuer") is True)
+            if o["voie"] not in berimond.VOIES:
+                erreurs.append("Objectif : choisis les tours pour les points (milieu, haut ou bas).")
+            sa = so.get("armee") if isinstance(so.get("armee"), dict) else {}
+            o["armee"] = dict(ancien.get("armee") if isinstance(ancien.get("armee"), dict) else {}, **_armee_berimond(sa, "Armée des points", erreurs))
     if erreurs:
         raise ErreurSaisie(erreurs)
     if not berimond.config_valide(cfg):

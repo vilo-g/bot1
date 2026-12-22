@@ -69,7 +69,8 @@ Deux façons de dire au bot quoi construire (`camp.mode` dans `config.json`) : *
 
 - **Voie** : milieu (rubis et points, tours plus fortes), haut ou bas (points). Une seule tour est attaquable par voie ; le bot
   passe à la suivante quand elle tombe.
-- **Côtés à remplir** : flanc gauche, centre, flanc droit, un ou plusieurs (les 3 au départ). Soldats et engins ne vont que sur les
+- **Mode d'attaque** : remplissage automatique, ou présélections du jeu (plus bas).
+- **Côtés à remplir** (automatique) : flanc gauche, centre, flanc droit, un ou plusieurs (les 3 au départ). Soldats et engins ne vont que sur les
   côtés choisis.
 - **Vagues par attaque** : une attaque part seulement si toutes les vagues demandées sont complètes. **Vagues avec engins** : les
   premières vagues qui reçoivent les engins choisis.
@@ -82,6 +83,34 @@ Deux façons de dire au bot quoi construire (`camp.mode` dans `config.json`) : *
   1042, 1027 (`PTT 0`). Les autres chevaux de l'écurie se paient en rubis : le bot ne les prend jamais. Le niveau de l'écurie est relu
   toutes les 30 min et après un refus. Camp sans écurie : les armées partent à pied, et le bot le dit.
 - Deux attaques perdues de suite : il arrête d'attaquer, le camp et la recharge continuent.
+
+### Présélections du jeu
+
+- Une présélection (1 à 30) pour les vagues 1, 2 et 3 ; celle de « Vague 4 et + » sert pour toutes les suivantes. **Vagues par
+  attaque** vide : toutes les vagues du commandant.
+- Soldats manquants : l'unité de remplacement, puis les plus forts à distance du camp, puis au corps à corps. S'il en manque encore,
+  l'attaque attend. Engins manquants : l'attaque attend si c'est pour la 1re vague, sinon elle part et le bot le dit.
+- La place par flanc et au centre est celle connue (bonus du commandant compris) ; si le jeu refuse, le bot reprend sans le bonus.
+- Au lancement, le bot lit les présélections (`gas`) et s'arrête avec un message clair si un numéro n'existe pas ou n'a aucun soldat.
+
+### Objectif : rubis, puis un nombre de points
+
+`attaque.objectif` dans `config.json` (`points`, `voie`, `continuer`, `armee`). Les réglages d'armée de `attaque` sont ceux de l'armée
+des rubis ; `objectif.armee` est celle des points. Le bot suit cinq temps (`ModuleBerimond._plan`) :
+
+| Temps | Quand | Ce qu'il attaque |
+|-------|-------|------------------|
+| rubis | la dernière tour du milieu (16e, niveau 120) n'est pas encore attaquable | milieu, armée des rubis |
+| points | elle est attaquable et le total n'est pas atteint | la voie choisie pour les points, armée des points |
+| apres | total atteint | milieu, armée des rubis |
+| suite | la dernière tour du milieu est tombée avant le total, « continuer » coché | haut ou bas, la tour du plus haut niveau, armée des points |
+| fini | la dernière tour du milieu est tombée | rien ; les commandants sont rendus aux autres modules |
+
+- Points : le total du jeu pour l'événement (`sei`, relu toutes les 2 min, et `pep` quand le jeu l'envoie). Les armées déjà parties
+  peuvent faire dépasser un peu le total.
+- Les tours tombent avec les attaques de toute la faction. Une voie sans tour attaquable depuis 5 min, liste du jeu relue, compte
+  comme finie ; si une tour réapparaît, le bot reprend.
+- Les défaites sont comptées par armée : une défaite de l'armée des rubis n'arrête pas celle des points.
 
 ## Ce que le bot ne fait pas
 
@@ -102,4 +131,6 @@ milieu, liste des tours attaquables des trois voies. Le camp de la capture a ser
 - plusieurs déplacements d'affilée faits par le bot, et la pose par le bot des bâtiments du camp fictif (réserve, marché...) ;
 - le choix du camp de départ (`fsc`) ;
 - le passage à la tour suivante quand une tour tombe ;
+- une attaque avec les présélections du jeu à Bérimond ;
+- l'objectif « rubis, puis points » : le total de points qui monte, et ce que le jeu annonce quand la dernière tour du milieu tombe ;
 - et tout le module lancé par le bot, de bout en bout.
