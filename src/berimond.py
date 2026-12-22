@@ -14,7 +14,8 @@ Trois parties, chacune cochee ou non dans la page Berimond de l'interface :
     quand elle tombe. Armee : remplissage automatique, vague par vague (chaque case choisie) ou preselections du jeu. Objectif de points (facultatif, voir _plan) : rubis
     au milieu, puis les points voulus quand la derniere tour du milieu est la, avec une deuxieme armee.
 Avant l'evenement, le module attend ; des qu'il commence, il y entre (camp de depart paye en bois et pierre). Au DEBUT, tant que le camp a
-moins de 700 soldats (reglable) : tours du haut ou du bas avec tous les soldats presents, caserne d'abord, auxiliaires recrutes.
+moins de 700 soldats (reglable) : tours du haut ou du bas avec tous les soldats presents, caserne d'abord, auxiliaires recrutes. Le camp n'a ni
+hydromel ni boeuf avant la premiere tour du milieu : seuls des soldats PAIN partent tant que sa reserve ne nourrit pas les autres.
 
 Messages du jeu (capture du 22/12 + code du jeu) :
   sei {} -> E : [{"EID":3, "RS": secondes restantes, "OP":[points], "FN":{"MC": camp, "FID": 0 bleu / 1 rouge}, "AC":[tours
@@ -45,6 +46,7 @@ import os
 import random
 import sys
 import time
+import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import achats       # noqa: E402
@@ -81,6 +83,12 @@ PASSES, NOMS_PASSES = montee.PASSES, montee.NOMS_PASSES
 SOLDATS_CAMP = (13, 14)        # auxiliaires donnes par le camp : attaquent, mais ne viennent pas d'un chateau
 NOMS_SOLDATS_CAMP = {13: "Auxiliaire de melee (du camp)", 14: "Auxiliaire a distance (du camp)"}
 NB_SOLDATS_MAX = 6
+# soldats qui ne mangent pas du pain : reserve du camp (champ du jeu), quantite par soldat et par heure (items.json : meadSupply, beefSupply)
+REGIMES = {216: ("MEAD", 2), 215: ("MEAD", 2)}
+REGIMES_NIVEAUX = {w: r for base, r in REGIMES.items() for w in tours.niveaux_unite(base)}
+SOLDATS_PAIN = tuple(w for w in tours.IDS_UNITES_TOURS if w not in REGIMES)
+NOMS_RESERVES = {"MEAD": "d'hydromel", "BEEF": "de boeuf"}
+HEURES_RESERVE = 6             # h : ces soldats partent seulement si la reserve du camp les nourrit au moins ce temps
 CASES_ENGINS = {"flanc": 2, "centre": 3}
 VAGUES_MAX = 20
 SEUIL_MAX = 100000
@@ -175,6 +183,7 @@ GRATUITS = (600, 300, 240)     # s : fin gratuite du jeu (240 pour tous, plus av
 CODE_PAS_GRATUIT = 287
 CODE_CONFIRMER_PRIX = 440      # achat en rubis : le jeu annonce le prix (CC2T) et attend la meme demande avec ce prix (capture du 22/12)
 LIRE_ETAT = 60                 # s entre deux lectures des soldats et ressources (plus vite apres un retour)
+RELIRE_ARRIVEE = 10            # s : un envoi vient d'arriver et le jeu ne compte pas encore ses soldats
 LIRE_EVENEMENT = 120
 PAUSE_REFUS_CAMP = 600         # s : construction refusee par le jeu, reessayee plus tard
 ETAPES_CAMP = 10               # actions de construction au plus par passage
@@ -292,7 +301,16 @@ def _soldats_valides(s, permis):
     return isinstance(s, list) and 1 <= len(s) <= NB_SOLDATS_MAX and len(set(map(str, s))) == len(s) and all(x in permis for x in s)
 
 
+def pain_a_choisir(cfg):
+    """La recharge envoie des soldats a l'hydromel (ou au boeuf) et le joueur n'a pas encore choisi ses soldats pain du depart ?"""
+    r = cfg.get("recharge") if isinstance(cfg, dict) else None
+    return (isinstance(r, dict) and r.get("actif") is True and isinstance(r.get("soldats"), list) and any(w in REGIMES for w in r["soldats"])
+            and not r.get("pain"))
+
+
 def recharge_valide(r):
+    if isinstance(r, dict) and r.get("actif") and (pain_a_choisir({"recharge": r}) or r.get("pain") and not _soldats_valides(r["pain"], SOLDATS_PAIN)):
+        return False
     return (isinstance(r, dict) and isinstance(r.get("actif"), bool) and isinstance(r.get("rachat", True), bool)
             and (not r["actif"] or (r.get("depart") in tours.DEPARTS_VERT and _soldats_valides(r.get("soldats"), tours.IDS_UNITES_TOURS)
                                     and entier(r.get("seuil")) is not None and 1 <= r["seuil"] <= SEUIL_MAX and _passes_valides(r.get("passes"))
@@ -495,6 +513,9 @@ def resume_config(cfg):
     if r["actif"]:
         lignes.append("recharge : en dessous de %s soldats au camp, envoi de %s ; passe-temps : %s"
                       % (fmt(r["seuil"]), ", ".join(nom_soldat(w) for w in r["soldats"]), texte_passes(r["passes"])))
+        if any(w in REGIMES for w in r["soldats"]):
+            lignes.append("soldats pain au depart : %s, tant que le camp n'a pas de quoi nourrir les autres %d h (hydromel gagne aux tours du milieu)"
+                          % (", ".join(nom_soldat(w) for w in r["pain"]), HEURES_RESERVE))
         lignes.append("engins : tous ceux de Berimond partent avec les soldats ; engins de base %s"
                       % ("rachetes en pieces quand il n'y en a plus (reserve de %s pieces gardee)" % fmt(tours.PIECES_RESERVE)
                          if r.get("rachat", True) else "jamais rachetes"))
@@ -803,8 +824,8 @@ def cout_dessin(d, vu, cat):
 
 
 def associer(camp, d, cat, paires):
-    """Quel batiment du camp devient quel batiment du dessin -> {oid: rang dans le dessin}. Le moins d'ameliorations a payer d'abord,
-    puis le moins de deplacements. `paires` : choix deja faits, gardes (sinon le bot changerait d'avis en route)."""
+    """Quel batiment du camp devient quel batiment du dessin -> {oid: rang dans le dessin}. Ceux deja poses prennent les plus hauts niveaux du
+    dessin (les plus avances d'abord), puis le moins de deplacements. `paires` : choix deja faits, gardes (sinon le bot changerait d'avis en route)."""
     cibles, (x0, y0) = d["batiments"], origine(camp)
     bats = {b["oid"]: (b, nom_dessin(b, cat)) for b in camp["batiments"] if b["wod"] not in COFFRES}
     paires = {o: i for o, i in paires.items() if o in bats and i < len(cibles) and cibles[i][0] == bats[o][1][0]}
@@ -825,13 +846,15 @@ def associer(camp, d, cat, paires):
             if e is None or v is None or (e[1]["x"] - x0, e[1]["y"] - y0) != tuple(cibles[v[1]][2:4]):
                 return 0
             return 2 if e[1]["sens"] % 2 == cibles[v[1]][4] else 1
+        # a prix egal, echange permis seulement s'il laisse les plus hauts niveaux aux batiments deja poses
+        permis = lambda i, j: siens[i] and siens[j] or vises[i] and vises[j] and vises[i][0] == vises[j][0]      # noqa: E731
         change = True
         while change:
             change = False
             for i in range(n):
                 for j in range(i + 1, n):
                     a, b = prix(siens[i], vises[i]) + prix(siens[j], vises[j]), prix(siens[i], vises[j]) + prix(siens[j], vises[i])
-                    if b < a or b == a and (exact(siens[i], vises[j]) + exact(siens[j], vises[i])
+                    if b < a or b == a and permis(i, j) and (exact(siens[i], vises[j]) + exact(siens[j], vises[i])
                                             > exact(siens[i], vises[i]) + exact(siens[j], vises[j])):
                         vises[i], vises[j], change = vises[j], vises[i], True
         paires.update({e[1]["oid"]: v[1] for e, v in zip(siens, vises) if e and v})
@@ -1081,23 +1104,62 @@ def plan_deplacements(camp, d, cat, paires, figes=(), secondes=3.0):
     return [(m.oids[k], (p % m.L + m.x0, p // m.L + m.y0, s)) for k, _, (p, s) in meilleur[1]]
 
 
-def objectifs_dessin(d, camp, cat, paires):
-    """-> (constructions encore a faire, dans l'ordre du dessin ; ce qui bloque, ou None)."""
-    (x0, y0), (sol, _, etats) = origine(camp), _etat_dessin(camp, d, cat, paires)
+def prochain_terrain(d, camp, cat):
+    """-> (nombre d'agrandissements du dessin qui manquent, achat du prochain, ou None s'il n'est pas possible dans ce camp)."""
+    x0, y0 = origine(camp)
     ont = {(s[2], s[3], s[4] % 2) for s in camp["sols"] if s[0] == SOL_EXTENSION}
     manquants = [t for t in ((x0 + x, y0 + y, c) for x, y, c in d["terrains"]) if t not in ont]
     possibles, n = {(x, y, s % 2): (x, y, s) for x, y, s in extensions_possibles(camp)}, nb_extensions(camp)
     terrain = next((possibles[t] for t in manquants if t in possibles), None)
+    if terrain is None or n >= len(cat["extensions"]):
+        return len(manquants), None
+    bois, pierre = cat["extensions"][n]
+    return len(manquants), {"genre": "agrandir", "nom": None, "wod": SOL_EXTENSION, "bois": bois, "pierre": pierre, "rubis": 0, "ou": terrain,
+                            "numero": n + 1, "fixe": True}
+
+
+def objectifs_depart(d, camp, cat, paires, refus=()):
+    """Dessin, tant qu'il manque des agrandissements (ordre choisi par le joueur, 22/12) : les batiments deja poses montent la ou ils sont au niveau
+    qu'ils auront dans le dessin, puis tous les agrandissements ; rien n'est deplace avant. Les tentes d'abord, la plus avancee en premier (le
+    niveau 5 donne 99 places). Caserne et camp des auxiliaires : poses tout de suite s'il n'y en a pas. « attendre » : le bois et la pierre sont gardes
+    pour cette construction. -> liste d'actions, ou None : plus d'agrandissement a acheter (ou impossible, ou trop cher pour les entrepots)."""
+    _, terrain = prochain_terrain(d, camp, cat)
+    if terrain is None or camp["max_bois"] and (terrain["bois"] > camp["max_bois"] or terrain["pierre"] > camp["max_pierre"]):
+        return None
+    bats, res, en_cours = {b["oid"]: b for b in camp["batiments"]}, [], False
+    for oid, i in paires.items():
+        b, nom = bats.get(oid), d["batiments"][i][0]
+        if b is None or nom[0] == "#" or nom_dessin(b, cat)[1] >= d["batiments"][i][1]:
+            continue
+        niveau = nom_dessin(b, cat)[1] + 1
+        if b["etat"] == FINI:
+            res.append({"genre": "ameliorer", "nom": nom, "niveau": niveau, "oid": oid})
+        else:                                             # en travaux, et il montera encore : les agrandissements attendent
+            en_cours = en_cours or not cat["batiments"][nom][niveau - 1][3]
+    res.sort(key=lambda a: (a["nom"] != TENTE, a["nom"] != PREMIUM, -a["niveau"], a["oid"]))
+    poses = []
+    for nom in DEBUT_BATIMENTS:
+        if any(c[0] == nom for c in d["batiments"]) and not any(nom_dessin(b, cat)[0] == nom for b in camp["batiments"]):
+            ou = place_libre(camp, nom, cat, refus)
+            if ou is not None:
+                poses.append({"genre": "poser", "nom": nom, "niveau": 1, "ou": ou, "fixe": True})
+    res = poses + res
+    for a in res:
+        a["wod"], a["bois"], a["pierre"], a["rubis"], a["duree"] = cat["batiments"][a["nom"]][a["niveau"] - 1]
+    return [dict(a, attendre=True) for a in res + ([] if en_cours else [terrain])]
+
+
+def objectifs_dessin(d, camp, cat, paires):
+    """-> (constructions encore a faire, dans l'ordre du dessin ; ce qui bloque, ou None)."""
+    (x0, y0), (sol, _, etats) = origine(camp), _etat_dessin(camp, d, cat, paires)
+    manquants, terrain = prochain_terrain(d, camp, cat)
     res, bloque = [], None
-    if manquants and (terrain is None or n >= len(cat["extensions"])):
+    if manquants and terrain is None:
         bloque = "un agrandissement de ton dessin n'est pas possible dans ton camp : ouvre le camp fictif et repars de ton camp actuel"
-        terrain = None
 
     def agrandir():
         if terrain is not None and not any(a["genre"] == "agrandir" for a in res):
-            bois, pierre = cat["extensions"][n]
-            res.append({"genre": "agrandir", "nom": None, "wod": SOL_EXTENSION, "bois": bois, "pierre": pierre, "rubis": 0, "ou": terrain, "numero": n + 1,
-                        "fixe": True})
+            res.append(terrain)
     en_trop = mal_places = 0
     for i, b, zone, genes in etats:
         nom, niveau, x, y, sens = d["batiments"][i]
@@ -1235,7 +1297,8 @@ def remplir_presets(a, presets, stock, nb, soldats_max, outils_max, unites=None,
             if genre != "U":
                 continue
             manque, presents = voulus - sum(q for _, q in pose), [w for w, _ in pose]
-            ordre = combat.ordre_complement(reste, unites, None, tours.niveaux_unite(a["remplacement"][0])) if manque > 0 else ()
+            ordre = (list(combat.ordre_complement(reste, unites, None, tours.niveaux_unite(a["remplacement"][0]))) + tours.deplier(a.get("complement"))
+                     if manque > 0 else ())
             for w, q in combat.repartir(reste, ordre, manque, combat.NB_CASES[(c, "U")] - len(presents), deja=presents) if manque > 0 else ():
                 pile = next((p for p in pose if p[0] == w), None)
                 reste[w] -= q
@@ -1252,22 +1315,25 @@ def remplir_presets(a, presets, stock, nb, soldats_max, outils_max, unites=None,
     return vagues, manques, ajouts
 
 
-def _remplir_soldats(piles, reste, cases, essai, sur, ou, bloquant=True):
+def _remplir_soldats(piles, reste, cases, essai, sur, ou, bloquant=True, complement=()):
     """Un cote (ou la cour) : d'abord les cases avec un nombre, puis les cases « au maximum », qui se partagent la place restante (la premiere
     d'abord). essai : place essayee ; sur : place deja acceptee par le jeu ; soldat a niveaux : le plus haut d'abord, dans les cases
-    encore libres. -> piles posees ; `reste` est diminue. bloquant : PlusDeSoldats s'il en manque."""
+    encore libres. -> piles posees ; `reste` est diminue. bloquant : PlusDeSoldats s'il en manque. complement : soldats pain du depart encore au
+    camp, ils prennent la place de ceux qui manquent."""
     pose = []
 
     def prendre(unites, voulu, utile, libres, nom):
-        prises = combat.repartir(reste, unites, voulu, libres, deja=[w for w, _ in pose]) if voulu > 0 else []
-        for w, q in prises:
-            reste[w] -= q
-            pile = next((p for p in pose if p[0] == w), None)
-            if pile is None:
-                pose.append([w, q])
-            else:
-                pile[1] += q
-        total = sum(q for _, q in prises)
+        total = 0
+        for ordre in (unites, complement):
+            for w, q in combat.repartir(reste, ordre, voulu - total, libres, deja=[w for w, _ in pose]) if voulu > total else ():
+                reste[w] -= q
+                pile = next((p for p in pose if p[0] == w), None)
+                if pile is None:
+                    pose.append([w, q])
+                    libres -= 1
+                else:
+                    pile[1] += q
+                total += q
         if bloquant and total < min(voulu, utile):
             raise PlusDeSoldats("pas assez de soldats au camp : %s, %s : %s voulus, %s au camp" % (ou, nom, fmt(voulu), fmt(total)))
         return total
@@ -1312,7 +1378,7 @@ def _remplir_engins(piles, reste, places, secours, ou, premiere, manques, limite
     return pose
 
 
-def remplir_grille(g, stock, nb, essai, sur, exact, outils_max, places_cour):
+def remplir_grille(g, stock, nb, essai, sur, exact, outils_max, places_cour, complement=()):
     """Attaque vague par vague. nb : vagues du commandant ; essai / sur : place par cote (essayee / deja acceptee) ; exact : les nombres ecrits
     par le joueur partent tels quels (pas de refus du jeu pour l'instant), sinon ils sont limites a la place ; places_cour None : inconnues.
     -> (vagues, cour, manques, depasse : un nombre ecrit depasse la place deja acceptee, apprend : la place essayee a compte)"""
@@ -1327,7 +1393,7 @@ def remplir_grille(g, stock, nb, essai, sur, exact, outils_max, places_cour):
             depasse, apprend = depasse or ecrits > sur[c], apprend or any(not q for _, q in piles) or not exact and ecrits > sur[c]
             ou = "vague %d, %s" % (i + 1, combat.NOMS_COTES[c])
             vague[c]["U"] = _remplir_soldats(piles, reste, combat.NB_CASES[(c, "U")], max(essai[c], ecrits) if exact else essai[c],
-                                             max(sur[c], ecrits) if exact else sur[c], ou)
+                                             max(sur[c], ecrits) if exact else sur[c], ou, complement=complement)
             vague[c]["T"] = _remplir_engins(v[c]["T"], reste, outils_max[c], g["secours"], ou, i == 0, manques, limites)
         vagues.append(vague)
     if len(g["vagues"]) > nb and any(v[c]["U"] for v in g["vagues"][nb:] for c in "LMR"):
@@ -1387,6 +1453,7 @@ def construire_attaque(a, aci, pos, tour, camp, effets, types_effets=None, extra
                             else combat.soldats_flanc(niv, base[combat.EFFET_FLANC] + e))
     nb = vagues_base + (combat.vagues_supplementaires(cmd, effets, TYPE_TOUR) if effets else 0)
     stock = combat.inventaire_depuis_adi((aci.get("gui") or {}).get("I", []))
+    pain = tours.deplier(a.get("complement"))             # soldats pain du depart encore au camp : apres les soldats choisis
     places = {"L": combat.outils_flanc(niv), "R": combat.outils_flanc(niv), "M": combat.outils_front(niv)}
     if reduite is not None:
         modele = modele_vagues(a, nb, presets, lambda w: combat.outil_utilisable(fiches_outils, w, KID, TYPE_TOUR))
@@ -1399,7 +1466,7 @@ def construire_attaque(a, aci, pos, tour, camp, effets, types_effets=None, extra
         places_cour = combat.places_cour_commandant(cmd, effets, TYPE_TOUR, niveau_joueur, niv) if niveau_joueur else None
         g = a["grille"] if cour else dict(a["grille"], cour=[])
         vagues, dans_cour, manques, depasse, apprend = remplir_grille(g, stock, nb, {c: plafond(c, extra) for c in "LMR"},
-                                                                      {c: plafond(c, sur) for c in "LMR"}, exact, places, places_cour)
+                                                                      {c: plafond(c, sur) for c in "LMR"}, exact, places, places_cour, pain)
         cra, info = _paquet(a, cmd, niv, tour, camp, ecurie, vagues, len(vagues), manques, [], " ; ".join(
             "%s %s" % (combat.NOMS_COTES[c], "/".join(str(sum(q for _, q in v[c]["U"])) for v in vagues)) for c in "LMR" if any(v[c]["U"] for v in vagues)))
         cra["RW"] = dans_cour + [[-1, 0]] * (combat.CASES_COUR - len(dans_cour))
@@ -1414,8 +1481,9 @@ def construire_attaque(a, aci, pos, tour, camp, effets, types_effets=None, extra
                                                      lambda w: combat.outil_utilisable(fiches_outils, w, KID, TYPE_TOUR))
         return _paquet(a, cmd, niv, tour, camp, ecurie, vagues, nb, manques, utilisees,
                        ", ".join("%s %d" % (combat.NOMS_COTES[c], sum(q for _, q in vagues[0][c]["U"])) for c in ("L", "M", "R") if vagues[0][c]["U"]))
+    ordre = tours.deplier(list(a["soldats"]) + pain)
     vagues, reste, _, utilisees = combat.remplir_cotes_complets(
-        stock, tours.deplier(a["soldats"]), cotes, niv, nb, base[combat.EFFET_FLANC] + extra, base[combat.EFFET_FRONT] + extra, 0)
+        stock, ordre, cotes, niv, nb, base[combat.EFFET_FLANC] + extra, base[combat.EFFET_FRONT] + extra, 0)
     pleines = 0
     for v in vagues:
         if any(sum(q for _, q in v[c]["U"]) < plafond(c, sur) for c in cotes):
@@ -1423,7 +1491,7 @@ def construire_attaque(a, aci, pos, tour, camp, effets, types_effets=None, extra
         pleines += 1
     if pleines < nb:                                      # toutes les vagues demandees completes : sinon l'armee perd pour rien
         raise PlusDeSoldats("pas assez de soldats choisis au camp : %s, il en faut %s pour %d vague(s) complete(s)"
-                            % (fmt(sum(stock.get(w, 0) for w in tours.deplier(a["soldats"]))), fmt(nb * sum(plafond(c, sur) for c in cotes)), nb))
+                            % (fmt(sum(stock.get(w, 0) for w in ordre)), fmt(nb * sum(plafond(c, sur) for c in cotes)), nb))
     manques = []
     for i, v in enumerate(vagues[:a["vagues_engins"]]):
         limites = dict(MAX_PAR_VAGUE)
@@ -1486,6 +1554,7 @@ class ModuleBerimond:
         self.nb_refus_camp = {}
         self.paires, self.figes = {}, {}     # dessin : batiment du camp -> rang dans le dessin ; oid -> pas deplacable avant cette heure
         self.suite, self.suite_vue = [], None      # deplacements deja prevus ; camp pour lequel ils ont ete calcules
+        self.etape_camp, self._camp_vu = None, None        # dessin : etape annoncee (monter, agrandir, finir) ; dernier camp lu
         self.travaux, self.besoin, self.camp_lu, self.camp_pret = None, None, None, False
         self.ecurie = None                                # (niveau de l'ecurie du camp, heure de lecture) : cheval en pieces
         self.depense, self.rubis_bloques = 0, False
@@ -1493,6 +1562,8 @@ class ModuleBerimond:
         # soldats et ressources
         self.lu_etat, self.stocks, self.fin_envoi, self.pause_recharge = float("-inf"), {}, 0, 0
         self.arrivee, self.pause_engins, self.achat_pause, self._prix = float("-inf"), 0, {}, None      # dernier envoi : arrive a cette heure
+        self.faim = None                     # reserve du camp trop petite (MEAD, BEEF) : des soldats pain partent
+        self.attendus = None                 # soldats que le camp doit avoir une fois l'envoi arrive (verifie), ou None
         self.file_aux, self.places_aux, self.prochain_recrutement, self.refus_aux = None, None, 0, 0    # auxiliaires de la caserne du camp
         # attaques
         self.tours_vues, self.a_lire, self.cible = {}, None, None
@@ -1542,8 +1613,16 @@ class ModuleBerimond:
                 for p, v in (d.get("libre_a") or {}).items():
                     self.partage.libre_a[int(p)] = max(float(v), self.partage.libre_a.get(int(p), 0))
                 self.camp_lu = d.get("camp")
+                p = d.get("paires") or {}
+                if p.get("dessin") == self._signature():         # chaque tente garde sa place et son niveau du dessin, meme apres une relance
+                    self.paires = {int(o): int(i) for o, i in p["oids"].items()}
         except (ValueError, TypeError, KeyError, IndexError, AttributeError):
             pass
+
+    def _signature(self):
+        """Empreinte du dessin : les associations gardees ne valent que pour lui."""
+        d = self.cfg["camp"].get("dessin")
+        return zlib.crc32(json.dumps(d["batiments"]).encode()) if self.cfg["camp"].get("mode") == "dessin" and isinstance(d, dict) else None
 
     def _sauver(self):
         if not self.fichier_etat:
@@ -1552,6 +1631,7 @@ class ModuleBerimond:
         d = {"fin": self.fin, "id": self.cfg["camp"].get("id"), "depense": self.depense, "extras": self.extras,
              "lance": self.lance, "complet": self.complet,
              "tours": {str(k): v for k, v in self.tours_vues.items()}, "camp": self.camp_lu,
+             "paires": {"dessin": self._signature(), "oids": {str(o): i for o, i in self.paires.items()}},
              "libre_a": {str(p): v for p, v in self.partage.libre_a.items() if v > t and p in self.cfg["commandants"]}}
         try:
             os.makedirs(os.path.dirname(self.fichier_etat), exist_ok=True)
@@ -1737,7 +1817,7 @@ class ModuleBerimond:
     async def _lire_etat(self):
         """Soldats, ressources et nourriture du camp et du chateau qui envoie les soldats (dcl), envoi en route (kpi)."""
         t = self.horloge()
-        if t < self.lu_etat + LIRE_ETAT and not self.lu_etat < self.arrivee <= t:        # un envoi vient d'arriver : relu tout de suite
+        if t < self.lu_etat + (RELIRE_ARRIVEE if self.attendus and self.fin_envoi <= t else LIRE_ETAT) and not self.lu_etat < self.arrivee <= t:        # un envoi vient d'arriver : relu tout de suite
             return True
         rep = await self._demander("dcl", {"CD": 1}, delai=15)
         d = self._json(rep)
@@ -1759,7 +1839,21 @@ class ModuleBerimond:
             rep = await self._demander("kpi", {})
             if self._json(rep) is not None:
                 self._noter_envoi(self._json(rep))
+        self._verifier_arrivee()
         return True
+
+    def _verifier_arrivee(self):
+        """Envoi arrive : les soldats sont-ils bien comptes au camp ? (22/12 : 0 soldat lu 8 s apres une arrivee) Relu toutes les 10 s pendant 1 min."""
+        t = self.horloge()
+        if not self.attendus or self.fin_envoi > t or self.lu_etat < self.arrivee:
+            return
+        la = sum(self._soldats_camp())
+        if la < self.attendus / 2 and t < self.arrivee + LIRE_ETAT:
+            return
+        if la < self.attendus / 2:
+            self._noter("ATTENTION : %s soldats attendus au camp apres l'envoi, le jeu n'en compte que %s. Regarde ton camp dans le jeu (nourriture, "
+                        "hydromel) : sans eux, des soldats desertent." % (fmt(self.attendus), fmt(la)))
+        self.attendus = None
 
     def _noter_envoi(self, d):
         """Reponse kpi / kut / msk : secondes restantes de l'envoi de soldats vers Berimond (0 : aucun)."""
@@ -1787,7 +1881,52 @@ class ModuleBerimond:
         """Soldats choisis pour les attaques (toutes les armees) et la recharge, dans l'ordre, niveaux compris."""
         a, r = self.cfg["attaque"], self.cfg["recharge"]
         l = [w for _, x in (armees(a) if a["actif"] else []) for w in soldats_armee(x, self.presets)]
-        return tours.deplier(l + list((r.get("soldats") if r["actif"] else None) or []))
+        return tours.deplier(l + list((r.get("soldats") if r["actif"] else None) or []) + self._pain())
+
+    def _pain(self):
+        """Soldats pain choisis pour le depart (aucun si les soldats de la recharge mangent tous du pain)."""
+        r = self.cfg["recharge"]
+        return list(r.get("pain") or []) if r["actif"] and any(w in REGIMES for w in r["soldats"]) else []
+
+    def _nourris(self, reserve, ration):
+        """Combien de soldats DE PLUS la reserve du camp (MEAD, BEEF) peut nourrir pendant HEURES_RESERVE heures. Compte tous ceux qui en mangent deja,
+        au camp et dehors."""
+        x = self.stocks.get(self.camp["id"]) or {}
+        g = x.get("gpa") if isinstance(x.get("gpa"), dict) else {}
+        n = lambda v: float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else 0.0       # noqa: E731
+        taux = n(g.get(reserve + "CR", 100)) / 100
+        if taux <= 0:                                     # bonus du joueur : ils ne mangent rien
+            return SEUIL_MAX
+        la = [x.get("soldats") or {}] + [e["soldats"] for e in self.en_route.values()] + [v[1] for v in self.rentrent.values()]
+        mangent = sum(q * REGIMES_NIVEAUX[w][1] for s in la for w, q in s.items() if w in REGIMES_NIVEAUX and REGIMES_NIVEAUX[w][0] == reserve)
+        libre = n(x.get(reserve)) / HEURES_RESERVE + n(g.get("D" + reserve)) / 10 - mangent * taux
+        return min(SEUIL_MAX, max(0, int(libre / (ration * taux))))
+
+    def _soldats_a_envoyer(self, place):
+        """-> (soldats du prochain envoi [[numero, nombre]], unites choisies pour lui, reserve qui manque ou None). Les soldats a l'hydromel partent
+        seulement si la reserve du camp les nourrit ; sinon, et toujours au depart (reserve vide), ce sont les soldats pain."""
+        r, chez = self.cfg["recharge"], (self.stocks.get(self.source["id"]) or {}).get("soldats", {})
+        limites, manque = {}, None
+        for reserve, ration in dict.fromkeys(REGIMES[w] for w in r["soldats"] if w in REGIMES):
+            limites[reserve] = n = self._nourris(reserve, ration)
+            dispo = sum(chez.get(w, 0) for b in r["soldats"] if REGIMES.get(b, ("",))[0] == reserve for w in tours.niveaux_unite(b))
+            if n < MIN_RECHARGE:
+                limites[reserve] = 0
+            if n < min(place, max(dispo, MIN_RECHARGE)):
+                manque = reserve
+        ordre = list(r["soldats"])
+        if manque:                                        # ceux que la reserve nourrit, puis les soldats pain choisis
+            ordre = list(dict.fromkeys([w for w in ordre if w in REGIMES] + self._pain() + ordre))
+        envoi, reste = [], place
+        for w in tours.deplier(ordre):
+            reserve = REGIMES_NIVEAUX.get(w, (None,))[0]
+            q = min(reste, chez.get(w, 0), limites.get(reserve, reste))
+            if q > 0:
+                envoi.append([w, q])
+                reste -= q
+                if reserve:
+                    limites[reserve] -= q
+        return envoi, [w for w in ordre if not manque or limites.get(REGIMES.get(w, (None,))[0], 1) > 0], manque
 
     def _compter(self, choisis, surs=False):
         """(au camp, partis attaquer et qui vont revenir) pour ces soldats. surs : sans les armees sur le retour (leur heure exacte n'est pas
@@ -1910,22 +2049,21 @@ class ModuleBerimond:
         place = int(place)
         # camp trop petit pour atteindre le nombre voulu : pas un trajet (et ses passe-temps) a chaque fois que 10 soldats sont perdus
         total = ici + dehors + place
-        mini = max(MIN_RECHARGE, int(total * PART_RECHARGE)) if total < r["seuil"] else MIN_RECHARGE
+        # (sauf si l'attaque suivante attend justement ces soldats, tout le monde etant rentre)
+        attendu = (self.manque and (self.complet or not seuil_debut(self.cfg["attaque"]) or ici < self.mini)
+                   and not self.en_route and not any(v[0] > t for v in self.rentrent.values()))
+        mini = max(MIN_RECHARGE, int(total * PART_RECHARGE)) if total < r["seuil"] and not attendu else MIN_RECHARGE
         recharge = recharge and place >= mini
         if not recharge and (not urgent or place < 1):
             return self._dire("recharge", "camp plein ou presque : prochain envoi quand il y aura de la place pour %s soldats." % fmt(mini))
-        chez = (self.stocks.get(self.source["id"]) or {}).get("soldats", {})
-        envoi, reste = [], place if recharge else min(place, MIN_RECHARGE)        # engins seuls : juste quelques soldats avec eux (regle du jeu)
-        for w in tours.deplier(r["soldats"]):
-            q = min(reste, chez.get(w, 0))
-            if q > 0:
-                envoi.append([w, q])
-                reste -= q
+        # engins seuls : juste quelques soldats avec eux (regle du jeu)
+        envoi, choisis, faim = self._soldats_a_envoyer(place if recharge else min(place, MIN_RECHARGE))
         total = sum(q for _, q in envoi)
         if total < (1 if urgent else MIN_RECHARGE):
             self.pause_recharge = t + 300
             return self._dire("recharge", "recharge impossible : plus de soldats choisis dans le chateau de depart (%s) ; nouvel essai toutes "
-                              "les 5 min." % ", ".join(nom_soldat(w) for w in r["soldats"]))
+                              "les 5 min." % (", ".join(nom_soldat(w) for w in choisis) + (" ; pas encore assez %s au camp pour les autres" % NOMS_RESERVES[faim]
+                                                                                           if faim else "")))
         texte = ", ".join("%s %s" % (fmt(q), nom_soldat(w)) for w, q in envoi)
         if self.simulation:
             self.pause_recharge = t + 3600
@@ -1951,6 +2089,11 @@ class ModuleBerimond:
             return self._dire("recharge", "recharge refusee par le jeu (%s) : %s ; nouvel essai dans 5 min." % (self._code(rep), texte))
         self._dire("recharge", None)
         restant = self._noter_envoi(d)
+        self.attendus = total + ici + dehors
+        if self._pain() and faim != self.faim:
+            self.faim = faim
+            self._noter("   le camp n'a pas %s pour %d h : des soldats pain partent." % ("assez " + NOMS_RESERVES[faim], HEURES_RESERVE) if faim else
+                        "   le camp a de quoi nourrir tes soldats habituels : ils partent de nouveau.")
         self._noter("RECHARGE : %s envoye(s) au camp (il restait %s soldats, place libre %s), arrivee dans %s."
                     % (texte, fmt(ici + dehors), fmt(place), duree(restant)))
         if engins:
@@ -2111,7 +2254,9 @@ class ModuleBerimond:
         c, t = self.cfg["camp"], self.horloge()
         self.besoin, raisons, bloque = None, [], None
         if self._dessin(camp):
-            liste, bloque = objectifs_dessin(c["dessin"], camp, self.cat, self.paires)
+            liste = objectifs_depart(c["dessin"], camp, self.cat, self.paires, self.refus_places)
+            if liste is None:
+                liste, bloque = objectifs_dessin(c["dessin"], camp, self.cat, self.paires)
         else:
             if self.temps == "debut":                     # caserne et camp des auxiliaires, meme pas demandes : ils donnent les premiers soldats
                 c = dict(c, batiments={n: max(c["batiments"].get(n, 0), DEBUT_BATIMENTS.get(n, 0)) for n in {**DEBUT_BATIMENTS, **c["batiments"]}})
@@ -2153,6 +2298,8 @@ class ModuleBerimond:
             if a["bois"] > camp["bois"] or a["pierre"] > camp["pierre"]:
                 raisons.append(("ressources", "%s : il faut %s bois et %s pierre au camp (il y a %s et %s)"
                                 % (quoi, fmt(a["bois"]), fmt(a["pierre"]), fmt(camp["bois"]), fmt(camp["pierre"])), (a["bois"], a["pierre"])))
+                if a.get("attendre"):                     # dessin, avant le rangement : rien d'autre ne prend ce bois et cette pierre
+                    break
                 continue
             return a
         if bloque:
@@ -2221,9 +2368,7 @@ class ModuleBerimond:
         """Dessin : met les batiments deja construits a leur place (gratuit et immediat). -> False s'il en reste pour le prochain passage."""
         d, t, n, refus = self.cfg["camp"]["dessin"], self.horloge(), 0, []
         if self.figes.get(None, 0) > t:                   # le jeu n'a pas repondu tout a l'heure : le reste du camp continue
-            self.paires = associer(camp, d, self.cat, self.paires)
             return True
-        self.paires = associer(camp, d, self.cat, self.paires)
         figes = {o for o, h in self.figes.items() if h > t}
         vu = lambda: (nb_extensions(camp), tuple(sorted((b["oid"], b["x"], b["y"], b["sens"] % 2, b["etat"]) for b in camp["batiments"])),   # noqa: E731
                       tuple(sorted(self.paires.items())), tuple(sorted(figes)))
@@ -2255,6 +2400,21 @@ class ModuleBerimond:
             self._dire("refus ranger", None)
         return not self.suite and not refus
 
+    def _annoncer_etape(self, liste):
+        """Dessin : une ligne a chaque etape (niveaux, agrandissements, puis rangement et fin du camp)."""
+        monter = sum(a["genre"] != "agrandir" and not a["rubis"] for a in liste or [])
+        etape = "finir" if liste is None else "monter" if monter or not liste else "agrandir"
+        if etape != self.etape_camp:
+            manque = prochain_terrain(self.cfg["camp"]["dessin"], self._camp_vu, self.cat)[0]
+            if etape == "monter":
+                self._noter("CAMP, etape 1 : %d batiment(s) deja pose(s) a monter au niveau de ton dessin, sans les deplacer ; ensuite %d "
+                            "agrandissement(s), puis le rangement." % (monter, manque))
+            elif etape == "agrandir":
+                self._noter("CAMP, etape 2 : %d agrandissement(s) a acheter ; les batiments seront deplaces apres le dernier." % manque)
+            elif self.etape_camp:
+                self._noter("CAMP, etape 3 : les batiments vont a leur place, puis le bot finit ton dessin.")
+            self.etape_camp = etape
+
     async def _construire_camp(self):
         """Un passage au camp : coffres ramasses, travaux finis, constructions suivantes. Fixe self.prochain_camp."""
         for _ in range(ETAPES_CAMP):
@@ -2270,9 +2430,14 @@ class ModuleBerimond:
                 if not rep or rep[1] != 0:
                     self.refus_places.add(("coffre", coffre["oid"]))
                 continue
-            if self._dessin(camp) and not await self._ranger(camp):
-                self.prochain_camp = self.horloge() + 1
-                return
+            if self._dessin(camp):
+                d = self.cfg["camp"]["dessin"]
+                self.paires, self._camp_vu = associer(camp, d, self.cat, self.paires), camp
+                avant = objectifs_depart(d, camp, self.cat, self.paires, self.refus_places)
+                self._annoncer_etape(avant)
+                if avant is None and not await self._ranger(camp):      # jamais de deplacement avant le dernier agrandissement
+                    self.prochain_camp = self.horloge() + 1
+                    return
             attentes, refait = [], False
             for b in camp["batiments"]:
                 if b["etat"] in (EN_POSE, EN_AMELIORATION):
@@ -2565,14 +2730,16 @@ class ModuleBerimond:
         self.cible = {"id": vise, "x": ou[0], "y": ou[1], "niveau": tour[7], "reste": tour[8]}
         cle, sans_cour = self._cle_extra(pos, tour[7]), 0           # 1 : meme attaque, sans la cour ; 2 : autre chose a change depuis
         reduite = None                                    # debut : tous les soldats presents, sans attendre l'armee complete
+        prudent = False                                   # pas assez de soldats pour essayer plus que la place connue : on s'en tient a elle
         refusee, envois = None, 0                         # vague par vague : attaque que le jeu vient de refuser (jamais renvoyee telle quelle)
         for _ in range(4 * evenements.ESSAIS_TROP):
             if envois >= evenements.ESSAIS_TROP:
                 break
-            essai = self._extra(cle)
+            sur = self.extras.get(cle, [0])[0]
+            essai = sur if prudent else self._extra(cle)
             try:
-                cra, info = construire_attaque(self.armee, aci, pos, tour, (self.camp["x"], self.camp["y"]), self.effets,
-                                               self.types_effets, essai, self.extras.get(cle, [0])[0], self.vagues_base,
+                cra, info = construire_attaque(dict(self.armee, complement=self._pain()), aci, pos, tour, (self.camp["x"], self.camp["y"]), self.effets,
+                                               self.types_effets, essai, sur, self.vagues_base,
                                                self.ecurie[0] if self.ecurie else None, self.presets, self.unites, self.fiches_outils,
                                                cle not in self.sans_bonus, (pos, tour[7]) not in self.nombres_refuses,
                                                not sans_cour and pos not in self.sans_cour,
@@ -2582,8 +2749,11 @@ class ModuleBerimond:
                 self._noter("   %s : ce numero est ignore." % ex)
                 return 1
             except PlusDeSoldats as ex:
+                if not prudent and essai > sur:
+                    prudent = True
+                    continue
                 if reduite is None and self._reduite_permise():
-                    reduite = self._tous(), self.mini
+                    reduite, prudent = (self._tous(), self.mini), False
                     continue
                 return self._attendre_soldats(str(ex))
             if self.simulation:
@@ -2664,7 +2834,7 @@ class ModuleBerimond:
         self.manque = texte
         if not self.en_route and not self.rentrent and self.fin_envoi <= t:
             self._dire("soldats", "attaques en attente : %s." % texte)
-        self.pause_attaques = min([t + 60] + [v[0] + 1 for v in self.rentrent.values() if v[0] > t] + ([self.fin_envoi + 1] if self.fin_envoi > t else []))
+        self.pause_attaques = min([t + (RELIRE_ARRIVEE if self.attendus else 60)] + [v[0] + 1 for v in self.rentrent.values() if v[0] > t] + ([self.fin_envoi + 1] if self.fin_envoi > t else []))
         return max(1, self.pause_attaques - t)
 
     async def _attendre_envoi(self):
@@ -2781,7 +2951,7 @@ class ModuleBerimond:
         ici, dehors = self._soldats_camp() if self.camp and self.stocks else (None, 0)
         c, a = self.cfg["camp"], self.cfg["attaque"]
         debut = {"soldats": sum(self._compter(self._tous())), "vise": seuil_debut(a)} if self.temps == "debut" and ici is not None else None
-        return {"attend": self.attend, "debut": debut, "temps": self.temps, "objectif": (objectif(a) or {}).get("points") if a["actif"] else None, "attaques": self.nb_attaques, "rubis": self.rubis_gagnes, "points": self.points, "pertes": self.pertes, "tour": self.cible,
+        return {"attend": self.attend, "debut": debut, "pain": bool(self.faim), "etape_camp": self.etape_camp, "temps": self.temps, "objectif": (objectif(a) or {}).get("points") if a["actif"] else None, "attaques": self.nb_attaques, "rubis": self.rubis_gagnes, "points": self.points, "pertes": self.pertes, "tour": self.cible,
                 "voie": (self.voie or a.get("voie")) if a["actif"] else None, "soldats": ici, "dehors": dehors,
                 "fin": max(0, self.fin - t) if self.fin else None, "envoi": max(0, self.fin_envoi - t), "travaux": self.travaux,
                 "camp_pret": self.camp_pret, "attente_camp": (self.besoin or {}).get("texte") if c["actif"] and not self.travaux else None,
@@ -2818,7 +2988,7 @@ class ModuleBerimond:
         if self._camp_a_faire() and not self._arret_demande():
             await self._construire_camp()
         t = self.horloge()
-        prochains = [attente, self.lu_etat + LIRE_ETAT - t, 60]
+        prochains = [attente, self.lu_etat + (RELIRE_ARRIVEE if self.attendus and self.fin_envoi <= t else LIRE_ETAT) - t, 60]
         if self.lu_etat < self.arrivee:                   # un envoi arrive : ses soldats sont comptes tout de suite
             prochains.append(self.arrivee - t)
         if self.cfg["camp"]["actif"]:
@@ -2864,6 +3034,9 @@ LANCEUR_PRIORITE = 5           # apres la defense, les evenements et les fortere
 def config_module(tout):
     """Rubrique berimond -> configuration du module (ArretModule si elle manque ou est incomplete)."""
     c = tout.get(RUBRIQUE) if isinstance(tout, dict) else None
+    if pain_a_choisir(c):
+        raise ArretModule("Module Berimond : choisis les soldats pain du depart (page Berimond, partie Recharge), enregistre, puis relance. Le camp n'a "
+                          "pas d'hydromel avant la premiere tour du milieu.")
     if not config_valide(c):
         raise ArretModule("Module Berimond : reglages incomplets. Regle-le dans l'interface (page Berimond), puis relance.")
     cfg = json.loads(json.dumps(c))
