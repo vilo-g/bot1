@@ -75,7 +75,12 @@ Deux façons de dire au bot quoi construire (`camp.mode` dans `config.json`) : *
   premières vagues qui reçoivent les engins choisis.
 - Le nombre de soldats accepté par flanc et au centre dépend du commandant : le bot part prudent, augmente, et garde ce qu'il a
   appris (`captures/etat_berimond.json`).
+- Engins : le pourcentage de points est celui du jeu (`pointBonus` : 3 = 3 % de points en plus). Images dans `src/images/engins/`.
 - Plus assez d'engins pour la première vague : le bot attend et le dit. Il n'achète pas d'engins.
+- **Cheval** : pièces ou plumes, jamais sans cheval (un ancien réglage « sans cheval » devient « pièces »). En plumes, le jeu prend
+  lui-même le meilleur cheval (`HBW -1, PTT 1`). En pièces, il faut le cheval de l'écurie du camp : niveau 1 à 5 → 1021, 1039, 1024,
+  1042, 1027 (`PTT 0`). Les autres chevaux de l'écurie se paient en rubis : le bot ne les prend jamais. Le niveau de l'écurie est relu
+  toutes les 30 min et après un refus. Camp sans écurie : les armées partent à pied, et le bot le dit.
 - Deux attaques perdues de suite : il arrête d'attaquer, le camp et la recharge continuent.
 
 ## Ce que le bot ne fait pas
@@ -92,6 +97,7 @@ milieu, liste des tours attaquables des trois voies. Le camp de la capture a ser
 
 Écrit d'après le code du jeu et testé sur un faux jeu, jamais vu en vrai :
 
+- une attaque avec le cheval en pièces du camp ;
 - une amélioration payée en rubis (tente normale à partir du niveau 7...) : le bot s'attend à la même confirmation que pour une pose ;
 - plusieurs déplacements d'affilée faits par le bot, et la pose par le bot des bâtiments du camp fictif (réserve, marché...) ;
 - le choix du camp de départ (`fsc`) ;
