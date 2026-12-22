@@ -52,7 +52,7 @@ DOSSIER_IMAGES = os.path.join(ICI, "images")
 NOMS_UNITES = {215: "Vierge à bouclier", 2069: "Guerrier à arc court relique", 2029: "Guerrier à hache relique",
                6: "Frondeur vétéran", 35: "Lanceur de kunai renégat",
                10: "Horreur mortelle vétéran", 9: "Horreur démoniaque vétéran"}     # noms avec accents pour la page
-VERSION = "2026-12-22-berimond7"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
+VERSION = "2026-12-22-berimond8"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
 ETAT_PERIME = 30            # secondes : sans nouvelle du bot depuis plus longtemps, on le considere arrete
 JOURNAUX = {"bot": lambda: bot.FICHIER_CONSOLE, "tours": lambda: tours.FICHIER_JOURNAL,
             "forteresses": lambda: forteresses.FICHIER_JOURNAL}
@@ -512,7 +512,7 @@ def page_berimond(cfg):
                  "images": [[k, "images/berimond/%s_%d.png" % (n, k)] for k in range(1, len(cat["batiments"][n]) + 1)
                             if os.path.exists(os.path.join(DOSSIER_IMAGES, "berimond", "%s_%d.png" % (n, k)))]} for n, t, g in FAMILLES_BERIMOND]
     return {"ok": berimond.config_valide(cfg), "familles": familles, "extensions": cat["extensions"], "batiments": cat["batiments"], "noms": NOMS_BATIMENTS_BERIMOND, "places": berimond.PLACES,
-            "debut": berimond.DEBUT_SOLDATS, "reserve_pieces": tours.PIECES_RESERVE,
+            "pain": list(berimond.SOLDATS_PAIN), "heures_reserve": berimond.HEURES_RESERVE, "debut": berimond.DEBUT_SOLDATS, "reserve_pieces": tours.PIECES_RESERVE,
             "engins": [[w, NOMS_ENGINS_BERIMOND[w], effet(cat["engins"][w]), _image("engins", w), w in berimond.ENGINS_CENTRE, berimond.MAX_PAR_VAGUE.get(w)]
                        for w in berimond.ENGINS],
             "engins_points": list(berimond.ENGINS_POINTS), "cases_cour": combat.CASES_COUR,
@@ -699,6 +699,12 @@ def normaliser_berimond(data, ancienne=None):
         r.update(soldats=_soldats_berimond(s.get("soldats"), "Recharge", tours.IDS_UNITES_TOURS, erreurs),
                  seuil=_entier(s.get("seuil"), "Recharge : nombre de soldats restants", 1, berimond.SEUIL_MAX, erreurs),
                  passes=passes(s.get("passes"), [c for c in berimond.PASSES if c in transferts.PASSES]), rachat=s.get("rachat", True) is not False)
+        pain = s.get("pain") if isinstance(s.get("pain"), list) else []
+        if pain and not berimond._soldats_valides(pain, berimond.SOLDATS_PAIN):
+            erreurs.append("Recharge : soldats pain du départ, entre 1 et %d soldats différents qui mangent du pain." % len(berimond.SOLDATS_PAIN))
+        r["pain"] = pain
+        if berimond.pain_a_choisir(cfg):
+            erreurs.append("Recharge : choisis les soldats pain du départ. Le camp n'a pas d'hydromel avant la première tour du milieu.")
     if cfg["attaque"]["actif"]:
         a, s = cfg["attaque"], src["attaque"]
         ancien = a.get("objectif") if isinstance(a.get("objectif"), dict) else {}
@@ -1434,6 +1440,8 @@ def demarrer_bot(lanceur, popen=subprocess.Popen):
                            "evenements": (evenements.RUBRIQUE, evenements_valides),
                            "berimond": (berimond.RUBRIQUE, berimond.config_valide),
                            "khan": (evenements.RUBRIQUE, lambda c: isinstance(c, dict) and evenements.khan_valides(c.get("khan")))}[nom]
+            if nom == "berimond" and berimond.pain_a_choisir((tout or {}).get(rub)):
+                raise ErreurSaisie(["Module Bérimond : choisis les soldats pain du départ (page Bérimond, partie Recharge), puis enregistre."])
             if not valide((tout or {}).get(rub)):
                 raise ErreurSaisie(["Module %s : réglages incomplets, enregistre-les d'abord."
                                     % ({"montee": "Tours lev max", "evenements": "Événements", "khan": "Khan",

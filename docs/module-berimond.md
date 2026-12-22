@@ -59,9 +59,17 @@ Deux façons de dire au bot quoi construire (`camp.mode` dans `config.json`) : *
 - « Agrandir le terrain » montre les mêmes emplacements que le jeu. Les terrains déjà achetés ne s'enlèvent pas.
 - On peut aussi poser la grande tente, les réserves, le marché, les postes de garde et les 4 décorations payées en bois, pierre ou rubis.
 - En bas : rubis, bois et pierre encore à payer à partir du camp actuel, et places de soldats du dessin.
-- **Ce que fait le bot** : il déplace d'abord ce qui est déjà construit (gratuit et immédiat dans le jeu), puis pose et améliore dans
-  l'ordre du dessin, et achète les agrandissements quand un bâtiment en a besoin. S'il manque du bois ou de la pierre pour un bâtiment,
-  il passe au suivant.
+- **Ce que fait le bot**, dans cet ordre (choix du joueur, 22/12 ; `objectifs_depart`, puis `objectifs_dessin`) :
+  1. **monter** : les bâtiments déjà posés, là où ils sont, au niveau qu'ils auront dans le dessin. Tentes d'abord, la plus avancée en premier
+     (une tente de niveau 5 donne 99 places, 12 au niveau 4). La caserne et le camp des auxiliaires sont posés en premier s'il n'y en a pas et,
+     au début de l'événement, leur niveau 2 passe avant les tentes ;
+  2. **agrandir** : tous les agrandissements du dessin ;
+  3. **finir** : chaque bâtiment va à sa place (gratuit et immédiat dans le jeu), puis le bot pose et améliore le reste dans l'ordre du dessin.
+     S'il manque du bois ou de la pierre pour un bâtiment, il passe au suivant.
+- Aux étapes 1 et 2, le bois et la pierre sont gardés pour la construction suivante : rien d'autre ne les prend. Ce qui coûte des rubis au-delà du
+  total permis est laissé de côté, sans bloquer la suite. Un agrandissement impossible, ou trop cher pour les entrepôts : passage direct à l'étape 3.
+- **Quelle tente devient laquelle** : les tentes déjà posées prennent les plus hauts niveaux du dessin. Ce lien (tente, place et niveau) est gardé
+  dans `captures/etat_berimond.json` (`paires`), même après une relance. Il est refait si le dessin change.
 - Il prépare toute la suite de déplacements avant de commencer (`plan_deplacements`) : quand des bâtiments se gênent, il en met un ou
   plusieurs de côté le temps de l'échange. 15 déplacements au plus d'affilée, puis les autres modules passent. Si le camp a changé, la
   suite est recalculée. Un bâtiment refusé par le jeu reste où il est pendant 10 min. Il libère la place des 5 prochains bâtiments à
@@ -84,10 +92,17 @@ Deux façons de dire au bot quoi construire (`camp.mode` dans `config.json`) : *
 
 ## Recharge
 
+- **Soldats pain du départ** (`recharge.pain`) : le camp n'a ni hydromel ni bœuf au début, les tours du milieu en donnent (15 801 de chaque pour une
+  tour de niveau 82 dans la capture). Avant chaque envoi, le bot calcule combien de soldats à l'hydromel la réserve peut nourrir 6 h, ceux déjà là
+  compris (`_nourris`). S'il n'y en a pas assez, il complète avec les soldats pain choisis. À réserve vide, aucun soldat à l'hydromel ne part.
+- Régimes : `REGIMES` (Valkyrie pisteuse et Vierge à bouclier : 2 hydromels par heure) ; les 6 autres soldats du bot mangent du pain. Le choix est demandé
+  dans une fenêtre à l'enregistrement, seulement si la recharge utilise un soldat à l'hydromel. Sans ce choix, le module ne se lance pas.
+- Les soldats pain encore au camp ensuite prennent, dans tous les modes d'attaque, la place des soldats qui manquent.
+- Quand un envoi arrive, le bot relit le camp toutes les 10 s pendant 1 min. Moins de la moitié des soldats attendus : il prévient dans le journal.
 - Quand les soldats choisis (au camp et dehors) passent sous le nombre donné, le bot demande la place libre (`fuc`) et envoie au
   plus cette quantité depuis le château choisi (`kut`), puis utilise les passe-temps cochés sur le trajet (1 h 36 environ).
 - Un seul envoi à la fois. Camp trop petit pour le nombre voulu : un envoi part quand il y a de la place pour 20 % du camp, pas pour 10 soldats
-  à chaque fois (chaque trajet use des passe-temps).
+  à chaque fois (chaque trajet use des passe-temps). Exception : l'attaque suivante attend justement ces soldats.
 - **Engins de Bérimond** : tous ceux du château qui envoie partent avec chaque envoi, donc dès le premier (échelles, béliers, fagots, boucliers,
   bonus de points). Ils ne comptent pas dans la place du camp et reviennent au vert à la fin. S'il en manque au camp alors qu'il ne faut pas
   de soldats, un petit envoi part avec 10 soldats (le jeu refuse un envoi sans soldat).
@@ -179,15 +194,20 @@ des rubis ; `objectif.armee` est celle des points. Le bot suit cinq temps (`Modu
 Pose et amélioration d'une tente, achat d'une tente premium (avec confirmation du prix), déplacement et rotation des bâtiments, décorations, deux agrandissements, passe-temps, envoi de soldats, attaque d'une tour du
 milieu, liste des tours attaquables des trois voies. Le camp de la capture a servi à vérifier la taille de chaque bâtiment.
 
+Vu dans le journal du 22/12 au soir : l'entrée dans l'événement (camp à 9 000), un envoi de 302 soldats avec tous les engins, les déplacements de
+bâtiments d'affilée, la caserne au niveau 2.
+
 ## À valider sur le vrai jeu
 
 Écrit d'après le code du jeu et testé sur un faux jeu, jamais vu en vrai :
 
 - une attaque avec le cheval en pièces du camp ;
 - une amélioration payée en rubis (tente normale à partir du niveau 7...) : le bot s'attend à la même confirmation que pour une pose ;
-- plusieurs déplacements d'affilée faits par le bot, et la pose par le bot des bâtiments du camp fictif (réserve, marché...) ;
-- l'attente de l'événement, puis l'entrée avec le camp de départ (`fsc`) ;
-- un envoi de soldats avec des engins fait par le bot, et le rachat d'engins pour Bérimond ;
+- la pose par le bot des bâtiments du camp fictif (réserve, marché...) ;
+- l'attente de l'événement quand le bot est lancé avant ;
+- le rachat d'engins pour Bérimond ;
+- le passage des soldats pain aux soldats à l'hydromel, et les trois étapes du dessin jusqu'au rangement ;
+- pourquoi le jeu a compté 0 soldat au camp 8 s après l'arrivée d'un envoi (22/12 au soir) ;
 - le recrutement d'auxiliaires à la caserne du camp (`bup`, `LID` 3) ;
 - la force réelle des premières tours du haut et du bas face à une petite armée ;
 - le passage à la tour suivante quand une tour tombe ;
