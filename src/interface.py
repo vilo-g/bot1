@@ -52,7 +52,7 @@ DOSSIER_IMAGES = os.path.join(ICI, "images")
 NOMS_UNITES = {215: "Vierge à bouclier", 2069: "Guerrier à arc court relique", 2029: "Guerrier à hache relique",
                6: "Frondeur vétéran", 35: "Lanceur de kunai renégat",
                10: "Horreur mortelle vétéran", 9: "Horreur démoniaque vétéran"}     # noms avec accents pour la page
-VERSION = "2026-12-22-berimond6"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
+VERSION = "2026-12-22-berimond7"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
 ETAT_PERIME = 30            # secondes : sans nouvelle du bot depuis plus longtemps, on le considere arrete
 JOURNAUX = {"bot": lambda: bot.FICHIER_CONSOLE, "tours": lambda: tours.FICHIER_JOURNAL,
             "forteresses": lambda: forteresses.FICHIER_JOURNAL}
@@ -473,7 +473,8 @@ NOMS_ENGINS_BERIMOND = {776: "Échelle de Bérimond", 582: "Échelle de Bérimon
                         509: "Bélier de Bérimond 2", 621: "Bélier de Bérimond 3", 777: "Fagots de Bérimond", 599: "Fagots de Bérimond 2",
                         682: "Fagots de Bérimond 3", 778: "Boucliers de Bérimond", 600: "Boucliers de Bérimond 2",
                         683: "Boucliers de Bérimond 3", 178: "Bonus de points", 16: "Bonus de points", 17: "Bonus de points",
-                        241: "Bonus de points", 242: "Bonus de points", 614: "Échelle", 611: "Bélier", 620: "Bouclier"}
+                        241: "Bonus de points", 242: "Bonus de points", 780: "Bonus de points (1 par vague)", 614: "Échelle", 611: "Bélier",
+                        620: "Mantelet 5 %", 651: "Mantelet 15 % (mur de boucliers)"}
 EFFETS_ENGINS = {"wall": "mur", "gate": "porte", "moat": "douves", "shield": "tireurs"}
 # camp fictif : nom et onglet de chaque bâtiment, dans l'ordre de la palette
 FAMILLES_BERIMOND = (
@@ -511,7 +512,8 @@ def page_berimond(cfg):
                  "images": [[k, "images/berimond/%s_%d.png" % (n, k)] for k in range(1, len(cat["batiments"][n]) + 1)
                             if os.path.exists(os.path.join(DOSSIER_IMAGES, "berimond", "%s_%d.png" % (n, k)))]} for n, t, g in FAMILLES_BERIMOND]
     return {"ok": berimond.config_valide(cfg), "familles": familles, "extensions": cat["extensions"], "batiments": cat["batiments"], "noms": NOMS_BATIMENTS_BERIMOND, "places": berimond.PLACES,
-            "engins": [[w, NOMS_ENGINS_BERIMOND[w], effet(cat["engins"][w]), _image("engins", w), w in berimond.ENGINS_CENTRE]
+            "debut": berimond.DEBUT_SOLDATS, "reserve_pieces": tours.PIECES_RESERVE,
+            "engins": [[w, NOMS_ENGINS_BERIMOND[w], effet(cat["engins"][w]), _image("engins", w), w in berimond.ENGINS_CENTRE, berimond.MAX_PAR_VAGUE.get(w)]
                        for w in berimond.ENGINS],
             "engins_points": list(berimond.ENGINS_POINTS), "cases_cour": combat.CASES_COUR,
             "cases_vague": {c: {g: combat.NB_CASES[(c, g)] for g in "TU"} for c in "LMR"},
@@ -542,7 +544,7 @@ def _engins_berimond(liste, nom, genre, erreurs):
         if p[0] not in berimond.ENGINS or genre == "flanc" and p[0] in berimond.ENGINS_CENTRE:
             erreurs.append("%s : cet engin ne va pas ici." % nom)
             continue
-        q = _entier(p[1], "%s : quantité de « %s »" % (nom, NOMS_ENGINS_BERIMOND[p[0]]), 1, berimond.QUANTITE_MAX, erreurs)
+        q = _entier(p[1], "%s : quantité de « %s »" % (nom, NOMS_ENGINS_BERIMOND[p[0]]), 1, berimond.MAX_PAR_VAGUE.get(p[0], berimond.QUANTITE_MAX), erreurs)
         res.append([p[0], q])
     return res[:berimond.CASES_ENGINS[genre]]
 
@@ -580,6 +582,9 @@ def _grille_berimond(g, nom, erreurs):
                     "U": cases(s.get("U"), ou, combat.NB_CASES[(c, "U")], permis, berimond.SOLDATS_CASE_MAX)}
             if w[c]["T"] and not w[c]["U"]:
                 erreurs.append("%s, %s : mets au moins 1 soldat avec les engins." % (nom, ou))
+        for e, maxi in berimond.MAX_PAR_VAGUE.items():
+            if sum(q or maxi for c in "LMR" for x, q in w[c]["T"] if x == e) > maxi:
+                erreurs.append("%s, vague %d : le bonus de points +25 %% ne se met qu'une fois par vague." % (nom, i + 1))
         res["vagues"].append(w)
     if res["vagues"] and not any(res["vagues"][0][c][g2] for c in "LMR" for g2 in "TU"):
         erreurs.append("%s : la vague 1 est vide, mets au moins 1 soldat." % nom)
@@ -641,6 +646,11 @@ def normaliser_berimond(data, ancienne=None):
     cfg = {k: dict(ancienne.get(k) if isinstance(ancienne.get(k), dict) else {}, actif=bool(src[k].get("actif"))) for k in src}
     if not any(c["actif"] for c in cfg.values()):
         raise ErreurSaisie(["Coche au moins une partie : le camp, la recharge ou les attaques."])
+    e = data.get("entree") if isinstance(data.get("entree"), dict) else {"depart": berimond.camp_depart(ancienne)}
+    if type(e.get("depart")) is not int or e["depart"] not in berimond.CAMPS_DEPART:
+        erreurs.append("Entrer dans l'événement : choisis le camp de départ.")
+    cfg["entree"] = {"depart": e.get("depart")}
+    cfg["camp"].pop("depart", None)                       # ancienne place de ce réglage
     d = src["camp"].get("dessin")
     if src["camp"].get("mode") != "dessin" and berimond.erreur_dessin(d) is None:       # dessin gardé même s'il ne sert pas maintenant
         cfg["camp"]["dessin"] = d
@@ -674,9 +684,7 @@ def normaliser_berimond(data, ancienne=None):
             erreurs.append("Camp : choisis au moins des tentes ou un bâtiment (ou décoche le camp).")
         c["agrandir"] = bool(s.get("agrandir"))
     if cfg["camp"]["actif"]:
-        c.update(passes=passes(s.get("passes"), berimond.PASSES), depart=s.get("depart", 0))
-        if c["depart"] not in berimond.CAMPS_DEPART:
-            erreurs.append("Camp de départ : choix inconnu.")
+        c.update(passes=passes(s.get("passes"), berimond.PASSES))
         if not erreurs:
             c["rubis_max"], c["id"] = berimond.cout_rubis(c, berimond.lire_etat().get("camp"), cat), round(time.time(), 1)
             if c["rubis_max"] > (_entier(s.get("rubis_affiches"), "Total de rubis", 0, None, []) or 0):
@@ -690,13 +698,17 @@ def normaliser_berimond(data, ancienne=None):
             erreurs.append("Recharge : choisis le château qui envoie les soldats.")
         r.update(soldats=_soldats_berimond(s.get("soldats"), "Recharge", tours.IDS_UNITES_TOURS, erreurs),
                  seuil=_entier(s.get("seuil"), "Recharge : nombre de soldats restants", 1, berimond.SEUIL_MAX, erreurs),
-                 passes=passes(s.get("passes"), [c for c in berimond.PASSES if c in transferts.PASSES]))
+                 passes=passes(s.get("passes"), [c for c in berimond.PASSES if c in transferts.PASSES]), rachat=s.get("rachat", True) is not False)
     if cfg["attaque"]["actif"]:
         a, s = cfg["attaque"], src["attaque"]
         ancien = a.get("objectif") if isinstance(a.get("objectif"), dict) else {}
         so = s.get("objectif") if isinstance(s.get("objectif"), dict) else {}
         o = a["objectif"] = dict(ancien, actif=so.get("actif") is True)          # décoché : garde ses derniers réglages
         a.update(commandants=_commandants(s.get("commandants", ""), erreurs), voie=s.get("voie"))
+        d = s.get("debut") if isinstance(s.get("debut"), dict) else {}
+        n = _entier(d.get("soldats", berimond.DEBUT_SOLDATS), "Début de l'événement : nombre de soldats", berimond.DEBUT_MINI, berimond.SEUIL_MAX,
+                    erreurs if d.get("actif", True) is not False else [])
+        a.update(debut={"actif": d.get("actif", True) is not False, "soldats": n or berimond.DEBUT_SOLDATS}, auxiliaires=s.get("auxiliaires", True) is not False)
         a.update(_armee_berimond(s, "Armée des rubis" if o["actif"] else "Attaques", erreurs))
         if a["voie"] not in berimond.VOIES:
             erreurs.append("Attaques : choisis les tours du milieu, du haut ou du bas.")
