@@ -52,7 +52,7 @@ DOSSIER_IMAGES = os.path.join(ICI, "images")
 NOMS_UNITES = {215: "Vierge à bouclier", 2069: "Guerrier à arc court relique", 2029: "Guerrier à hache relique",
                6: "Frondeur vétéran", 35: "Lanceur de kunai renégat",
                10: "Horreur mortelle vétéran", 9: "Horreur démoniaque vétéran"}     # noms avec accents pour la page
-VERSION = "2026-12-22-berimond2"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
+VERSION = "2026-12-22-berimond3"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
 ETAT_PERIME = 30            # secondes : sans nouvelle du bot depuis plus longtemps, on le considere arrete
 JOURNAUX = {"bot": lambda: bot.FICHIER_CONSOLE, "tours": lambda: tours.FICHIER_JOURNAL,
             "forteresses": lambda: forteresses.FICHIER_JOURNAL}
@@ -475,6 +475,19 @@ NOMS_ENGINS_BERIMOND = {776: "Échelle de Bérimond", 582: "Échelle de Bérimon
                         683: "Boucliers de Bérimond 3", 178: "Bonus de points", 16: "Bonus de points", 17: "Bonus de points",
                         241: "Bonus de points", 242: "Bonus de points", 614: "Échelle", 611: "Bélier", 620: "Bouclier"}
 EFFETS_ENGINS = {"wall": "mur", "gate": "porte", "moat": "douves", "shield": "tireurs"}
+# camp fictif : nom et onglet de chaque bâtiment, dans l'ordre de la palette
+FAMILLES_BERIMOND = (
+    ("FactionUnittent", "Tente normale", "Soldats"), ("FactionPUnittent", "Tente premium", "Soldats"),
+    ("FactionBarracks", "Caserne", "Bâtiments"), ("FactionUnitCamp", "Camp des auxiliaires", "Bâtiments"),
+    ("FactionHospital", "Hôpital", "Bâtiments"), ("FactionStable", "Écurie", "Bâtiments"), ("FactionWatchtower", "Tour de guet", "Bâtiments"),
+    ("FactionHuntertent", "Tente de chasse", "Bâtiments"), ("FactionMaintent", "Grande tente", "Bâtiments"),
+    ("FactionStorage", "Réserve", "Bâtiments"), ("FactionMarket", "Marché", "Bâtiments"), ("FactionGuardpost", "Poste de garde", "Bâtiments"),
+    ("FactionFlag", "Drapeau", "Décorations"), ("FactionTrainingground", "Terrain d'entraînement", "Décorations"),
+    ("FactionArmory", "Armurerie", "Décorations"), ("FactionFieldkitchen", "Cuisine", "Décorations"))
+ERREURS_DESSIN = {
+    "format": "le dessin est illisible, recommence-le.", "vide": "pose au moins un bâtiment.",
+    "terrain": "un agrandissement ne touche pas le camp.", "niveau": "un bâtiment a un niveau qui n'existe pas.",
+    "nombre": "il y a trop de fois le même bâtiment.", "dehors": "un bâtiment dépasse du terrain.", "chevauche": "deux bâtiments se chevauchent."}
 _CATALOGUE_BERIMOND = {}
 
 
@@ -493,7 +506,11 @@ def page_berimond(cfg):
         t = "+%d point%s" % (e[2], "s" if e[2] > 1 else "") if e[2] else ""
         return t if e[0] == "points" else "%s −%d %%%s" % (EFFETS_ENGINS[e[0]], e[1], ", " + t if t else "")
     camp = cfg.get("camp") if isinstance(cfg, dict) and isinstance(cfg.get("camp"), dict) else {}
-    return {"ok": berimond.config_valide(cfg), "batiments": cat["batiments"], "noms": NOMS_BATIMENTS_BERIMOND, "places": berimond.PLACES,
+    familles = [{"nom": n, "titre": t, "groupe": g, "taille": berimond.TAILLES[n], "max": berimond.NOMBRE_MAX.get(n),
+                 # une image pour plusieurs niveaux : [[à partir du niveau, image]]
+                 "images": [[k, "images/berimond/%s_%d.png" % (n, k)] for k in range(1, len(cat["batiments"][n]) + 1)
+                            if os.path.exists(os.path.join(DOSSIER_IMAGES, "berimond", "%s_%d.png" % (n, k)))]} for n, t, g in FAMILLES_BERIMOND]
+    return {"ok": berimond.config_valide(cfg), "familles": familles, "extensions": cat["extensions"], "batiments": cat["batiments"], "noms": NOMS_BATIMENTS_BERIMOND, "places": berimond.PLACES,
             "engins": [[w, NOMS_ENGINS_BERIMOND[w], effet(cat["engins"][w]), _image("engins", w), w in berimond.ENGINS_CENTRE]
                        for w in berimond.ENGINS],
             "cases": berimond.CASES_ENGINS, "place_engins": {"flanc": combat.outils_flanc(82), "centre": combat.outils_front(82)},
@@ -537,9 +554,23 @@ def normaliser_berimond(data, ancienne=None):
     cfg = {k: dict(ancienne.get(k) if isinstance(ancienne.get(k), dict) else {}, actif=bool(src[k].get("actif"))) for k in src}
     if not any(c["actif"] for c in cfg.values()):
         raise ErreurSaisie(["Coche au moins une partie : le camp, la recharge ou les attaques."])
+    d = src["camp"].get("dessin")
+    if src["camp"].get("mode") != "dessin" and berimond.erreur_dessin(d) is None:       # dessin gardé même s'il ne sert pas maintenant
+        cfg["camp"]["dessin"] = d
     passes = lambda v, permis: [c for c in permis if c in v] if isinstance(v, list) else []            # noqa: E731
-    if cfg["camp"]["actif"]:
+    if cfg["camp"]["actif"] and src["camp"].get("mode") == "dessin":        # les réglages « par nombre » restent gardés
         c, s = cfg["camp"], src["camp"]
+        d = s.get("dessin") if isinstance(s.get("dessin"), dict) else {"terrains": [], "batiments": []}
+        d = {"terrains": d.get("terrains"), "batiments": d.get("batiments"), "tailles": d.get("tailles") or {}}
+        e = berimond.erreur_dessin(d)
+        if e is not None:
+            erreurs.append("Camp fictif : " + ERREURS_DESSIN[e])
+        else:
+            d["terrains"] = berimond.terrains_ordonnes(d["terrains"])
+        c.update(mode="dessin", dessin=d)
+    elif cfg["camp"]["actif"]:
+        c, s = cfg["camp"], src["camp"]
+        c["mode"] = "nombre"
         for cle, nom, bat in (("tentes", "Tentes normales", berimond.TENTE), ("premium", "Tentes premium", berimond.PREMIUM)):
             o = s.get(cle) if isinstance(s.get(cle), dict) else {}
             nb = _entier(o.get("nb") or 0, "%s : nombre" % nom, 0, berimond.NB_TENTES_MAX, erreurs)
@@ -554,7 +585,9 @@ def normaliser_berimond(data, ancienne=None):
                 c["batiments"][nom] = _entier(b[nom], NOMS_BATIMENTS_BERIMOND[nom] + " : niveau", 1, len(cat["batiments"][nom]), erreurs)
         if not erreurs and not c["tentes"]["nb"] and not c["premium"]["nb"] and not c["batiments"]:
             erreurs.append("Camp : choisis au moins des tentes ou un bâtiment (ou décoche le camp).")
-        c.update(agrandir=bool(s.get("agrandir")), passes=passes(s.get("passes"), berimond.PASSES), depart=s.get("depart", 0))
+        c["agrandir"] = bool(s.get("agrandir"))
+    if cfg["camp"]["actif"]:
+        c.update(passes=passes(s.get("passes"), berimond.PASSES), depart=s.get("depart", 0))
         if c["depart"] not in berimond.CAMPS_DEPART:
             erreurs.append("Camp de départ : choix inconnu.")
         if not erreurs:

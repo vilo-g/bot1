@@ -6,12 +6,39 @@ et s'arrête tout seul à la fin de l'événement. Un changement de réglage com
 
 ## Camp
 
+Deux façons de dire au bot quoi construire (`camp.mode` dans `config.json`) : **par nombre et niveau** (« nombre », comme avant) ou
+**avec ton dessin** (« dessin »). L'autre réglage reste gardé quand on change.
+
+### Par nombre et niveau
+
 - **Tentes normales** et **tentes premium** : un nombre et un niveau. Le nombre est le total voulu au camp, tentes déjà posées
   comprises. Le bot améliore d'abord les plus avancées et laisse les autres comme elles sont.
 - **Autres bâtiments** (caserne, camp des auxiliaires, hôpital, écurie, tour de guet, tente de chasse) : un niveau, ou « ne pas
   y toucher ».
 - Ordre : tentes normales, tentes premium, puis le reste. Le bot pose ce qui manque sur une place libre, puis améliore.
 - **Agrandir le camp** : seulement avec du bois et de la pierre, et seulement quand il n'y a plus de place.
+
+### Avec ton dessin : le camp fictif
+
+- La fenêtre s'ouvre depuis la page Bérimond, avec le camp vu par le bot (sinon un terrain vide). On choisit un bâtiment à gauche, on
+  clique sur le camp pour le poser : cases vertes, il y a la place ; rouges, non. On le glisse pour le déplacer, `R` le tourne, `Suppr`
+  le retire, `Ctrl + Z` annule, `Échap` lâche. La molette zoome, glisser le fond déplace la vue.
+- Chaque bâtiment a son niveau. « Ce niveau pour les N » le donne à tous ceux du même genre.
+- « Agrandir le terrain » montre les mêmes emplacements que le jeu. Les terrains déjà achetés ne s'enlèvent pas.
+- On peut aussi poser la grande tente, les réserves, le marché, les postes de garde et les 4 décorations payées en bois, pierre ou rubis.
+- En bas : rubis, bois et pierre encore à payer à partir du camp actuel, et places de soldats du dessin.
+- **Ce que fait le bot** : il déplace d'abord ce qui est déjà construit (gratuit et immédiat dans le jeu), puis pose et améliore dans
+  l'ordre du dessin, et achète les agrandissements quand un bâtiment en a besoin. S'il manque du bois ou de la pierre pour un bâtiment,
+  il passe au suivant.
+- Quand deux bâtiments doivent échanger leur place, il en met un de côté sur une place libre. Sans place libre assez grande, il attend et
+  le dit.
+- Il ne démolit rien : un bâtiment qui n'est pas dans le dessin reste où il est, ou est mis de côté s'il gêne. Un niveau ne baisse jamais.
+- Tant que le module tourne avec un dessin, il remet à sa place un bâtiment déplacé à la main : c'est le dessin qu'il faut changer.
+- Le dessin est rangé dans `config.json` : `terrains` [x, y, couché], `batiments` [nom, niveau, x, y, sens], cases comptées depuis le
+  terrain de départ. Mêmes calculs dans la page et dans `berimond.py` (`erreur_dessin`, `cout_dessin`, `extensions_possibles`).
+
+### Pour les deux
+
 - **Passe-temps** : ceux qui sont cochés, en gâchant le moins de temps possible. La fin est gratuite quand le jeu le permet.
 - **Camp de départ** : sert seulement si tu n'as pas encore rejoint l'événement (« je le choisis moi-même », 900 ou 9 000 bois
   et pierre).
@@ -49,13 +76,14 @@ et s'arrête tout seul à la fin de l'événement. Un changement de réglage com
 ## Vu dans une vraie capture (22/12)
 
 Pose et amélioration d'une tente, achat d'une tente premium (avec confirmation du prix), déplacement et rotation des bâtiments, décorations, deux agrandissements, passe-temps, envoi de soldats, attaque d'une tour du
-milieu, liste des tours attaquables des trois voies.
+milieu, liste des tours attaquables des trois voies. Le camp de la capture a servi à vérifier la taille de chaque bâtiment.
 
 ## À valider sur le vrai jeu
 
 Écrit d'après le code du jeu et testé sur un faux jeu, jamais vu en vrai :
 
 - une amélioration payée en rubis (tente normale à partir du niveau 7...) : le bot s'attend à la même confirmation que pour une pose ;
+- plusieurs déplacements d'affilée faits par le bot, et la pose par le bot des bâtiments du camp fictif (réserve, marché...) ;
 - le choix du camp de départ (`fsc`) ;
 - le passage à la tour suivante quand une tour tombe ;
 - et tout le module lancé par le bot, de bout en bout.
