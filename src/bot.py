@@ -56,10 +56,11 @@ import materiaux    # noqa: E402
 import montee       # noqa: E402
 import evenements   # noqa: E402
 import khan         # noqa: E402
+import berimond     # noqa: E402
 import connexion_auto  # noqa: E402  (dossier outils, mis dans le chemin par tours)
 from tours import ArretModule, demander, duree  # noqa: E402
 
-MODULES = [tours, forteresses, achats, defense, transferts, recrutement, materiaux, montee, evenements, khan]  # ordre = numero affiche (1 tours, 2 forteresses, 3 achats, 4 defense, 5 transferts)
+MODULES = [tours, forteresses, achats, defense, transferts, recrutement, materiaux, montee, evenements, khan, berimond]  # ordre = numero affiche (1 tours, 2 forteresses, 3 achats, 4 defense, 5 transferts)
 # montee = "Tours lev max" (monter une tour au niveau max) : module a part, seul ou avec les autres.
 # Un module avec LANCEUR_PARENT (aucun pour l'instant) ne serait pas propose au choix : il demarrerait avec son parent.
 RUBRIQUE = "lanceur"
@@ -890,8 +891,9 @@ def battement_etat(modules, debut, horloge=time.time, fichier=None, tous_les=3, 
                      "sans_commandant": [n for n in (getattr(partage, "verrouilles", None) or {}) if n not in {e.nom for e in entrees}],
                      "pause": pause, "pause_delai": getattr(partage, "delai_pause", None),
                      "achats": {e.nom: e.module.nb_achats for e in entrees if hasattr(e.module, "nb_achats")},
-                     "montee": {e.nom: e.module.progres() for e in entrees if hasattr(e.module, "progres") and e.nom not in ("evenements", "khan")},
+                     "montee": {e.nom: e.module.progres() for e in entrees if hasattr(e.module, "progres") and e.nom not in ("evenements", "khan", "berimond")},
                      "evenements": {e.nom: e.module.progres() for e in entrees if hasattr(e.module, "progres") and e.nom in ("evenements", "khan")},
+                     "berimond": next((e.module.progres() for e in entrees if e.nom == "berimond"), None),
                      "attaques": {e.nom: e.module.nb_attaques for e in entrees if not hasattr(e.module, "nb_achats")
                                   and not hasattr(e.module, "progres")
                                   and not hasattr(e.module, "nb_abris") and not hasattr(e.module, "nb_transferts")

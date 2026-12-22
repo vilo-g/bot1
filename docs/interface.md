@@ -12,6 +12,7 @@ coupe pas le bot.
 | Compte | nom du compte et mot de passe (enregistrés sur ce PC, mot de passe chiffré par Windows), bouton pour effacer le mot de passe |
 | Tours | commandants, royaumes (vert, sables, glacier, feu) et pour chacun : mode, côtés ou présélections, échelles, cheval, **soldats** (images, fenêtre de choix, ordre modifiable), distance maximale (multiples de 10) ; au vert, **château de départ** (20/12) : un bouton ouvre une fenêtre (château principal ou avant-poste 1 à 3), ouverte toute seule la première fois que le vert est coché ; depuis le 21/12 chaque module a le sien (Tours lev max, Nomades, Samouraïs, Corbeaux de sang, Khan, Achats), dans sa page ; **vente automatique** de l'équipement (raretés) et des gemmes (relique, unique, niveaux 1 à 13, 20/12) |
 | Forteresses | commandants, réservation des commandants communs (secondes, maximum), royaumes (sables, glacier, feu) et pour chacun : mode, côtés ou présélections, cheval, vagues à remplir, distance maximale, ou **distance par direction** (02/12 : 4 quarts autour du château, arcs à faire glisser sur un dessin avec les forteresses déjà lues, taux de réussite par quart) |
+| Bérimond | (22/12) trois parties avec un interrupteur chacune : **camp** (nombre et niveau des tentes normales et premium, niveau des autres bâtiments, agrandir, passe-temps, camp de départ, **total de rubis** calculé pendant la saisie), **recharge** (château de départ, soldats, seuil, passe-temps), **attaques** (voie, commandants, vagues, soldats, engins, cheval). En haut : le camp vu par le bot et ce qu'il fait en ce moment. Le total de rubis affiché est envoyé avec les réglages : si le camp a changé entre-temps et que le vrai prix est plus haut, rien n'est enregistré et le nouveau total s'affiche. Voir `docs/module-berimond.md` |
 | Journal | console du bot, journal tours, journal forteresses ; filtre, suivi automatique. Toutes les lignes `[DEFENSE]` sont en bleu clair (04/12) |
 
 Le journal (attaques en or, erreurs en rouge, réservation / priorité en bleu ; étiquettes `TOURS` / `FORT`) est dans la
@@ -21,7 +22,7 @@ la fenêtre du jeu : heure de reprise prévue, le délai choisi après ton derni
 ## Fenêtre « Bon à savoir » (18/12)
 
 Bouton **Bon à savoir** en haut à droite, sur toutes les pages : une fenêtre de rubriques repliables (jouer pendant que le
-bot tourne, ce que tu envoies à la main, défense, canto, équipement, gemmes et fête, problèmes). « Ce que tu envoies à la main » est
+bot tourne, ce que tu envoies à la main, défense, canto, Bérimond, équipement, gemmes et fête, problèmes). « Ce que tu envoies à la main » est
 ouverte au départ. Fermer : ×, Échap ou clic à côté. Le texte est dans `BON_A_SAVOIR` (`src/interface.html`) : à mettre à
 jour quand une de ces règles change.
 

@@ -18,9 +18,10 @@ LANCEUR_NOM = "khan"
 LANCEUR_ETIQUETTE = "KHAN"
 LANCEUR_CLE = evenements.ModuleKhan.NOM_MODULE
 LANCEUR_PRIORITE = -5
-# 16/11 (demande du joueur) : pendant le Khan, pas d'autre module qui attaque (tours, forteresses, tours lev max, nomades).
+# 16/11 (demande du joueur) : pendant le Khan, pas d'autre module qui attaque (tours, forteresses, tours lev max, nomades,
+# Berimond depuis le 22/12).
 # Defense, recrutement, materiaux, achats et transferts peuvent tourner, seulement quand le Khan n'a rien a faire.
-LANCEUR_INCOMPATIBLES = ("tours", "forteresses", "montee", "evenements")
+LANCEUR_INCOMPATIBLES = ("tours", "forteresses", "montee", "evenements", "berimond")
 
 
 def lanceur_config(args, lire=None, sortie=print):
