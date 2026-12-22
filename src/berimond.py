@@ -28,9 +28,11 @@ Messages du jeu (capture du 22/12 + code du jeu) :
   fsc {"ID","PWR":0,"OC2":0,"SID":10} choix du camp de depart (vu seulement dans le code du jeu)
 """
 import asyncio
+import copy
 import json
 import math
 import os
+import random
 import sys
 import time
 
@@ -659,34 +661,212 @@ def _etat_dessin(camp, d, cat, paires):
     return sol, occupant, res
 
 
-def deplacement_suivant(camp, d, cat, paires, figes=()):
-    """Prochain batiment a deplacer -> (batiment, (x, y, sens), definitif), ou None : tout ce qui peut l'etre est a sa place. Quand deux
-    batiments doivent echanger leur place, celui qui gene est d'abord mis de cote sur une place libre."""
-    (x0, y0), (sol, occupant, etats) = origine(camp), _etat_dessin(camp, d, cat, paires)
-    mobile = lambda b: b["etat"] == FINI and b["oid"] not in figes and b["wod"] not in COFFRES       # noqa: E731
-    a_faire = []
-    for i, b, zone, genes in etats:
-        _, _, x, y, sens = d["batiments"][i]
-        ou = (x0 + x, y0 + y, sens)
-        if not zone <= sol or b is not None and ((b["x"], b["y"], b["sens"] % 2) == ou or not mobile(b)):
-            continue
-        if b is not None and not genes:
-            return b, ou, True
-        if genes and (b is not None or d["batiments"][i][0][0] != "#"):
-            a_faire.append((b, zone, genes))
-    vises = set().union(*(zone for _, _, zone, _ in etats)) if etats else set()
-    for b, zone, genes in a_faire:
-        g = genes[0]
-        if not all(mobile(x) for x in genes):
-            continue
-        libres = {k for k in sol if k not in occupant or occupant[k] == g["oid"]} - zone
-        for permises in (libres - vises, libres)[:2 if b is not None else 1]:      # hors du dessin si possible, sinon juste le temps de l'echange
-            for sens in (g["sens"] % 2, 1 - g["sens"] % 2):
-                l, h = taille(g["wod"], sens, cat)
-                for x, y in sorted(permises, key=lambda k: (k[1], k[0])):
-                    if all((u, v) in permises for u in range(x, x + l) for v in range(y, y + h)):
-                        return g, (x, y, sens), False
-    return None
+class _Demenagement:
+    """Cherche une suite de deplacements qui met chaque batiment a sa place. Le camp est un tableau de cases : -1 hors du terrain,
+    0 libre, n + 1 le batiment n. Essais avec des choix differents tant qu'il reste des batiments mal places."""
+
+    def __init__(self, camp, d, cat, paires, figes, fin):
+        ox, oy = origine(camp)
+        sol = cases_sol(camp)
+        bats = camp["batiments"]
+        self.fin, self.oids = fin, [b["oid"] for b in bats]
+        self.x0, self.y0 = min(x for x, _ in sol), min(y for _, y in sol)
+        self.L, self.H = max(x for x, _ in sol) - self.x0 + 1, max(y for _, y in sol) - self.y0 + 1
+        self.depart = [-1] * (self.L * self.H)
+        self.cases = sorted(self._case(x, y) for x, y in sol)
+        for c in self.cases:
+            self.depart[c] = 0
+        self.dims = [(taille(b["wod"], 0, cat), taille(b["wod"], 1, cat)) for b in bats]
+        self.decal = {t: [j * self.L + i for j in range(t[1]) for i in range(t[0])] for ds in self.dims for t in ds}
+        self.mobiles = [b["etat"] == FINI and b["oid"] not in figes and b["wod"] not in COFFRES for b in bats]
+        self.pos0 = []
+        for k, b in enumerate(bats):                        # un batiment qui depasse (jamais vu) : on ne touche a rien
+            if not self._dedans(b["x"], b["y"], self.dims[k][b["sens"] % 2]):
+                raise ValueError("batiment hors du terrain")
+            p, s = self._case(b["x"], b["y"]), b["sens"] % 2
+            self.pos0.append((p, s))
+            for o in self.decal[self.dims[k][s]]:
+                self.depart[p + o] = k + 1
+        rang = {o: k for k, o in enumerate(self.oids)}
+        self.buts, self.zones = [None] * len(bats), []        # zones : places a vider pour les batiments pas encore construits
+        faits = set()
+        for o, i in paires.items():
+            nom, _, x, y, sens = d["batiments"][i]
+            faits.add(i)
+            if o in rang and self._dedans(ox + x, oy + y, self.dims[rang[o]][sens]):
+                self.buts[rang[o]] = (self._case(ox + x, oy + y), sens)
+        for i, c in enumerate(d["batiments"]):
+            if i not in faits and c[0][0] != "#" and self._dedans(ox + c[2], oy + c[3], taille_dessin(c[0], c[4])):
+                t = taille_dessin(c[0], c[4])
+                self.decal.setdefault(t, [j * self.L + k for j in range(t[1]) for k in range(t[0])])
+                self.zones.append([self._case(ox + c[2], oy + c[3]) + o for o in self.decal[t]])
+
+    def _case(self, x, y):
+        return (y - self.y0) * self.L + x - self.x0
+
+    def _dedans(self, x, y, t):
+        x, y = x - self.x0, y - self.y0
+        return (x >= 0 and y >= 0 and x + t[0] <= self.L and y + t[1] <= self.H
+                and all(self.depart[(y + j) * self.L + x + i] >= 0 for i in range(t[0]) for j in range(t[1])))
+
+    # ------------------------------------------------ le camp pendant un essai
+    def _tient(self, k, p, s):
+        t = self.dims[k][s]
+        if p % self.L + t[0] > self.L or p // self.L + t[1] > self.H:
+            return False
+        g, moi = self.g, k + 1
+        for o in self.decal[t]:
+            if g[p + o] and g[p + o] != moi:
+                return False
+        return True
+
+    def _mettre(self, k, p, s):
+        q, z = self.pos[k]
+        for o in self.decal[self.dims[k][z]]:
+            self.g[q + o] = 0
+        for o in self.decal[self.dims[k][s]]:
+            self.g[p + o] = k + 1
+        self.pos[k] = (p, s)
+        if self.mobiles[k] and self.buts[k] not in (None, (p, s)):
+            self.reste.add(k)
+        else:
+            self.reste.discard(k)
+
+    def _bouger(self, k, p, s):
+        self.suite.append((k, self.pos[k], (p, s)))
+        self._mettre(k, p, s)
+
+    def _defaire(self, n):
+        while len(self.suite) > n:                          # d'abord tout enlever : a l'envers, chaque place rendue est libre
+            k, (p, s), _ = self.suite.pop()
+            self._mettre(k, p, s)
+
+    def _cote(self, k):
+        """Une place libre ou mettre k de cote : hors des places du dessin si possible. -> (case, sens) ou None."""
+        meilleur, s0 = None, self.pos[k][1]
+        a, b = self.dims[k]
+        for s in ((s0,) if a == b else (s0, 1 - s0)):
+            zone = self.decal[self.dims[k][s]]
+            for p in (self.cases if self.sens > 0 else reversed(self.cases)):
+                if self.g[p] not in (0, k + 1) or not self._tient(k, p, s) or (p, s) == self.pos[k]:
+                    continue
+                if any(self.interdit[p + o] for o in zone):
+                    continue
+                n = sum(self.vises[p + o] for o in zone)
+                if meilleur is None or n < meilleur[0]:
+                    meilleur = (n, p, s)
+                    if n == 0:
+                        return p, s
+        return meilleur and meilleur[1:]
+
+    def _creuser(self, k, fond):
+        """Aucune place pour k : en faire une, en poussant de petits batiments ailleurs."""
+        choix, s0 = [], self.pos[k][1]
+        a, b = self.dims[k]
+        aire = [x[0][0] * x[0][1] + (0 if self.mobiles[n] else 9999) + (30 if self.buts[n] == self.pos[n] else 0) for n, x in enumerate(self.dims)]
+        for s in ((s0,) if a == b else (s0, 1 - s0)):
+            t = self.dims[k][s]
+            zone = self.decal[t]
+            for p in self.cases:
+                if self.interdit[p] or p % self.L + t[0] > self.L or p // self.L + t[1] > self.H:
+                    continue
+                qui = {self.g[p + o] for o in zone}
+                if -1 in qui or any(self.interdit[p + o] for o in zone):
+                    continue
+                prix = sum(aire[n - 1] for n in qui if n and n != k + 1)
+                if prix < 9999:
+                    choix.append((prix + self.hasard.random() * 12, p, s))
+        for _, p, s in sorted(choix)[:5]:
+            n = len(self.suite)
+            if self._vider([p + o for o in self.decal[self.dims[k][s]]], k, fond):
+                return p, s
+            self._defaire(n)
+        return None
+
+    def _vider(self, zone, sauf, fond):
+        """Enleve tout ce qui occupe ces cases (sauf un batiment) -> True si c'est fait."""
+        qui = {self.g[c] - 1 for c in zone if self.g[c]} - {sauf}
+        if not all(self.mobiles[k] for k in qui) or time.monotonic() > self.fin:
+            return False
+        ancien = self.interdit
+        self.interdit = bytearray(ancien)
+        for c in zone:
+            self.interdit[c] = 1
+        try:
+            for k in sorted(qui, key=lambda k: (-self.dims[k][0][0] * self.dims[k][0][1], k)):
+                if not any(self.g[c] == k + 1 for c in zone):
+                    continue                                # deja parti (pousse en faisant de la place a un autre)
+                ou = self._cote(k) or (self._creuser(k, fond - 1) if fond else None)
+                if ou is None:
+                    return False
+                if self._tient(k, *ou):
+                    self._bouger(k, *ou)
+                else:
+                    return False
+            return not any(self.g[c] and self.g[c] != sauf + 1 for c in zone)
+        finally:
+            self.interdit = ancien
+
+    def _mal(self):
+        return len(self.reste) + sum(any(self.g[c] for c in z) for z in self.zones)
+
+    def essai(self, graine):
+        """-> (nombre de places encore mauvaises, suite)."""
+        self.hasard, self.sens = random.Random(graine), 1 if graine % 2 == 0 else -1
+        self.g, self.pos, self.suite, self.interdit = list(self.depart), list(self.pos0), [], bytearray(len(self.depart))
+        self.reste = {k for k, b in enumerate(self.buts) if b and self.mobiles[k] and b != self.pos0[k]}
+        meilleur = (self._mal(), 0)
+        while len(self.suite) < 400:
+            encore = True
+            while encore:                                   # tout ce qui peut aller directement a sa place
+                encore = False
+                for k in sorted(self.reste):
+                    if self._tient(k, *self.buts[k]):
+                        self._bouger(k, *self.buts[k])
+                        encore = True
+            mal = self._mal()
+            if mal < meilleur[0]:
+                meilleur = (mal, len(self.suite))
+            if not mal or time.monotonic() > self.fin:
+                break
+            self.vises = bytearray(len(self.g))
+            cibles = [([self.buts[k][0] + o for o in self.decal[self.dims[k][self.buts[k][1]]]], k) for k in sorted(self.reste)]
+            cibles += [(z, -1) for z in self.zones if any(self.g[c] for c in z)]
+            for z in [z for z, _ in cibles] + self.zones:
+                for c in z:
+                    self.vises[c] = 1
+            self.hasard.shuffle(cibles)
+            fait = False
+            for fond in (0, 1, 2):
+                for zone, k in cibles:
+                    n = len(self.suite)
+                    if self._vider(zone, k, fond) and (k < 0 or self._tient(k, *self.buts[k])):
+                        if k >= 0 and self.pos[k] != self.buts[k]:
+                            self._bouger(k, *self.buts[k])
+                        fait = True
+                        break
+                    self._defaire(n)
+                if fait:
+                    break
+            if not fait:
+                break
+        return meilleur[0], self.suite[:meilleur[1]]
+
+
+def plan_deplacements(camp, d, cat, paires, figes=(), secondes=3.0):
+    """Suite de deplacements [(oid, (x, y, sens))] qui met les batiments du camp a leur place dans le dessin, preparee en entier avant de
+    commencer (le bot ne tourne pas en rond). [] : tout est en place, ou rien ne peut etre ameliore."""
+    try:
+        m = _Demenagement(camp, d, cat, paires, set(figes), time.monotonic() + secondes)
+    except ValueError:
+        return []
+    meilleur, graine = None, 0
+    while meilleur is None or meilleur[0] and time.monotonic() < m.fin:
+        mal, suite = m.essai(graine)
+        if meilleur is None or (mal, len(suite)) < (meilleur[0], len(meilleur[1])):
+            meilleur = mal, suite
+        graine += 1
+    return [(m.oids[k], (p % m.L + m.x0, p // m.L + m.y0, s)) for k, _, (p, s) in meilleur[1]]
 
 
 def objectifs_dessin(d, camp, cat, paires):
@@ -812,6 +992,7 @@ class ModuleBerimond:
         self.prochain_camp, self.gratuit, self.refus_camp, self.refus_places = 0, GRATUITS[0], {}, set()
         self.nb_refus_camp = {}
         self.paires, self.figes = {}, {}     # dessin : batiment du camp -> rang dans le dessin ; oid -> pas deplacable avant cette heure
+        self.suite, self.suite_vue = [], None      # deplacements deja prevus ; camp pour lequel ils ont ete calcules
         self.travaux, self.besoin, self.camp_lu, self.camp_pret = None, None, None, False
         self.depense, self.rubis_bloques = 0, False
         self.stock_passes, self.passes_refuses = {}, set()
@@ -1315,33 +1496,37 @@ class ModuleBerimond:
         if self.figes.get(None, 0) > t:                   # le jeu n'a pas repondu tout a l'heure : le reste du camp continue
             self.paires = associer(camp, d, self.cat, self.paires)
             return True
-        while True:
-            self.paires = associer(camp, d, self.cat, self.paires)
-            suivant = deplacement_suivant(camp, d, self.cat, self.paires, {o for o, h in self.figes.items() if h > t})
-            if suivant is None or n >= DEPLACEMENTS_MAX or self._arret_demande():
-                break
-            b, (x, y, sens), _ = suivant
-            if self.simulation:
-                self._dire("ranger", "[SIMULATION] CAMP : batiments a deplacer selon ton dessin.")
-                suivant = None
-                break
-            rep = await self._demander("emo", {"OID": b["oid"], "X": x, "Y": y, "R": sens}, delai=15)
-            if not rep or rep[1] != 0:
-                self.figes[b["oid"] if rep else None] = t + PAUSE_REFUS_CAMP
+        self.paires = associer(camp, d, self.cat, self.paires)
+        figes = {o for o, h in self.figes.items() if h > t}
+        vu = lambda: (nb_extensions(camp), tuple(sorted((b["oid"], b["x"], b["y"], b["sens"] % 2, b["etat"]) for b in camp["batiments"])),   # noqa: E731
+                      tuple(sorted(self.paires.items())), tuple(sorted(figes)))
+        if self.suite_vue != vu():                        # le camp a change (ou premier passage) : tout est recalcule, a cote du reste du bot
+            self.suite = await asyncio.to_thread(plan_deplacements, copy.deepcopy(camp), d, self.cat, dict(self.paires), figes)
+            self.suite_vue = vu()
+        if self.suite and self.simulation:
+            self._dire("ranger", "[SIMULATION] CAMP : %d deplacement(s) a faire selon ton dessin." % len(self.suite))
+            return True
+        bats = {b["oid"]: b for b in camp["batiments"]}
+        while self.suite and n < DEPLACEMENTS_MAX and not self._arret_demande():
+            oid, (x, y, sens) = self.suite[0]
+            rep = await self._demander("emo", {"OID": oid, "X": x, "Y": y, "R": sens}, delai=15)
+            if not rep or rep[1] != 0:                    # refus : la suite est recalculee sans ce batiment ; pas de reponse : camp relu
+                self.figes[oid if rep else None] = t + PAUSE_REFUS_CAMP
+                self.suite_vue = None
                 refus.append(self._code(rep))
-                if not rep:
-                    break                                 # pas de reponse : le camp est relu avant de continuer
-                continue
-            b.update(x=x, y=y, sens=sens)
+                break
+            self.suite.pop(0)
+            bats[oid].update(x=x, y=y, sens=sens)
+            self.suite_vue = vu()
             n += 1
         if n:
             self._noter("CAMP : %d batiment(s) deplace(s) selon ton dessin." % n)
             self._noter_camp(camp)
         if refus:
-            self._dire("refus ranger", "CAMP : %d deplacement(s) refuse(s) par le jeu (%s), reessaye toutes les 10 minutes." % (len(refus), refus[-1]))
-        elif suivant is None and not any(h > t for h in self.figes.values()):
+            self._dire("refus ranger", "CAMP : deplacement refuse par le jeu (%s) : ce batiment reste ou il est, reessaye dans 10 minutes." % refus[-1])
+        elif not self.suite and not any(h > t for h in self.figes.values()):
             self._dire("refus ranger", None)
-        return suivant is None
+        return not self.suite and not refus
 
     async def _construire_camp(self):
         """Un passage au camp : coffres ramasses, travaux finis, constructions suivantes. Fixe self.prochain_camp."""

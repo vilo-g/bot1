@@ -23,6 +23,11 @@ Deux façons de dire au bot quoi construire (`camp.mode` dans `config.json`) : *
 - La fenêtre s'ouvre depuis la page Bérimond, avec le camp vu par le bot (sinon un terrain vide). On choisit un bâtiment à gauche, on
   clique sur le camp pour le poser : cases vertes, il y a la place ; rouges, non. On le glisse pour le déplacer, `R` le tourne, `Suppr`
   le retire, `Ctrl + Z` annule, `Échap` lâche. La molette zoome, glisser le fond déplace la vue.
+- On pose à la case près, à cheval sur les grands carrés si on veut. « Coller aux voisins » (coché au départ) colle le bâtiment au
+  voisin ou au bord quand il en est tout près ; décoché, il va exactement sous la souris.
+- **« Ranger au mieux »** : cherche (5 s au plus) où mettre tous les bâtiments du dessin pour garder le plus de carrés de 5 × 5 libres,
+  donc la place pour le plus de tentes, en bougeant le moins de bâtiments possible. Rien n'est ajouté ni retiré, l'ordre et les
+  niveaux restent. « Annuler le dernier geste » remet le dessin d'avant.
 - Chaque bâtiment a son niveau. « Ce niveau pour les N » le donne à tous ceux du même genre.
 - « Agrandir le terrain » montre les mêmes emplacements que le jeu. Les terrains déjà achetés ne s'enlèvent pas.
 - On peut aussi poser la grande tente, les réserves, le marché, les postes de garde et les 4 décorations payées en bois, pierre ou rubis.
@@ -30,8 +35,10 @@ Deux façons de dire au bot quoi construire (`camp.mode` dans `config.json`) : *
 - **Ce que fait le bot** : il déplace d'abord ce qui est déjà construit (gratuit et immédiat dans le jeu), puis pose et améliore dans
   l'ordre du dessin, et achète les agrandissements quand un bâtiment en a besoin. S'il manque du bois ou de la pierre pour un bâtiment,
   il passe au suivant.
-- Quand deux bâtiments doivent échanger leur place, il en met un de côté sur une place libre. Sans place libre assez grande, il attend et
-  le dit.
+- Il prépare toute la suite de déplacements avant de commencer (`plan_deplacements`) : quand des bâtiments se gênent, il en met un ou
+  plusieurs de côté le temps de l'échange. 15 déplacements au plus d'affilée, puis les autres modules passent. Si le camp a changé, la
+  suite est recalculée. Un bâtiment refusé par le jeu reste où il est pendant 10 min. Dans un camp presque plein, il peut manquer de
+  place pour les échanges : il fait ce qu'il peut et le dit.
 - Il ne démolit rien : un bâtiment qui n'est pas dans le dessin reste où il est, ou est mis de côté s'il gêne. Un niveau ne baisse jamais.
 - Tant que le module tourne avec un dessin, il remet à sa place un bâtiment déplacé à la main : c'est le dessin qu'il faut changer.
 - Le dessin est rangé dans `config.json` : `terrains` [x, y, couché], `batiments` [nom, niveau, x, y, sens], cases comptées depuis le
