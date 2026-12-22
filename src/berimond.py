@@ -67,7 +67,12 @@ NB_SOLDATS_MAX = 6
 CASES_ENGINS = {"flanc": 2, "centre": 3}
 VAGUES_MAX = 20
 SEUIL_MAX = 100000
-CHEVAUX = {"F": {"HBW": -1, "PTT": 1}, "N": {"HBW": -1, "PTT": 0}}     # plumes (capture du 22/12) ; a pied
+CHEVAUX = ("C", "F")           # cheval paye en pieces, ou en plumes ("N", a pied : ancien reglage, lu comme "C")
+# cheval paye en PIECES de chaque niveau d'ecurie du camp (items.json : FactionStable.unlockHorses, horses.costFactorC1 = 1). Les deux
+# autres chevaux de chaque niveau se paient en RUBIS : ne jamais les mettre ici.
+CHEVAUX_PIECES = {1: 1021, 2: 1039, 3: 1024, 4: 1042, 5: 1027}
+ECURIE = "FactionStable"
+RELIRE_ECURIE = 1800           # secondes : au-dela, le camp est rouvert pour relire le niveau de l'ecurie
 # engins : numero -> effet (items.json) ; ceux de Berimond ne servent que la-bas
 ENGINS = {
     776: ("wall", 25), 775: ("gate", 25), 777: ("moat", 20), 778: ("shield", 20),
@@ -79,8 +84,8 @@ ENGINS = {
 NOMS_ENGINS = {776: "echelle de Berimond", 582: "echelle de Berimond 2", 681: "echelle de Berimond 3", 775: "belier de Berimond",
                509: "belier de Berimond 2", 621: "belier de Berimond 3", 777: "fagots de Berimond", 599: "fagots de Berimond 2",
                682: "fagots de Berimond 3", 778: "boucliers de Berimond", 600: "boucliers de Berimond 2", 683: "boucliers de Berimond 3",
-               178: "bonus de points +1", 16: "bonus de points +2", 17: "bonus de points +3", 241: "bonus de points +5",
-               242: "bonus de points +6", 614: "echelle", 611: "belier", 620: "bouclier"}
+               178: "bonus de points +1 %", 16: "bonus de points +2 %", 17: "bonus de points +3 %", 241: "bonus de points +5 %",
+               242: "bonus de points +6 %", 614: "echelle", 611: "belier", 620: "bouclier"}
 CHAMPS_ENGINS = {"wall": "wallBonus", "gate": "gateBonus", "moat": "moatBonus", "shield": "defRangeBonus", "points": "pointBonus"}
 ENGINS_CENTRE = (775, 509, 621, 611)       # beliers : la porte est au centre seulement (slotTypes 1,9)
 QUANTITE_MAX = 200
@@ -167,7 +172,7 @@ def fmt(n):
 # ============================================================================== prix et tailles
 def catalogue(chemin=None):
     """{"batiments": {nom: ((numero, bois, pierre, rubis, secondes), ...)}, "extensions": ((bois, pierre), ...), "engins": {numero:
-    [effet, valeur, points en plus]}} : tables ci-dessus, mises a jour avec items.json quand il a ces lignes."""
+    [effet, valeur, % de points en plus]}} : tables ci-dessus, mises a jour avec items.json quand il a ces lignes."""
     res = {"batiments": {n: [list(x) for x in l] for n, l in {**BATIMENTS, **SUPPLEMENTS}.items()}, "extensions": [list(x) for x in EXTENSIONS],
            "engins": {w: [e[0], e[1], e[1] if e[0] == "points" else 0] for w, e in ENGINS.items()}, "tailles": {}}
     try:
@@ -278,7 +283,7 @@ def attaque_valide(a):
         return False
     if not a["actif"]:
         return True
-    return (tours.commandants_valides(a.get("commandants")) and a.get("voie") in VOIES and a.get("cheval") in CHEVAUX and cotes_attaque(a)
+    return (tours.commandants_valides(a.get("commandants")) and a.get("voie") in VOIES and a.get("cheval") in CHEVAUX + ("N",) and cotes_attaque(a)
             and _soldats_valides(a.get("soldats"), tours.IDS_UNITES_TOURS + SOLDATS_CAMP)
             and all(entier(a.get(k)) is not None and mini <= a[k] <= VAGUES_MAX for k, mini in (("vagues_engins", 0), ("vagues", 1)))
             and engins_valides(a.get("engins")))
@@ -375,6 +380,19 @@ def lire_camp(d):
 def niveau_final(b, cat):
     """(nom, niveau a la fin des travaux) d'un batiment du camp, ou None s'il n'est pas gere par le bot."""
     return cat["niveaux"].get(b["cible"] if b["etat"] == EN_AMELIORATION and b["cible"] in cat["niveaux"] else b["wod"])
+
+
+def niveau_ecurie(camp, cat):
+    """Niveau de l'ecurie utilisable au camp (pendant une amelioration : l'ancien niveau), 0 s'il n'y en a pas."""
+    niveaux = [cat["niveaux"].get(b["wod"]) for b in camp["batiments"] if b["etat"] != EN_POSE]
+    return max([n[1] for n in niveaux if n and n[0] == ECURIE], default=0)
+
+
+def champs_cheval(choix, ecurie):
+    """Champs du cheval dans le paquet d'attaque. Plumes : le jeu prend lui-meme le meilleur cheval du camp (capture du 22/12)."""
+    if choix == "F":
+        return {"HBW": -1, "PTT": 1}
+    return {"HBW": CHEVAUX_PIECES[ecurie], "PTT": 0} if ecurie in CHEVAUX_PIECES else dict(tours.A_PIED)
 
 
 def resume_camp(camp, cat):
@@ -941,7 +959,8 @@ def objectifs_dessin(d, camp, cat, paires):
     return res, bloque
 
 
-def construire_attaque(a, aci, pos, tour, camp, effets, types_effets=None, extra=0, extra_sur=None, vagues_base=tours.NB_VAGUES_BASE):
+def construire_attaque(a, aci, pos, tour, camp, effets, types_effets=None, extra=0, extra_sur=None, vagues_base=tours.NB_VAGUES_BASE,
+                      ecurie=None):
     """Paquet cra du commandant numero `pos` sur une tour [17, x, y, faction, detruite, protecteurs, espion, niveau, ...].
     extra : % de soldats en plus essayes (appris du jeu, refus 313), extra_sur : % deja acceptes (vague pleine = ce plafond-la).
     -> (cra, infos). ValueError : commandant absent ; PlusDeSoldats : pas assez de soldats ou d'engins."""
@@ -982,7 +1001,7 @@ def construire_attaque(a, aci, pos, tour, camp, effets, types_effets=None, extra
         vagues.pop()
     cra = T.construire_cra(camp[0], camp[1], tour[1], tour[2], KID, cmd["ID"], 0, 0, 0)
     cra["A"] = [combat.vers_paquet(v) for v in vagues]
-    cra.update(CHEVAUX[a["cheval"]])
+    cra.update(champs_cheval(a["cheval"], ecurie))
     soldats = {}
     for v in vagues:
         for c in cotes:
@@ -1017,6 +1036,7 @@ class ModuleBerimond:
         self.paires, self.figes = {}, {}     # dessin : batiment du camp -> rang dans le dessin ; oid -> pas deplacable avant cette heure
         self.suite, self.suite_vue = [], None      # deplacements deja prevus ; camp pour lequel ils ont ete calcules
         self.travaux, self.besoin, self.camp_lu, self.camp_pret = None, None, None, False
+        self.ecurie = None                                # (niveau de l'ecurie du camp, heure de lecture) : cheval en pieces
         self.depense, self.rubis_bloques = 0, False
         self.stock_passes, self.passes_refuses = {}, set()
         # soldats et ressources
@@ -1153,7 +1173,7 @@ class ModuleBerimond:
         if isinstance(e.get("RS"), (int, float)):
             fin = self.horloge() + e["RS"]
             if self.fin is None or abs(fin - self.fin) > 7200:   # autre evenement : les tours ont change de place
-                self.tours_vues, self.camp_lu = {}, None
+                self.tours_vues, self.camp_lu, self.ecurie = {}, None, None
             self.fin = fin
         if isinstance(e.get("AC"), list):
             self.attaquables = [i for i in e["AC"] if entier(i) is not None]
@@ -1353,6 +1373,7 @@ class ModuleBerimond:
         return camp
 
     def _noter_camp(self, camp):
+        self.ecurie = (niveau_ecurie(camp, self.cat), self.horloge())
         self.camp_lu = dict(resume_camp(camp, self.cat), lu=self.horloge(), extensions=nb_extensions(camp), dessin=dessin_du_camp(camp, self.cat))
 
     def _restant(self, b):
@@ -1743,6 +1764,9 @@ class ModuleBerimond:
             return attente
         if self._arret_demande():
             return 2
+        if not await self._lire_ecurie():
+            self.pause_attaques = self.horloge() + 60
+            return 60
         pos = libres[0]
         rep = await self._demander("aci", {"SX": self.camp["x"], "SY": self.camp["y"], "TX": ou[0], "TY": ou[1], "KID": KID}, delai=15)
         aci = self._json(rep)
@@ -1757,7 +1781,8 @@ class ModuleBerimond:
             essai = self._extra(cle)
             try:
                 cra, info = construire_attaque(self.cfg["attaque"], aci, pos, tour, (self.camp["x"], self.camp["y"]), self.effets,
-                                               self.types_effets, essai, self.extras.get(cle, [0])[0], self.vagues_base)
+                                               self.types_effets, essai, self.extras.get(cle, [0])[0], self.vagues_base,
+                                               self.ecurie[0] if self.ecurie else None)
             except ValueError as ex:
                 self.absents.add(pos)
                 self._noter("   %s : ce numero est ignore." % ex)
@@ -1785,11 +1810,22 @@ class ModuleBerimond:
                 self.partage.libre_a[pos] = self.horloge() + tours.COMMANDANT_PRIS
                 self._dire("pris-%d" % pos, "   commandant %d : le jeu dit qu'il est deja utilise ; mis de cote %s." % (pos, duree(tours.COMMANDANT_PRIS)))
                 return 1
+            self.ecurie = None                            # refus : peut-etre une ecurie amelioree entre-temps, elle sera relue
             return await self._refus("attaque du commandant %d refusee par le jeu (%s%s)"
                                      % (pos, self._code(rep), ", reponse %s" % rep[2][:120] if rep and rep[2] else ""))
         self._noter("   commandant %d : le jeu refuse encore le nombre de soldats ; nouvel essai dans 1 min." % pos)
         self.pause_attaques = self.horloge() + 60
         return 60
+
+    async def _lire_ecurie(self):
+        """Cheval en pieces : le jeu veut celui de l'ecurie du camp, son niveau est donc relu de temps en temps. -> False : camp pas lu."""
+        if self.cfg["attaque"]["cheval"] == "F":
+            return True
+        if self.ecurie is None or self.horloge() - self.ecurie[1] > RELIRE_ECURIE:
+            if await self._ouvrir_camp() is None and self.ecurie is None:
+                return False
+        self._dire("ecurie", None if self.ecurie[0] else "le camp n'a pas d'ecurie : les armees partent a pied (trajets plus longs).")
+        return True
 
     def _attendre_soldats(self, texte):
         """Pas assez de soldats (ou d'engins) au camp : on attend le prochain retour d'armee ou la recharge. Affiche seulement

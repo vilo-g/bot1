@@ -338,7 +338,7 @@ input.faux{border-color:var(--err)}
 .passe{display:flex;align-items:center;gap:7px;padding:7px 12px;border:1px solid var(--line2);border-radius:9px;cursor:pointer;font-weight:500;user-select:none}
 .passe.on{border-color:var(--accent);background:var(--accentbg)}
 .passe input{accent-color:var(--accent);margin:0}
-.grille-engins.large{grid-template-columns:repeat(2,160px)}
+.grille-engins.large{grid-template-columns:repeat(2,160px)}.grille-engins.trois{grid-template-columns:repeat(3,104px)}.grille-engins.trois b{line-height:1.25;text-align:center}@media(max-width:560px){.grille-engins.trois{grid-template-columns:repeat(3,86px)}.grille-engins.trois b{font-size:11.5px}}
 .grille-engins .nom-engin{font-size:12px;line-height:1.2;text-align:center;padding:2px 4px}
 .choix-engin .nom-engin{font-size:13px;line-height:1.2}
 .plateau-def{display:grid;gap:10px;max-width:880px}
@@ -1046,7 +1046,7 @@ function choixCotes(valeur, choisir){
   return el("div",{style:"display:flex;gap:10px;align-items:center;flex-wrap:wrap"}, boite, aide);
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
-const VERSION = "2026-12-22-berimond3";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2026-12-22-berimond4";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
 const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null, berimond:null};      // formulaires en cours
 const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false, berimond:false};
@@ -2670,7 +2670,7 @@ function choixEngin(p, rang, engins, apres, opts={}){
     document.querySelectorAll(".grille-engins").forEach(g => g.remove());
     const pris = new Set(rang.filter(q => q !== p && q[0]).map(q => q[0]));
     const choisir = id => { fermer(); p[0] = id; if(id && !p[1]) p[1] = opts.defaut ?? "5"; apres(); };
-    bouton.after(el("div",{class:"grille-engins" + (opts.large ? " large" : "")}, engins.map(e => el("button",{type:"button", class:(e[0] === p[0] ? "on" : "") + (pris.has(e[0]) ? " pris" : ""),
+    bouton.after(el("div",{class:"grille-engins" + (opts.large ? " large" : opts.trois ? " trois" : "")}, engins.map(e => el("button",{type:"button", class:(e[0] === p[0] ? "on" : "") + (pris.has(e[0]) ? " pris" : ""),
         title:e[1] + (pris.has(e[0]) ? " (déjà choisi)" : ""), disabled:pris.has(e[0]), onclick:() => choisir(e[0])},
         e[3] ? el("img",{src:e[3], alt:e[1]}) : el("span",{class:"nom-engin"}, e[1]), el("b",{}, bonus(e)))),
       el("button",{type:"button", class:"aucun", onclick:() => choisir(0)}, opts.vide ? "Aucun (" + opts.vide + ")" : "Aucun engin")));
@@ -2993,7 +2993,7 @@ function etatBerimond(c){ c = copie(c) || {}; const camp = c.camp || {}, r = c.r
                 passes: Array.isArray(camp.passes) ? camp.passes : ["MS5","MS4","MS3"], depart: camp.depart || 0},
     recharge:{actif: !!r.actif, depart: r.depart || "principal", soldats: r.soldats || [], seuil: r.seuil != null ? String(r.seuil) : "", passes: Array.isArray(r.passes) ? r.passes : ["MS5","MS4","MS3"]},
     attaque:{actif: !!a.actif, commandants: cmdTexte(a.commandants), voie: a.voie || "milieu", cotes: codeCotes(a.cotes || "LMR") || "LMR", soldats: a.soldats || [], vagues: String(a.vagues ?? 3), vagues_engins: String(a.vagues_engins ?? 1),
-             cheval: a.cheval || "F", engins:{flanc: cases(g.flanc, 2), centre: cases(g.centre, 3)}}}; }
+             cheval: a.cheval === "N" ? "C" : a.cheval || "F", engins:{flanc: cases(g.flanc, 2), centre: cases(g.centre, 3)}}}; }
 const affichageBe = {rubis:0, vu:"", n:0};       // total de rubis écrit dans la page ; données utilisées pour la dessiner ; nombre d'enregistrements
 const vuBe = () => JSON.stringify([serveur.berimond, serveur.config.berimond]);
 const infoBe = () => (serveur && serveur.berimond) || {};
@@ -3491,13 +3491,13 @@ function dessinerBerimond(){
       champ("be-vagues-engins", "Vagues avec engins", a, "vagues_engins", {type:"number", min:0, max:info.vagues_max})));
     la.push(el("div",{class:"ligne haut"}, el("span",{}, "Soldats"), choixSoldats({mode:"auto", soldats:a.soldats, vide_ok:true, max:info.soldats_max, unites:[...(info.soldats_camp || []), ...(serveur.unites_tours || [])]}, M)));
     const bloc = (g, titre) => el("div",{class:"bloc-engins"}, el("div",{class:"tete"}, el("b",{}, titre), el("small",{}, info.place_engins[g] + " engins au plus")), a.engins[g].map(p => el("div",{class:"engin"},
-      choixEngin(p, a.engins[g], info.engins.filter(e => g === "centre" || !e[4]), () => changer(M), {bonus: e => e[2], defaut:"10", large:true}),
+      choixEngin(p, a.engins[g], info.engins.filter(e => g === "centre" || !e[4]), () => changer(M), {bonus: e => e[2], defaut:"10", trois:true}),
       p[0] ? el("input",{type:"number", min:1, max:info.place_engins[g], value:p[1], title:"quantité", oninput:e => { p[1] = e.target.value.trim(); changer(M, false); }}) : el("span",{}))));
     la.push(el("div",{class:"ligne haut"}, el("span",{}, "Engins"), el("div",{}, el("div",{class:"engins-ev"},
         // engins des côtés choisis seulement ; ceux d'un côté décoché restent gardés pour quand tu le recoches
         /[LR]/.test(a.cotes) ? bloc("flanc", !a.cotes.includes("R") ? "Flanc gauche" : !a.cotes.includes("L") ? "Flanc droit" : "Chaque flanc") : null, a.cotes.includes("M") ? bloc("centre", "Centre") : null),
       el("p",{class:"aide", style:"margin:8px 0 0"}, "Ce sont les engins qui sont au camp de Bérimond. S'il en manque pour la 1re vague, le bot attend et le dit."))));
-    la.push(el("div",{class:"ligne"}, el("span",{}, "Cheval"), segment([["F","Plumes"], ["N","Sans cheval"]], a.cheval, v => { a.cheval = v; changer(M); })));
+    la.push(el("div",{class:"ligne"}, el("span",{}, "Cheval"), segment(CHEVAL.slice(0, 2), a.cheval, v => { a.cheval = v; changer(M); })));
     la.push(el("p",{class:"aide"}, "Le bot remplit au maximum les côtés choisis, à chaque vague : aux premières attaques, il cherche combien de soldats le jeu accepte pour chaque commandant. Une attaque part seulement si toutes ses vagues sont complètes. Après 2 attaques perdues de suite, il arrête d'attaquer."));
   }
   $("#be-attaque").replaceChildren(...la);

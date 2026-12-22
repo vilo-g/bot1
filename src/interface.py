@@ -52,7 +52,7 @@ DOSSIER_IMAGES = os.path.join(ICI, "images")
 NOMS_UNITES = {215: "Vierge à bouclier", 2069: "Guerrier à arc court relique", 2029: "Guerrier à hache relique",
                6: "Frondeur vétéran", 35: "Lanceur de kunai renégat",
                10: "Horreur mortelle vétéran", 9: "Horreur démoniaque vétéran"}     # noms avec accents pour la page
-VERSION = "2026-12-22-berimond3"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
+VERSION = "2026-12-22-berimond4"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
 ETAT_PERIME = 30            # secondes : sans nouvelle du bot depuis plus longtemps, on le considere arrete
 JOURNAUX = {"bot": lambda: bot.FICHIER_CONSOLE, "tours": lambda: tours.FICHIER_JOURNAL,
             "forteresses": lambda: forteresses.FICHIER_JOURNAL}
@@ -503,8 +503,8 @@ def page_berimond(cfg):
     cat, vu = catalogue_berimond(), berimond.lire_etat()
 
     def effet(e):
-        t = "+%d point%s" % (e[2], "s" if e[2] > 1 else "") if e[2] else ""
-        return t if e[0] == "points" else "%s −%d %%%s" % (EFFETS_ENGINS[e[0]], e[1], ", " + t if t else "")
+        t = "points\u00a0+%d\u00a0%%" % e[2] if e[2] else ""         # espaces insecables : jamais coupe au milieu
+        return t if e[0] == "points" else "%s\u00a0−%d\u00a0%%%s" % (EFFETS_ENGINS[e[0]], e[1], ", " + t if t else "")
     camp = cfg.get("camp") if isinstance(cfg, dict) and isinstance(cfg.get("camp"), dict) else {}
     familles = [{"nom": n, "titre": t, "groupe": g, "taille": berimond.TAILLES[n], "max": berimond.NOMBRE_MAX.get(n),
                  # une image pour plusieurs niveaux : [[à partir du niveau, image]]
@@ -627,7 +627,7 @@ def normaliser_berimond(data, ancienne=None):
         if a["voie"] not in berimond.VOIES:
             erreurs.append("Attaques : choisis les tours du milieu, du haut ou du bas.")
         if a["cheval"] not in berimond.CHEVAUX:
-            erreurs.append("Attaques : choisis plumes ou à pied.")
+            erreurs.append("Attaques : choisis le cheval, pièces ou plumes.")
     if erreurs:
         raise ErreurSaisie(erreurs)
     if not berimond.config_valide(cfg):
