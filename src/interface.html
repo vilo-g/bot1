@@ -112,7 +112,7 @@ input.faux{border-color:var(--err)}
 .aide-cotes{color:var(--muted);font-size:12px}.aide-cotes.alerte{color:var(--errtx)}
 .interrupteur{display:inline-flex;align-items:center;gap:10px;cursor:pointer;user-select:none;color:var(--text);font-size:13px}
 .interrupteur input{display:none}
-.interrupteur i{width:38px;height:22px;border-radius:calc(20px*var(--rk));background:var(--panel3);border:1px solid var(--line2);position:relative;transition:.15s}
+.interrupteur i{flex:none;width:38px;height:22px;border-radius:calc(20px*var(--rk));background:var(--panel3);border:1px solid var(--line2);position:relative;transition:.15s}
 .interrupteur i::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:var(--rond);background:var(--doux3);transition:.15s}
 .interrupteur input:checked+i{background:var(--accent);border-color:var(--accent)}
 .interrupteur input:checked+i::after{left:18px;background:var(--sur)}
@@ -162,6 +162,7 @@ input.faux{border-color:var(--err)}
 .legende-dir .leg{display:inline-flex;align-items:center;gap:6px;color:var(--text)}
 .legende-dir .leg i{width:9px;height:9px;border-radius:var(--rond);display:inline-block;flex:none}
 .presets{display:grid;grid-template-columns:repeat(4,90px);gap:8px}
+@media (max-width:520px){.presets{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .msg-champ{color:var(--errtx);font-size:13px;margin-top:6px;min-height:0}.msg-champ:empty{display:none}
 .soldats{display:flex;flex-wrap:wrap;gap:10px}
 .soldat{display:flex;align-items:center;gap:10px;background:var(--panel2);border:1px solid var(--line2);border-radius:calc(12px*var(--rk));padding:8px 10px 8px 8px;min-width:250px}
@@ -325,6 +326,11 @@ input.faux{border-color:var(--err)}
 .bloc-engins .tete small.trop{color:var(--errtx);font-weight:600}
 .bloc-engins .engin{display:grid;grid-template-columns:1fr 72px;gap:8px;align-items:center;position:relative}
 .bloc-engins .engin input{width:100%;min-width:0}
+.armee-be,.carte-be{grid-template-columns:minmax(0,1fr)}.armee-be>*,.carte-be>*{min-width:0}
+.armee-be{display:grid;gap:14px;border:1px solid var(--line2);border-radius:calc(14px*var(--rk));padding:16px}
+.armee-be h3{margin:0;font-size:15px}.armee-be .tete{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}.armee-be .aide{margin:0}.armee-be h3+.aide,.armee-be .tete+.aide{margin-top:-10px}
+@media (max-width:520px){.armee-be{padding:12px 10px}.armee-be .soldat{min-width:0;flex-wrap:wrap}}
+.etapes-be{margin:0;padding-left:22px;color:var(--muted);display:grid;gap:4px}.etapes-be b{color:var(--text)}
 .choix-engin{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;padding:5px 12px;border:1px solid var(--line2);border-radius:calc(10px*var(--rk));background:var(--panel);color:var(--text);font:inherit;cursor:pointer;text-align:left}
 .choix-engin:hover,.choix-engin[aria-expanded=true]{border-color:var(--accent)}
 .choix-engin img,.grille-engins img{width:40px;height:40px;object-fit:contain;flex:none}
@@ -1122,7 +1128,7 @@ function choixCotes(valeur, choisir){
   return el("div",{style:"display:flex;gap:10px;align-items:center;flex-wrap:wrap"}, boite, aide);
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
-const VERSION = "2026-12-22-berimond4";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2026-12-22-berimond5";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
 const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null, berimond:null};      // formulaires en cours
 const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false, berimond:false};
@@ -1437,15 +1443,15 @@ function portrait(u){ return u.image ? el("img",{src:u.image, alt:u.nom, loading
 // ligne d'infos d'une unite ; soldat a niveaux : vitesse et attaque du niveau 10, tous ses niveaux partent (le plus haut d'abord)
 function infosUnite(u){ return u.type + " · vitesse " + u.vitesse + " · attaque " + u.attaque + (u.niveaux ? " (niv. 10)" : ""); }
 function puceNiveaux(u){ return u.niveaux ? el("span",{class:"niveaux", title:"Tous les niveaux de ce soldat partent : le plus haut niveau en stock d'abord, complété par le niveau en dessous, et ainsi de suite."}, "tous niveaux, le plus haut d'abord") : null; }
-function choixRemplacement(b){
-  const u = uniteTours(b.soldats[0]);
+function choixRemplacement(b, mod="tours"){
+  const u = b.soldats.length ? uniteTours(b.soldats[0]) : null;
   return el("div",{}, el("div",{class:"soldats"},
-      el("div",{class:"soldat"}, portrait(u), el("div",{class:"infos"}, el("b",{}, u.nom), el("small",{}, infosUnite(u)), puceNiveaux(u))),
-      el("button",{type:"button", class:"ajouter-soldat", onclick:() => ouvrirGalerie(b, true)}, el("span",{class:"plus"}, "⇄"), "Changer d'unité")),
-    el("p",{class:"aide", style:"margin:8px 0 0"}, "Remplace les soldats qui manquent dans une présélection (même en partie). S'il n'y en a plus non plus : unités à distance les plus fortes du château, puis corps à corps."));
+      u ? el("div",{class:"soldat"}, portrait(u), el("div",{class:"infos"}, el("b",{}, u.nom), el("small",{}, infosUnite(u)), puceNiveaux(u))) : null,
+      el("button",{type:"button", class:"ajouter-soldat", onclick:() => ouvrirGalerie(b, true, mod)}, el("span",{class:"plus"}, u ? "⇄" : "+"), u ? "Changer d'unité" : "Choisir une unité")),
+    el("p",{class:"aide", style:"margin:8px 0 0"}, "Remplace les soldats qui manquent dans une présélection (même en partie). S'il n'y en a plus non plus : unités à distance les plus fortes " + (b.lieu || "du château") + ", puis corps à corps."));
 }
 function choixSoldats(b, mod="tours"){
-  if(b.mode === "presets") return choixRemplacement(b);
+  if(b.mode === "presets") return choixRemplacement(b, mod);
   const liste = b.soldats;
   const zone = el("div",{class:"soldats"});
   liste.forEach((id, i) => {
@@ -1494,6 +1500,7 @@ const BON_A_SAVOIR = [
     ["Bois et pierre : ", "ce sont ceux du camp. S'il en manque, le bot attend : les attaques en rapportent."],
     ["Nourriture : ", "tes soldats mangent aussi à Bérimond, et les soldats à l'hydromel ont besoin d'hydromel au camp. Le bot te prévient dans le journal quand il reste moins de 2 h, mais n'en envoie pas."],
     ["Engins : ", "le bot ne les achète pas. Il utilise ceux qui sont au camp."],
+    ["Rubis puis points : ", "les tours tombent avec les attaques de toute ta faction. Le bot passe aux points quand la dernière tour du milieu est là, avec l'armée des points, puis revient au milieu une fois ton total atteint."],
     ["", "Quand tu ouvres ton camp dans le jeu pendant que le bot construit, change de château puis reviens pour voir les nouveaux bâtiments."]]],
   ["Équipement, gemmes et fête", false, [
     ["", "La vente automatique est définitive : vérifie les cases cochées. Les objets portés, améliorés ou avec une gemme ne sont jamais vendus, ni les gemmes posées sur un objet et les reliques améliorées."],
@@ -3106,15 +3113,21 @@ $("#mt-enregistrer").addEventListener("click", async () => {
 });
 /* ------------------------------------------------------------------ Berimond (22/12) */
 const VOIES_BE = [["milieu","Milieu (rubis et points)"], ["haut","Haut (points)"], ["bas","Bas (points)"]];
+const TEMPS_BE = {rubis:"rubis", points:"points", apres:"objectif fait", suite:"points", fini:"attaques finies"};
 const CAMPS_BE = [[0,"Je le choisis moi-même"], [1,"900 bois et pierre"], [2,"9 000 bois et pierre"]];
-function etatBerimond(c){ c = copie(c) || {}; const camp = c.camp || {}, r = c.recharge || {}, a = c.attaque || {}, g = a.engins || {};
+// une armée d'attaque : les deux façons de la remplir restent gardées quand on change
+function etatArmeeBe(a){ a = a || {}; const g = a.engins || {}, cases = (l, n) => Array.from({length:n}, (_, i) => l && l[i] ? [l[i][0], String(l[i][1])] : [0, ""]);
+  return {mode: a.mode === "presets" ? "presets" : "auto", presets: Array.isArray(a.presets) ? a.presets.slice(0, 4) : [1,1,1,1], remplacement: a.remplacement || (a.soldats || []).slice(0, 1),
+    vagues_presets: a.vagues_presets ? String(a.vagues_presets) : "", cotes: codeCotes(a.cotes || "LMR") || "LMR", soldats: a.soldats || [], vagues: String(a.vagues ?? 3), vagues_engins: String(a.vagues_engins ?? 1),
+    cheval: a.cheval === "N" ? "C" : a.cheval || "F", engins:{flanc: cases(g.flanc, 2), centre: cases(g.centre, 3)}}; }
+const copieArmeeBe = a => Object.fromEntries(Object.keys(etatArmeeBe()).map(k => [k, copie(a[k])]));
+function etatBerimond(c){ c = copie(c) || {}; const camp = c.camp || {}, r = c.recharge || {}, a = c.attaque || {}, o = a.objectif || {};
   const tente = o => ({nb: o && o.nb ? String(o.nb) : "", niveau: (o && o.niveau) || 0});
-  const cases = (l, n) => Array.from({length:n}, (_, i) => l && l[i] ? [l[i][0], String(l[i][1])] : [0, ""]);
   return {camp:{actif: !!camp.actif, mode: camp.mode === "dessin" ? "dessin" : "nombre", dessin: camp.dessin || null, tentes: tente(camp.tentes), premium: tente(camp.premium), batiments: {...(camp.batiments || {})}, agrandir: camp.agrandir !== false,
                 passes: Array.isArray(camp.passes) ? camp.passes : ["MS5","MS4","MS3"], depart: camp.depart || 0},
     recharge:{actif: !!r.actif, depart: r.depart || "principal", soldats: r.soldats || [], seuil: r.seuil != null ? String(r.seuil) : "", passes: Array.isArray(r.passes) ? r.passes : ["MS5","MS4","MS3"]},
-    attaque:{actif: !!a.actif, commandants: cmdTexte(a.commandants), voie: a.voie || "milieu", cotes: codeCotes(a.cotes || "LMR") || "LMR", soldats: a.soldats || [], vagues: String(a.vagues ?? 3), vagues_engins: String(a.vagues_engins ?? 1),
-             cheval: a.cheval === "N" ? "C" : a.cheval || "F", engins:{flanc: cases(g.flanc, 2), centre: cases(g.centre, 3)}}}; }
+    attaque:{actif: !!a.actif, commandants: cmdTexte(a.commandants), voie: a.voie || "milieu", ...etatArmeeBe(a),
+      objectif:{actif: !!o.actif, points: o.points ? String(o.points) : "", voie: o.voie || "milieu", continuer: !!o.continuer, armee: etatArmeeBe(o.armee)}}}; }
 const affichageBe = {rubis:0, vu:"", n:0};       // total de rubis écrit dans la page ; données utilisées pour la dessiner ; nombre d'enregistrements
 const vuBe = () => JSON.stringify([serveur.berimond, serveur.config.berimond]);
 const infoBe = () => (serveur && serveur.berimond) || {};
@@ -3535,7 +3548,7 @@ function dessinerBerimond(){
   affichageBe.vu = vuBe();
   const M = "berimond", c = s.camp, r = s.recharge, a = s.attaque, vu = info.camp;
   // la page est redessinée à chaque choix : le champ où tu écris garde sa place
-  const actif = document.activeElement && document.activeElement.id && document.activeElement.id.startsWith("be-") ? document.activeElement.id : null;
+  const actif = document.activeElement && document.activeElement.id && /^be2?-/.test(document.activeElement.id) ? document.activeElement.id : null;
   const champ = (id, titre, o, k, attrs, apres) => el("label",{class:"champ"}, titre, el("input", Object.assign({id, value:o[k], oninput:e => { o[k] = e.target.value.trim(); changer(M, false); if(apres) apres(); }}, attrs)));
   const tete = (o, titre, texte) => [el("div",{style:"display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap"}, el("h2",{style:"margin:0"}, titre),
     el("label",{class:"interrupteur"}, el("input",{type:"checkbox", checked:o.actif, "aria-label":titre, onchange:e => { o.actif = e.target.checked; changer(M); }}), el("i"), o.actif ? "Le bot s'en occupe" : "Le bot n'y touche pas")),
@@ -3605,32 +3618,67 @@ function dessinerBerimond(){
   /* --- attaques */
   const la = [...tete(a, "Attaques des tours", "Chaque voie a une seule tour attaquable à la fois. Le bot l'attaque en boucle avec tes commandants, puis passe à la suivante quand elle tombe.")];
   if(a.actif){
-    la.push(el("div",{class:"ligne"}, el("span",{}, "Tours à attaquer"), segment(VOIES_BE, a.voie, v => { a.voie = v; changer(M); })));
-    la.push(el("div",{class:"ligne"}, el("span",{}, "Côtés à remplir"), choixCotes(a.cotes, v => { a.cotes = v; changer(M); })));
-    la.push(el("div",{class:"grille g3"}, champ("be-cmd", "Commandants", a, "commandants", {type:"text", placeholder:"ex. 1;2;3"}),
-      champ("be-vagues", "Vagues par attaque", a, "vagues", {type:"number", min:1, max:info.vagues_max}),
-      champ("be-vagues-engins", "Vagues avec engins", a, "vagues_engins", {type:"number", min:0, max:info.vagues_max})));
-    la.push(el("div",{class:"ligne haut"}, el("span",{}, "Soldats"), choixSoldats({mode:"auto", soldats:a.soldats, vide_ok:true, max:info.soldats_max, unites:[...(info.soldats_camp || []), ...(serveur.unites_tours || [])]}, M)));
-    const bloc = (g, titre) => el("div",{class:"bloc-engins"}, el("div",{class:"tete"}, el("b",{}, titre), el("small",{}, info.place_engins[g] + " engins au plus")), a.engins[g].map(p => el("div",{class:"engin"},
-      choixEngin(p, a.engins[g], info.engins.filter(e => g === "centre" || !e[4]), () => changer(M), {bonus: e => e[2], defaut:"10", trois:true}),
-      p[0] ? el("input",{type:"number", min:1, max:info.place_engins[g], value:p[1], title:"quantité", oninput:e => { p[1] = e.target.value.trim(); changer(M, false); }}) : el("span",{}))));
-    la.push(el("div",{class:"ligne haut"}, el("span",{}, "Engins"), el("div",{}, el("div",{class:"engins-ev"},
-        // engins des côtés choisis seulement ; ceux d'un côté décoché restent gardés pour quand tu le recoches
-        /[LR]/.test(a.cotes) ? bloc("flanc", !a.cotes.includes("R") ? "Flanc gauche" : !a.cotes.includes("L") ? "Flanc droit" : "Chaque flanc") : null, a.cotes.includes("M") ? bloc("centre", "Centre") : null),
-      el("p",{class:"aide", style:"margin:8px 0 0"}, "Ce sont les engins qui sont au camp de Bérimond. S'il en manque pour la 1re vague, le bot attend et le dit."))));
-    la.push(el("div",{class:"ligne"}, el("span",{}, "Cheval"), segment(CHEVAL.slice(0, 2), a.cheval, v => { a.cheval = v; changer(M); })));
-    la.push(el("p",{class:"aide"}, "Le bot remplit au maximum les côtés choisis, à chaque vague : aux premières attaques, il cherche combien de soldats le jeu accepte pour chaque commandant. Une attaque part seulement si toutes ses vagues sont complètes. Après 2 attaques perdues de suite, il arrête d'attaquer."));
+    const o = a.objectif, commandants = () => champ("be-cmd", "Commandants", a, "commandants", {type:"text", placeholder:"ex. 1;2;3"});
+    la.push(el("div",{class:"ligne"}, el("span",{}, "Objectif"), segment([["", "Toujours les mêmes tours"], ["1", "Rubis, puis un nombre de points"]], o.actif ? "1" : "", v => {
+      o.actif = !!v; if(v && !o.points && o.armee.mode === "auto" && !o.armee.soldats.length) o.armee = copieArmeeBe(a); changer(M); })));
+    if(!o.actif){
+      la.push(el("div",{class:"ligne"}, el("span",{}, "Tours à attaquer"), segment(VOIES_BE, a.voie, v => { a.voie = v; changer(M); })));
+      la.push(...armeeBe(a, "be", commandants()));
+    }else{
+      la.push(el("ol",{class:"etapes-be"},
+        el("li",{}, el("b",{}, "Rubis"), " : le bot attaque les tours du milieu, jusqu'à ce que la dernière (la 16e, niveau 120) soit là."),
+        el("li",{}, el("b",{}, "Points"), " : il attaque les tours choisies ci-dessous, avec l'armée des points, jusqu'à ton total."),
+        el("li",{}, el("b",{}, "Ensuite"), " : il retourne au milieu avec l'armée des rubis, et arrête d'attaquer quand la dernière tour est détruite.")));
+      la.push(el("div",{class:"grille g2"}, commandants(), champ("be-points", "Points à atteindre (total affiché par le jeu)", o, "points", {type:"number", min:1, placeholder:"ex. 50000"})));
+      la.push(el("div",{class:"ligne"}, el("span",{}, "Tours pour les points"), segment(VOIES_BE, o.voie, v => { o.voie = v; changer(M); })));
+      la.push(el("div",{class:"ligne"}, el("span",{}, "Points pas finis"), el("label",{class:"interrupteur"}, el("input",{type:"checkbox", id:"be-continuer", checked:o.continuer, onchange:e => { o.continuer = e.target.checked; changer(M, false); }}), el("i"),
+        "Si la dernière tour du milieu tombe avant : continuer en haut ou en bas, sur la tour du plus haut niveau")));
+      la.push(el("div",{class:"armee-be"}, el("h3",{}, "Armée des rubis"), el("p",{class:"aide"}, "Pour les tours du milieu, avant et après tes points."), armeeBe(a, "be")));
+      la.push(el("div",{class:"armee-be"}, el("div",{class:"tete"}, el("h3",{}, "Armée des points"), el("button",{type:"button", class:"bouton", id:"be-copier", onclick:() => {
+          o.armee = copieArmeeBe(a); changer(M); }}, "Copier l'armée des rubis")),
+        el("p",{class:"aide"}, "Par exemple avec des engins « bonus de points »."), armeeBe(o.armee, "be2")));
+    }
+    la.push(el("p",{class:"aide"}, "Une attaque part seulement si toutes ses vagues sont complètes ; sinon le bot attend tes soldats. Après 2 attaques perdues de suite, il arrête d'attaquer."));
   }
   $("#be-attaque").replaceChildren(...la);
   if(actif && $("#" + actif)) $("#" + actif).focus({preventScroll:true});
   progresBerimond();
+}
+// réglages d'une armée (celle des rubis, ou celle des points) ; id : début des identifiants des champs ; avant : champ à mettre sur la même ligne que les vagues
+function armeeBe(b, id, avant){
+  const M = "berimond", info = infoBe(), unites = [...(info.soldats_camp || []), ...(serveur.unites_tours || [])], l = [];
+  const champ = (cle, titre, nom, opt) => el("label",{class:"champ"}, titre, el("input",{id:id + "-" + cle, value:b[nom], ...opt, oninput:e => { b[nom] = e.target.value.trim(); changer(M, false); }}));
+  l.push(el("div",{class:"ligne"}, el("span",{}, "Mode d'attaque"), segment([["auto","Remplissage automatique"],["presets","Présélections du jeu"]], b.mode, v => { b.mode = v; changer(M); })));
+  if(b.mode === "presets"){
+    l.push(el("div",{class:"ligne"}, el("span",{}, "Présélection par vague"), el("div",{class:"presets"}, [0,1,2,3].map(i => el("label",{class:"champ"}, i === 3 ? "Vague 4 et +" : "Vague " + (i + 1),
+      el("input",{type:"number", id:id + "-preset-" + (i + 1), min:1, max:30, value:b.presets[i] ?? 1, oninput:e => { b.presets[i] = e.target.value === "" ? "" : +e.target.value; changer(M, false); }}))))));
+    l.push(el("div",{class:"grille g3"}, avant || null, champ("vagues-presets", "Vagues par attaque", "vagues_presets", {type:"number", min:1, max:info.vagues_max, placeholder:"toutes"})));
+    l.push(el("div",{class:"ligne haut"}, el("span",{}, "Unité de remplacement"), choixRemplacement({soldats:b.remplacement, unites, lieu:"du camp"}, M)));
+    l.push(el("div",{class:"ligne"}, el("span",{}, "Cheval"), segment(CHEVAL.slice(0, 2), b.cheval, v => { b.cheval = v; changer(M); })));
+    l.push(el("p",{class:"aide"}, "Les soldats et les engins de chaque vague viennent de tes présélections du jeu (numéros 1 à 30). S'il manque des engins pour la 1re vague, le bot attend et le dit."));
+    return l;
+  }
+  l.push(el("div",{class:"ligne"}, el("span",{}, "Côtés à remplir"), choixCotes(b.cotes, v => { b.cotes = v; changer(M); })));
+  l.push(el("div",{class:"grille " + (avant ? "g3" : "g2")}, avant || null, champ("vagues", "Vagues par attaque", "vagues", {type:"number", min:1, max:info.vagues_max}),
+    champ("vagues-engins", "Vagues avec engins", "vagues_engins", {type:"number", min:0, max:info.vagues_max})));
+  l.push(el("div",{class:"ligne haut"}, el("span",{}, "Soldats"), choixSoldats({mode:"auto", soldats:b.soldats, vide_ok:true, max:info.soldats_max, unites}, M)));
+  const bloc = (g, titre) => el("div",{class:"bloc-engins"}, el("div",{class:"tete"}, el("b",{}, titre), el("small",{}, info.place_engins[g] + " engins au plus")), b.engins[g].map(p => el("div",{class:"engin"},
+    choixEngin(p, b.engins[g], info.engins.filter(e => g === "centre" || !e[4]), () => changer(M), {bonus: e => e[2], defaut:"10", trois:true}),
+    p[0] ? el("input",{type:"number", min:1, max:info.place_engins[g], value:p[1], title:"quantité", oninput:e => { p[1] = e.target.value.trim(); changer(M, false); }}) : el("span",{}))));
+  l.push(el("div",{class:"ligne haut"}, el("span",{}, "Engins"), el("div",{}, el("div",{class:"engins-ev"},
+      // engins des côtés choisis seulement ; ceux d'un côté décoché restent gardés pour quand tu le recoches
+      /[LR]/.test(b.cotes) ? bloc("flanc", !b.cotes.includes("R") ? "Flanc gauche" : !b.cotes.includes("L") ? "Flanc droit" : "Chaque flanc") : null, b.cotes.includes("M") ? bloc("centre", "Centre") : null),
+    el("p",{class:"aide", style:"margin:8px 0 0"}, "Ce sont les engins qui sont au camp de Bérimond. S'il en manque pour la 1re vague, le bot attend et le dit."))));
+  l.push(el("div",{class:"ligne"}, el("span",{}, "Cheval"), segment(CHEVAL.slice(0, 2), b.cheval, v => { b.cheval = v; changer(M); })));
+  l.push(el("p",{class:"aide"}, "Le bot remplit au maximum les côtés choisis, à chaque vague : aux premières attaques, il cherche combien de soldats le jeu accepte pour chaque commandant."));
+  return l;
 }
 function progresBerimond(){
   const p = (serveur.bot || {}).etat === "en_marche" && serveur.bot.berimond, zone = $("#be-progres"); if(!zone) return;
   zone.replaceChildren(...(p ? [el("p",{class:"aide", style:"margin:8px 0 0;color:var(--text)"}, "En cours : " + texteBerimond(p).join(" · ") + ".")] : []));
 }
 function texteBerimond(p){
-  return [p.voie ? p.attaques + " attaque(s)" + (p.tour ? ", tour niveau " + p.tour.niveau : "") : null, p.soldats != null ? fmtN(p.soldats) + " soldats au camp" + (p.dehors ? " et " + fmtN(p.dehors) + " dehors" : "") : null,
+  return [p.objectif ? TEMPS_BE[p.temps] + " : " + fmtN(p.points || 0) + " / " + fmtN(p.objectif) + " points" : null, p.voie ? p.attaques + " attaque(s)" + (p.tour ? ", tour niveau " + p.tour.niveau : "") : null, p.soldats != null ? fmtN(p.soldats) + " soldats au camp" + (p.dehors ? " et " + fmtN(p.dehors) + " dehors" : "") : null,
     p.envoi > 0 ? "renfort dans " + dureeTxt(p.envoi) : null, p.travaux ? "travaux : " + p.travaux : p.camp_pret ? "camp terminé" : p.attente_camp ? "camp en attente : " + p.attente_camp : null,
     p.depense ? fmtN(p.depense) + " rubis dépensés sur " + fmtN(p.rubis_max) : null, p.fin ? "fin de l'événement dans " + dureeTxt(p.fin) : null].filter(Boolean);
 }
