@@ -270,7 +270,7 @@ function(motif) {
           }
           // 22/12 (Berimond) : constructions faites par le bot dans SON chateau ouvert : le jeu, qui en affiche un autre, les
           // dessinerait au mauvais endroit. Des que le chateau du joueur est rouvert (JS_ROUVRIR), tout passe normalement.
-          if (m && /^(ego|ebe|ebu|eup|eud|fco|msb|etc|fbe|scl)$/.test(m[1])
+          if (m && /^(ego|ebe|ebu|eup|eud|emo|fco|msb|etc|fbe|scl)$/.test(m[1])
               && (globalThis.__ggeJcaBot || 0) > (globalThis.__ggeJcaClientT || 0)) {
             globalThis.__ggeCachees = (globalThis.__ggeCachees || 0) + 1; return;
           }

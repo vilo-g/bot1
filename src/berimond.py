@@ -5,7 +5,8 @@ berimond.py : module BERIMOND - la Bataille de Berimond (evenement 3, royaume 10
 Trois parties, chacune cochee ou non dans la page Berimond de l'interface :
   - CAMP : tentes normales et tentes premium (nombre + niveau vise), un niveau pour chaque autre batiment ; le bot pose ce qui
     manque, ameliore, finit avec les passe-temps choisis (gratuit quand le jeu le permet), et agrandit le camp (bois et pierre
-    seulement) quand il n'y a plus de place. Rubis : jamais plus que le total affiche dans la page au moment d'enregistrer ;
+    seulement) quand il n'y a plus de place. Ou bien le bot refait le DESSIN du joueur (camp fictif de l'interface) : chaque
+    batiment a sa place, les batiments deja construits sont deplaces. Rubis : jamais plus que le total affiche dans la page au moment d'enregistrer ;
   - RECHARGE : quand il reste moins de X soldats au camp, envoi des soldats choisis depuis le chateau choisi, jamais plus que la
     place libre annoncee par le jeu, accelere avec les passe-temps choisis ;
   - ATTAQUES : la tour attaquable de la voie choisie (milieu = rubis et points, haut / bas = points), en boucle, puis la suivante
@@ -17,7 +18,7 @@ Messages du jeu (capture du 22/12 + code du jeu) :
   jaa {"PX","PY","KID":10} -> gca du camp : BG sols, BD batiments [wod, id, x, y, sens, secondes faites, etat, ..., cible]
             (etat 4 fini, 2 en construction, 13 en amelioration), scl {"OIDL": -1 libre, -2 bloque, sinon id du batiment}
   ebu {"WID","X","Y","R","PWR":0,"PO":-1,"DOID":-1} pose ; eup {"OID","PWR":0,"PO":-1} ameliore ; ebe {"X","Y","R","CT":1}
-            agrandit (CT 1 = bois et pierre) ; etc {"OID"} ramasse le coffre d'un nouveau terrain ; PWR 1 paierait les ressources
+            agrandit (CT 1 = bois et pierre) ; emo {"OID","X","Y","R"} deplace ou tourne (gratuit, tout de suite) ; etc {"OID"} ramasse le coffre d'un nouveau terrain ; PWR 1 paierait les ressources
             manquantes en rubis : le bot ne l'envoie jamais
   achat en rubis (tente premium...) : 1re reponse code 440 {..., "CC2T": prix} ; renvoyer la demande avec "cmdID" et "CC2T"
   msb {"OID","MST"} passe-temps ; fco {"OID","FS":1} finir gratuitement (le jeu refuse, code 287, si ce n'est pas encore gratuit)
@@ -105,15 +106,27 @@ BATIMENTS = {
     "FactionHuntertent": ((269, 0, 0, 9990, 1200), (7, 0, 0, 15990, 3600), (270, 0, 0, 23990, 6500), (8, 0, 0, 36990, 7200),
                           (271, 0, 0, 55990, 10800)),
 }
+# autres batiments du camp, a un seul niveau : poses et deplaces seulement avec un dessin
+SUPPLEMENTS = {
+    "FactionMaintent": ((233, 3211, 3312, 0, 2900),), "FactionStorage": ((246, 1337, 1389, 0, 3600),),
+    "FactionMarket": ((249, 14789, 15288, 0, 9000),), "FactionGuardpost": ((248, 5485, 5554, 0, 6600),),
+    "FactionArmory": ((336, 0, 0, 990, 900),), "FactionFieldkitchen": ((337, 0, 0, 4990, 1500),),
+    "FactionFlag": ((338, 788, 875, 0, 1800),), "FactionTrainingground": ((339, 1566, 1605, 0, 3000),),
+}
 TENTE, PREMIUM = "FactionUnittent", "FactionPUnittent"
 PLACES = {TENTE: (5, 8, 10, 12, 99, 164, 657, 1641, 3282, 5469), PREMIUM: (8, 12, 16, 20, 141, 234, 938, 2344, 4688, 7813)}   # soldats par niveau
 AUTRES = tuple(n for n in BATIMENTS if n not in (TENTE, PREMIUM))
 NOMS_BATIMENTS = {TENTE: "tente", PREMIUM: "tente premium", "FactionBarracks": "caserne",
                   "FactionUnitCamp": "camp des auxiliaires", "FactionHospital": "hopital", "FactionStable": "ecurie",
-                  "FactionWatchtower": "tour de guet", "FactionHuntertent": "tente de chasse"}
+                  "FactionWatchtower": "tour de guet", "FactionHuntertent": "tente de chasse",
+                  "FactionMaintent": "grande tente", "FactionStorage": "reserve", "FactionMarket": "marche",
+                  "FactionGuardpost": "poste de garde", "FactionArmory": "armurerie (deco)", "FactionFieldkitchen": "cuisine (deco)",
+                  "FactionFlag": "drapeau (deco)", "FactionTrainingground": "terrain d'entrainement (deco)"}
 TAILLES = {n: (5, 10) if n in ("FactionBarracks", "FactionUnitCamp") else (5, 5) for n in BATIMENTS}
-TAILLES_AUTRES = {233: (6, 6), 246: (4, 6), 248: (6, 6), 249: (6, 9), 499: (3, 3), 500: (3, 3), 3211: (5, 5),
-                  336: (3, 3), 337: (4, 5), 338: (3, 3), 339: (4, 5)}
+TAILLES.update({"FactionMaintent": (6, 6), "FactionStorage": (4, 6), "FactionMarket": (6, 9), "FactionGuardpost": (6, 6),
+                "FactionArmory": (3, 3), "FactionFieldkitchen": (4, 5), "FactionFlag": (3, 3), "FactionTrainingground": (4, 5)})
+TAILLES_AUTRES = {499: (3, 3), 500: (3, 3), 3211: (5, 5)}
+NOMBRE_MAX = dict({n: 1 for n in AUTRES}, FactionMaintent=1, FactionMarket=1, FactionStorage=10)     # au plus dans un camp (items.json)
 COFFRES = range(514, 530)      # coffres des nouveaux terrains (4 x 4) : a ramasser, ils prennent de la place
 TAILLE_INCONNUE = (10, 10)     # batiment jamais vu : on lui laisse beaucoup de place plutot que de construire dessus
 SOL_DEPART, SOL_EXTENSION = 200, 201
@@ -131,6 +144,7 @@ LIRE_ETAT = 60                 # s entre deux lectures des soldats et ressources
 LIRE_EVENEMENT = 120
 PAUSE_REFUS_CAMP = 600         # s : construction refusee par le jeu, reessayee plus tard
 ETAPES_CAMP = 10               # actions de construction au plus par passage
+DEPLACEMENTS_MAX = 15          # batiments deplaces au plus d'affilee (dessin), les autres modules passent entre deux
 MIN_RECHARGE = 10              # soldats : en dessous, pas d'envoi (un trajet pour si peu ne sert a rien)
 TRAJET_SOLDATS = 7200          # s : trajet au plus d'un envoi de soldats (1 h 36 vu)
 PAUSES_REFUS = (30, 60, 300, 900)
@@ -150,7 +164,7 @@ def fmt(n):
 def catalogue(chemin=None):
     """{"batiments": {nom: ((numero, bois, pierre, rubis, secondes), ...)}, "extensions": ((bois, pierre), ...), "engins": {numero:
     [effet, valeur, points en plus]}} : tables ci-dessus, mises a jour avec items.json quand il a ces lignes."""
-    res = {"batiments": {n: [list(x) for x in l] for n, l in BATIMENTS.items()}, "extensions": [list(x) for x in EXTENSIONS],
+    res = {"batiments": {n: [list(x) for x in l] for n, l in {**BATIMENTS, **SUPPLEMENTS}.items()}, "extensions": [list(x) for x in EXTENSIONS],
            "engins": {w: [e[0], e[1], e[1] if e[0] == "points" else 0] for w, e in ENGINS.items()}, "tailles": {}}
     try:
         with open(chemin or tours.FICHIER_ITEMS, encoding="utf-8") as f:
@@ -182,6 +196,8 @@ def cout_rubis(camp, etat, cat):
     """Rubis au plus pour atteindre les objectifs. etat : {"tentes": [niveaux], "premium": [niveaux], "batiments": {nom: niveau}}
     d'apres le camp lu par le bot (constructions en cours comptees a leur niveau d'arrivee), ou None : camp vide (le plus cher)."""
     etat = etat if isinstance(etat, dict) else {}
+    if camp.get("mode") == "dessin":
+        return cout_dessin(camp.get("dessin"), etat.get("dessin"), cat)
     total = 0
 
     def monter(nom, de, vers):
@@ -204,6 +220,9 @@ def camp_valide(c, cat=None):
         return False
     if not c["actif"]:
         return True
+    if c.get("mode") == "dessin":
+        return (erreur_dessin(c.get("dessin")) is None and _passes_valides(c.get("passes")) and c.get("depart") in CAMPS_DEPART
+                and entier(c.get("rubis_max")) is not None and c["rubis_max"] >= 0)
     for cle, nom in (("tentes", TENTE), ("premium", PREMIUM)):
         o = c.get(cle)
         if not isinstance(o, dict):
@@ -293,7 +312,12 @@ def nom_soldat(w):
 def resume_config(cfg):
     c, r, a = cfg["camp"], cfg["recharge"], cfg["attaque"]
     lignes = []
-    if c["actif"]:
+    if c["actif"] and c.get("mode") == "dessin":
+        n = niveaux_dessin(c["dessin"])
+        lignes.append("camp : ton dessin, %d batiments (%d tentes, %d premium), %d agrandissement(s)"
+                      % (len(c["dessin"]["batiments"]), len(n.get(TENTE, ())), len(n.get(PREMIUM, ())), len(c["dessin"]["terrains"])))
+        lignes.append("rubis pour le camp : %s au plus ; passe-temps : %s" % (fmt(c["rubis_max"]), texte_passes(c["passes"])))
+    elif c["actif"]:
         o = ["%d %s(s) au niveau %d" % (c[k]["nb"], NOMS_BATIMENTS[n], c[k]["niveau"])
              for k, n in (("tentes", TENTE), ("premium", PREMIUM)) if c[k]["nb"]]
         o += ["%s au niveau %d" % (NOMS_BATIMENTS[n], v) for n, v in c["batiments"].items()]
@@ -360,7 +384,7 @@ def resume_camp(camp, cat):
             res["tentes"].append(n[1])
         elif n[0] == PREMIUM:
             res["premium"].append(n[1])
-        else:
+        elif n[0] in AUTRES:
             res["batiments"][n[0]] = max(n[1], res["batiments"].get(n[0], 0))
     res["tentes"].sort(reverse=True)
     res["premium"].sort(reverse=True)
@@ -475,6 +499,245 @@ class PlusDeSoldats(Exception):
     pass
 
 
+# ============================================================================== le dessin du joueur (camp fictif de l'interface)
+# {"terrains": [[x, y, couche]], "batiments": [[nom, niveau, x, y, sens]], "tailles": {"#numero": [largeur, hauteur]}} ; cases comptees
+# depuis le coin du terrain de depart ; couche 0 : terrain de 10 x 20, 1 : 20 x 10 ; sens 0 ou 1 (tourne). "#numero" : batiment que le
+# bot ne sait pas construire (deco speciale...) : deplace seulement. L'ordre des listes est l'ordre de construction.
+TERRAINS_MAX = len(EXTENSIONS)
+BATIMENTS_DESSIN_MAX = 300
+
+
+def taille_dessin(nom, sens, tailles=None):
+    w, h = TAILLES.get(nom) or (tailles or {}).get(nom) or TAILLE_INCONNUE
+    return (h, w) if sens % 2 else (w, h)
+
+
+def cases_dessin(b, tailles=None, x0=0, y0=0):
+    l, h = taille_dessin(b[0], b[4], tailles)
+    return {(i, j) for i in range(x0 + b[2], x0 + b[2] + l) for j in range(y0 + b[3], y0 + b[3] + h)}
+
+
+def terrains_ordonnes(terrains):
+    """Memes agrandissements, dans un ordre ou le jeu les accepte (chacun touche deja le camp), ou None si c'est impossible."""
+    camp, reste, res = {"sols": [[SOL_DEPART, 0, 0, 0, 0]]}, [tuple(t) for t in terrains], []
+    while reste:
+        possibles = {(x, y, s % 2) for x, y, s in extensions_possibles(camp)}
+        t = next((t for t in reste if t in possibles), None)
+        if t is None:
+            return None
+        reste.remove(t)
+        res.append(list(t))
+        camp["sols"].append([SOL_EXTENSION, 0, *t])
+    return res
+
+
+def erreur_dessin(d):
+    """None si le bot peut faire ce dessin, sinon : "format", "vide", "terrain", "niveau", "nombre", "dehors" ou "chevauche"."""
+    if not isinstance(d, dict) or not isinstance(d.get("terrains"), list) or not isinstance(d.get("batiments"), list):
+        return "format"
+    tailles = d.get("tailles", {})
+    if (not isinstance(tailles, dict) or len(d["batiments"]) > BATIMENTS_DESSIN_MAX or len(d["terrains"]) > TERRAINS_MAX
+            or not all(isinstance(v, list) and len(v) == 2 and all(entier(n) is not None and 1 <= n <= 20 for n in v) for v in tailles.values())
+            or not all(isinstance(t, list) and len(t) == 3 and all(entier(n) is not None and abs(n) <= 60 for n in t) for t in d["terrains"])):
+        return "format"
+    if not d["batiments"]:
+        return "vide"
+    if terrains_ordonnes(d["terrains"]) is None:
+        return "terrain"
+    sol = cases_sol({"sols": [[SOL_DEPART, 0, 0, 0, 0]] + [[SOL_EXTENSION, 0, *t] for t in d["terrains"]]})
+    prises, nombres = set(), {}
+    for b in d["batiments"]:
+        if (not isinstance(b, list) or len(b) != 5 or not isinstance(b[0], str) or not all(entier(n) is not None for n in b[1:])
+                or b[4] not in (0, 1) or not (b[0] in TAILLES or b[0][:1] == "#" and b[0][1:].isdigit() and b[0] in tailles)):
+            return "format"
+        if not 1 <= b[1] <= len(BATIMENTS.get(b[0]) or (0,)):
+            return "niveau"
+        nombres[b[0]] = nombres.get(b[0], 0) + 1
+        if nombres[b[0]] > NOMBRE_MAX.get(b[0], BATIMENTS_DESSIN_MAX):
+            return "nombre"
+        cases = cases_dessin(b, tailles)
+        if not cases <= sol:
+            return "dehors"
+        if cases & prises:
+            return "chevauche"
+        prises |= cases
+    return None
+
+
+def origine(camp):
+    """Coin du terrain de depart (x, y) dans le jeu."""
+    s = next((s for s in camp["sols"] if s[0] == SOL_DEPART), None)
+    return (s[2], s[3]) if s else None
+
+
+def nom_dessin(b, cat):
+    """Batiment du camp lu -> (nom, niveau) dans un dessin."""
+    return niveau_final(b, cat) or ("#%d" % b["wod"], 1)
+
+
+def dessin_du_camp(camp, cat):
+    """Camp lu -> dessin, ou None (terrain de depart inconnu)."""
+    o = origine(camp)
+    if o is None:
+        return None
+    terrains = [[s[2] - o[0], s[3] - o[1], s[4] % 2] for s in camp["sols"] if s[0] == SOL_EXTENSION]
+    bats, tailles = [], {}
+    for b in sorted(camp["batiments"], key=lambda b: b["oid"]):
+        if b["wod"] in COFFRES:
+            continue
+        nom, niveau = nom_dessin(b, cat)
+        if nom[0] == "#":
+            tailles[nom] = list(taille(b["wod"], 0, cat))
+        bats.append([nom, niveau, b["x"] - o[0], b["y"] - o[1], b["sens"] % 2])
+    return {"terrains": terrains_ordonnes(terrains) or terrains, "batiments": bats, "tailles": tailles}
+
+
+def niveaux_dessin(d):
+    """{nom: [niveaux, du plus haut au plus bas]}."""
+    res = {}
+    for b in (d or {}).get("batiments") or []:
+        res.setdefault(b[0], []).append(b[1])
+    return {n: sorted(l, reverse=True) for n, l in res.items()}
+
+
+def cout_dessin(d, vu, cat):
+    """Rubis au plus pour passer du camp vu par le bot (dessin_du_camp, ou None : camp vide) au dessin."""
+    ont, total = niveaux_dessin(vu), 0
+    for nom, vises in niveaux_dessin(d).items():
+        l, siens = cat["batiments"].get(nom, []), ont.get(nom, [])
+        total += sum(sum(x[3] for x in l[(siens[i] if i < len(siens) else 0):n]) for i, n in enumerate(vises))
+    return total
+
+
+def associer(camp, d, cat, paires):
+    """Quel batiment du camp devient quel batiment du dessin -> {oid: rang dans le dessin}. Le moins d'ameliorations a payer d'abord,
+    puis le moins de deplacements. `paires` : choix deja faits, gardes (sinon le bot changerait d'avis en route)."""
+    cibles, (x0, y0) = d["batiments"], origine(camp)
+    bats = {b["oid"]: (b, nom_dessin(b, cat)) for b in camp["batiments"] if b["wod"] not in COFFRES}
+    paires = {o: i for o, i in paires.items() if o in bats and i < len(cibles) and cibles[i][0] == bats[o][1][0]}
+    pris = set(paires.values())
+    for nom in {c[0] for c in cibles}:
+        cumul = [0]
+        for x in cat["batiments"].get(nom, []):
+            cumul.append(cumul[-1] + x[3] * 1000000 + x[1] + x[2])
+        siens = sorted(((n[1], b) for o, (b, n) in bats.items() if n[0] == nom and o not in paires), key=lambda x: (-x[0], x[1]["oid"]))
+        vises = sorted(((c[1], i) for i, c in enumerate(cibles) if c[0] == nom and i not in pris), key=lambda x: (-x[0], x[1]))
+        n = max(len(siens), len(vises))
+        siens, vises = siens + [None] * (n - len(siens)), vises + [None] * (n - len(vises))
+
+        def prix(e, v):
+            return 0 if v is None or nom[0] == "#" else max(0, cumul[v[0]] - (cumul[e[0]] if e else 0))
+
+        def exact(e, v):
+            if e is None or v is None or (e[1]["x"] - x0, e[1]["y"] - y0) != tuple(cibles[v[1]][2:4]):
+                return 0
+            return 2 if e[1]["sens"] % 2 == cibles[v[1]][4] else 1
+        change = True
+        while change:
+            change = False
+            for i in range(n):
+                for j in range(i + 1, n):
+                    a, b = prix(siens[i], vises[i]) + prix(siens[j], vises[j]), prix(siens[i], vises[j]) + prix(siens[j], vises[i])
+                    if b < a or b == a and (exact(siens[i], vises[j]) + exact(siens[j], vises[i])
+                                            > exact(siens[i], vises[i]) + exact(siens[j], vises[j])):
+                        vises[i], vises[j], change = vises[j], vises[i], True
+        paires.update({e[1]["oid"]: v[1] for e, v in zip(siens, vises) if e and v})
+    return paires
+
+
+def _etat_dessin(camp, d, cat, paires):
+    """-> (sol, {case: batiment}, [(rang, batiment du camp ou None, cases visees, batiments qui genent)])."""
+    (x0, y0), sol, occupant = origine(camp), cases_sol(camp), {}
+    for b in camp["batiments"]:
+        l, h = taille(b["wod"], b["sens"], cat)
+        occupant.update({(i, j): b["oid"] for i in range(b["x"], b["x"] + l) for j in range(b["y"], b["y"] + h)})
+    bats, rangs, res = {b["oid"]: b for b in camp["batiments"]}, {i: o for o, i in paires.items()}, []
+    for i, c in enumerate(d["batiments"]):
+        b, zone = bats.get(rangs.get(i)), cases_dessin(c, d.get("tailles"), x0, y0)
+        genes = sorted({occupant[k] for k in zone if k in occupant} - {b["oid"] if b else None})
+        res.append((i, b, zone, [bats[o] for o in genes]))
+    return sol, occupant, res
+
+
+def deplacement_suivant(camp, d, cat, paires, figes=()):
+    """Prochain batiment a deplacer -> (batiment, (x, y, sens), definitif), ou None : tout ce qui peut l'etre est a sa place. Quand deux
+    batiments doivent echanger leur place, celui qui gene est d'abord mis de cote sur une place libre."""
+    (x0, y0), (sol, occupant, etats) = origine(camp), _etat_dessin(camp, d, cat, paires)
+    mobile = lambda b: b["etat"] == FINI and b["oid"] not in figes and b["wod"] not in COFFRES       # noqa: E731
+    a_faire = []
+    for i, b, zone, genes in etats:
+        _, _, x, y, sens = d["batiments"][i]
+        ou = (x0 + x, y0 + y, sens)
+        if not zone <= sol or b is not None and ((b["x"], b["y"], b["sens"] % 2) == ou or not mobile(b)):
+            continue
+        if b is not None and not genes:
+            return b, ou, True
+        if genes and (b is not None or d["batiments"][i][0][0] != "#"):
+            a_faire.append((b, zone, genes))
+    vises = set().union(*(zone for _, _, zone, _ in etats)) if etats else set()
+    for b, zone, genes in a_faire:
+        g = genes[0]
+        if not all(mobile(x) for x in genes):
+            continue
+        libres = {k for k in sol if k not in occupant or occupant[k] == g["oid"]} - zone
+        for permises in (libres - vises, libres)[:2 if b is not None else 1]:      # hors du dessin si possible, sinon juste le temps de l'echange
+            for sens in (g["sens"] % 2, 1 - g["sens"] % 2):
+                l, h = taille(g["wod"], sens, cat)
+                for x, y in sorted(permises, key=lambda k: (k[1], k[0])):
+                    if all((u, v) in permises for u in range(x, x + l) for v in range(y, y + h)):
+                        return g, (x, y, sens), False
+    return None
+
+
+def objectifs_dessin(d, camp, cat, paires):
+    """-> (constructions encore a faire, dans l'ordre du dessin ; ce qui bloque, ou None)."""
+    (x0, y0), (sol, _, etats) = origine(camp), _etat_dessin(camp, d, cat, paires)
+    ont = {(s[2], s[3], s[4] % 2) for s in camp["sols"] if s[0] == SOL_EXTENSION}
+    manquants = [t for t in ((x0 + x, y0 + y, c) for x, y, c in d["terrains"]) if t not in ont]
+    possibles, n = {(x, y, s % 2): (x, y, s) for x, y, s in extensions_possibles(camp)}, nb_extensions(camp)
+    terrain = next((possibles[t] for t in manquants if t in possibles), None)
+    res, bloque = [], None
+    if manquants and (terrain is None or n >= len(cat["extensions"])):
+        bloque = "un agrandissement de ton dessin n'est pas possible dans ton camp : ouvre le camp fictif et repars de ton camp actuel"
+        terrain = None
+
+    def agrandir():
+        if terrain is not None and not any(a["genre"] == "agrandir" for a in res):
+            bois, pierre = cat["extensions"][n]
+            res.append({"genre": "agrandir", "nom": None, "wod": SOL_EXTENSION, "bois": bois, "pierre": pierre, "rubis": 0, "ou": terrain, "numero": n + 1,
+                        "fixe": True})
+    en_trop = mal_places = 0
+    for i, b, zone, genes in etats:
+        nom, niveau, x, y, sens = d["batiments"][i]
+        if b is not None and (b["x"], b["y"], b["sens"] % 2) != (x0 + x, y0 + y, sens):
+            if zone <= sol:
+                mal_places += b["etat"] == FINI
+            else:
+                agrandir()
+        if nom[0] == "#":
+            continue
+        a = None
+        if b is None:
+            if not zone <= sol:
+                agrandir()
+            elif genes:
+                en_trop += 1
+            else:
+                a = {"genre": "poser", "nom": nom, "niveau": 1, "ou": (x0 + x, y0 + y, sens), "fixe": True}
+        elif nom_dessin(b, cat)[1] < niveau and b["etat"] == FINI:
+            a = {"genre": "ameliorer", "nom": nom, "niveau": nom_dessin(b, cat)[1] + 1, "oid": b["oid"]}
+        if a is not None:
+            a["wod"], a["bois"], a["pierre"], a["rubis"], a["duree"] = cat["batiments"][nom][a["niveau"] - 1]
+            res.append(a)
+    agrandir()
+    if en_trop:
+        bloque = bloque or ("%d batiment(s) de ton dessin attendent : des batiments en trop occupent leur place et il n'y a pas d'autre "
+                            "place libre" % en_trop)
+    elif mal_places:
+        bloque = bloque or ("%d batiment(s) pas encore a leur place (deplacement refuse, ou pas assez de place libre pour les echanger)" % mal_places)
+    return res, bloque
+
+
 def construire_attaque(a, aci, pos, tour, camp, effets, types_effets=None, extra=0, extra_sur=None, vagues_base=tours.NB_VAGUES_BASE):
     """Paquet cra du commandant numero `pos` sur une tour [17, x, y, faction, detruite, protecteurs, espion, niveau, ...].
     extra : % de soldats en plus essayes (appris du jeu, refus 313), extra_sur : % deja acceptes (vague pleine = ce plafond-la).
@@ -548,6 +811,7 @@ class ModuleBerimond:
         # camp
         self.prochain_camp, self.gratuit, self.refus_camp, self.refus_places = 0, GRATUITS[0], {}, set()
         self.nb_refus_camp = {}
+        self.paires, self.figes = {}, {}     # dessin : batiment du camp -> rang dans le dessin ; oid -> pas deplacable avant cette heure
         self.travaux, self.besoin, self.camp_lu, self.camp_pret = None, None, None, False
         self.depense, self.rubis_bloques = 0, False
         self.stock_passes, self.passes_refuses = {}, set()
@@ -881,8 +1145,11 @@ class ModuleBerimond:
             self._dire("ouvrir", "camp pas lu (%s) ; nouvel essai dans 1 min." % self._code(rep))
             return None
         self._dire("ouvrir", None)
-        self.camp_lu = dict(resume_camp(camp, self.cat), lu=self.horloge(), extensions=nb_extensions(camp))
+        self._noter_camp(camp)
         return camp
+
+    def _noter_camp(self, camp):
+        self.camp_lu = dict(resume_camp(camp, self.cat), lu=self.horloge(), extensions=nb_extensions(camp), dessin=dessin_du_camp(camp, self.cat))
 
     def _restant(self, b):
         """Secondes de travaux restantes d'un batiment en construction, ou None (batiment que le bot ne connait pas)."""
@@ -893,7 +1160,7 @@ class ModuleBerimond:
         """Travaux en cours : fin gratuite des que le jeu l'accepte, passe-temps choisis avant. -> secondes a attendre (0 : fini)."""
         restant = self._restant(b)
         if restant is None:
-            return 120                                   # construction lancee par le joueur (deco...) : on la laisse finir
+            return 120                                   # batiment inconnu lance par le joueur : on le laisse finir
         if self.simulation:
             return 3600
 
@@ -932,19 +1199,24 @@ class ModuleBerimond:
 
     def _refusee(self, a, t):
         """Construction refusee par le jeu il y a peu (ce batiment, ou toute cette sorte apres 3 refus) ?"""
-        return max(self.refus_camp.get((a["genre"], a["wod"]), 0), self.refus_camp.get(a.get("oid"), 0)) > t
+        return max(self.refus_camp.get((a["genre"], a["wod"]), 0), self.refus_camp.get(a.get("oid"), 0),
+                   self.refus_camp.get(("ou",) + tuple(a["ou"]), 0) if a.get("fixe") else 0) > t
 
     def _choisir(self, camp):
         """Prochaine construction possible maintenant -> action, ou None (self.besoin : ce qu'on attend, ou None si tout est fait)."""
         c, t = self.cfg["camp"], self.horloge()
-        self.besoin, raisons = None, []
-        liste = objectifs(c, camp, self.cat)
-        self.camp_pret = not liste and not any(b["etat"] in (EN_POSE, EN_AMELIORATION) for b in camp["batiments"])
+        self.besoin, raisons, bloque = None, [], None
+        if self._dessin(camp):
+            liste, bloque = objectifs_dessin(c["dessin"], camp, self.cat, self.paires)
+        else:
+            liste = objectifs(c, camp, self.cat)
+        self.camp_pret = not liste and not bloque and not any(b["etat"] in (EN_POSE, EN_AMELIORATION) for b in camp["batiments"])
         for a in liste:
             if self._refusee(a, t):
-                raisons.append(("refus", "%s : refuse par le jeu, reessaye plus tard" % texte_action(a), None))
+                raisons.append(("refus", "%s : refuse par le jeu, reessaye plus tard"
+                                % ("agrandir le camp" if a["genre"] == "agrandir" else texte_action(a)), None))
                 continue
-            if a["genre"] == "poser":
+            if a["genre"] == "poser" and not a.get("fixe"):
                 place = place_libre(camp, a["nom"], self.cat, self.refus_places)
                 if place is None:
                     if not c["agrandir"]:
@@ -975,6 +1247,8 @@ class ModuleBerimond:
                                 % (quoi, fmt(a["bois"]), fmt(a["pierre"]), fmt(camp["bois"]), fmt(camp["pierre"])), (a["bois"], a["pierre"])))
                 continue
             return a
+        if bloque:
+            raisons.append(("dessin", bloque, None))
         if raisons:
             manque = [r for r in raisons if r[0] == "ressources"]
             self.besoin = {"texte": (manque or raisons)[0][1], "ressources": min((r[2] for r in manque), default=None)}
@@ -1018,7 +1292,9 @@ class ModuleBerimond:
             self._noter("CAMP : %s%s." % (quoi, " (%s sur %s rubis permis)" % (fmt(self.depense), fmt(self.cfg["camp"]["rubis_max"])) if a["rubis"] else ""))
             self._sauver()
             return True
-        if a["genre"] in ("agrandir", "poser") and rep and len(self.refus_places) < 200:
+        if a.get("fixe"):
+            self.refus_camp[("ou",) + tuple(a["ou"])] = self.horloge() + PAUSE_REFUS_CAMP     # dessin : pas d'autre place possible
+        elif a["genre"] in ("agrandir", "poser") and rep and len(self.refus_places) < 200:
             self.refus_places.add(tuple(a["ou"]))         # place refusee : une autre la prochaine fois
         cle, t = (a["genre"], a["wod"]), self.horloge()
         if a.get("oid"):
@@ -1028,6 +1304,44 @@ class ModuleBerimond:
             self.refus_camp[cle] = t + PAUSE_REFUS_CAMP
         self._noter("   construction refusee par le jeu (%s) : %s." % (self._code(rep), quoi))
         return False
+
+    def _dessin(self, camp):
+        """Le bot refait-il un dessin ? (et a-t-on de quoi : terrain de depart connu)"""
+        return self.cfg["camp"].get("mode") == "dessin" and origine(camp) is not None
+
+    async def _ranger(self, camp):
+        """Dessin : met les batiments deja construits a leur place (gratuit et immediat). -> False s'il en reste pour le prochain passage."""
+        d, t, n, refus = self.cfg["camp"]["dessin"], self.horloge(), 0, []
+        if self.figes.get(None, 0) > t:                   # le jeu n'a pas repondu tout a l'heure : le reste du camp continue
+            self.paires = associer(camp, d, self.cat, self.paires)
+            return True
+        while True:
+            self.paires = associer(camp, d, self.cat, self.paires)
+            suivant = deplacement_suivant(camp, d, self.cat, self.paires, {o for o, h in self.figes.items() if h > t})
+            if suivant is None or n >= DEPLACEMENTS_MAX or self._arret_demande():
+                break
+            b, (x, y, sens), _ = suivant
+            if self.simulation:
+                self._dire("ranger", "[SIMULATION] CAMP : batiments a deplacer selon ton dessin.")
+                suivant = None
+                break
+            rep = await self._demander("emo", {"OID": b["oid"], "X": x, "Y": y, "R": sens}, delai=15)
+            if not rep or rep[1] != 0:
+                self.figes[b["oid"] if rep else None] = t + PAUSE_REFUS_CAMP
+                refus.append(self._code(rep))
+                if not rep:
+                    break                                 # pas de reponse : le camp est relu avant de continuer
+                continue
+            b.update(x=x, y=y, sens=sens)
+            n += 1
+        if n:
+            self._noter("CAMP : %d batiment(s) deplace(s) selon ton dessin." % n)
+            self._noter_camp(camp)
+        if refus:
+            self._dire("refus ranger", "CAMP : %d deplacement(s) refuse(s) par le jeu (%s), reessaye toutes les 10 minutes." % (len(refus), refus[-1]))
+        elif suivant is None and not any(h > t for h in self.figes.values()):
+            self._dire("refus ranger", None)
+        return suivant is None
 
     async def _construire_camp(self):
         """Un passage au camp : coffres ramasses, travaux finis, constructions suivantes. Fixe self.prochain_camp."""
@@ -1044,6 +1358,9 @@ class ModuleBerimond:
                 if not rep or rep[1] != 0:
                     self.refus_places.add(("coffre", coffre["oid"]))
                 continue
+            if self._dessin(camp) and not await self._ranger(camp):
+                self.prochain_camp = self.horloge() + 1
+                return
             attentes, refait = [], False
             for b in camp["batiments"]:
                 if b["etat"] in (EN_POSE, EN_AMELIORATION):

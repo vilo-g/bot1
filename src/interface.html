@@ -277,6 +277,31 @@ input.faux{border-color:var(--err)}
 .recrue b{flex:1;font-weight:500}
 .recrue img{width:40px;height:40px;object-fit:contain;flex:none;background:#fff;border-radius:8px;padding:2px}
 .carte-be{display:grid;gap:16px}.carte-be>.aide{margin:0}   /* page Berimond : lignes espacees */
+/* camp fictif de Bérimond */
+.cf-fond{padding:12px}.modal.cf-modal{max-width:1500px;height:100%;max-height:none;display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:12px;padding:16px 18px;overflow:hidden}
+.cf-modal .tete-modal{margin:0}.cf-modal .aide{margin:0}
+.cf-corps{display:grid;grid-template-columns:270px minmax(0,1fr);gap:14px;min-height:0}
+.cf-cote{display:grid;grid-template-rows:auto minmax(0,1fr);gap:10px;min-height:0}.cf-cote .segment{display:flex}.cf-cote .segment button{flex:1;text-align:center;padding:6px 4px}
+.cf-palette{overflow:auto;display:grid;gap:8px;align-content:start;padding-right:4px}
+.cf-carte{all:unset;box-sizing:border-box;cursor:pointer;display:flex;gap:10px;align-items:center;padding:8px;border:1px solid var(--line2);border-radius:11px;background:var(--panel2)}
+.cf-carte:hover{border-color:var(--accent)}.cf-carte.on{border-color:var(--accent);background:var(--accentbg)}.cf-carte:disabled{opacity:.5;cursor:default;border-color:var(--line2)}
+.cf-carte:focus-visible,.cf-canvas:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.cf-img{flex:none;width:72px;height:56px;display:grid;place-items:center;border-radius:8px;background:#5d7a44}.cf-img img{max-width:68px;max-height:52px}
+.cf-infos{min-width:0}.cf-infos b,.cf-infos small{display:block;color:var(--text)}.cf-infos b{font-size:13.5px}.cf-infos small{font-size:11.5px;color:var(--muted)}.cf-infos small.pris{color:var(--accent)}
+.cf-scene{display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:10px;min-height:0;min-width:0}
+.cf-outils,.cf-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.bouton.petit{padding:6px 11px;font-size:12.5px;border-radius:8px}.bouton.petit.on{background:var(--accent);border-color:var(--accent);color:#1b1206}
+.cf-coche{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:#c2c9d6;cursor:pointer}.cf-coche input{accent-color:var(--accent);width:auto;margin:0}.cf-zoom{margin-left:auto;display:flex;gap:6px}
+.cf-cadre{position:relative;min-height:0;border:1px solid var(--line2);border-radius:12px;overflow:hidden;background:#2c3a2a}
+.cf-canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
+.cf-mot{position:absolute;left:50%;top:10px;transform:translateX(-50%);max-width:92%;padding:6px 12px;border-radius:8px;background:rgba(15,17,22,.86);color:var(--text);font-size:12.5px;pointer-events:none}.cf-mot:empty{display:none}.cf-mot.err{color:#ff8e7e}
+.cf-reglages{display:flex;flex-wrap:wrap;gap:12px;align-items:center;min-height:66px}.cf-nom{font-size:14px;min-width:150px}.cf-nom small{display:block;font-weight:400;color:var(--muted);font-size:12px}.cf-niveau{min-width:230px}
+.cf-pied{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;border-top:1px solid var(--line2);padding-top:12px}.cf-totaux{display:flex;gap:18px;flex-wrap:wrap}
+.cf-total b,.cf-total small{display:block}.cf-total b{font-size:16px;font-variant-numeric:tabular-nums}.cf-total small{font-size:11.5px;color:var(--muted)}.cf-total.rubis b{color:#ff8e7e}
+.cf-notes{flex:1;min-width:200px}.cf-notes .aide{font-size:12px}.cf-sortie{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-left:auto}
+.cf-apercu{all:unset;box-sizing:border-box;cursor:pointer;position:relative;display:block;height:260px;border:1px solid var(--line2);border-radius:12px;overflow:hidden;background:#2c3a2a}.cf-apercu:hover,.cf-apercu:focus-visible{border-color:var(--accent)}
+.cf-apercu canvas{position:absolute;inset:0;width:100%;height:100%}.cf-apercu span{position:absolute;left:12px;bottom:12px}
+@media (max-width:820px){.cf-fond{padding:0}.modal.cf-modal{border-radius:0;padding:10px;gap:8px;overflow:auto;grid-template-rows:auto auto auto}.cf-corps{grid-template-columns:minmax(0,1fr)}.cf-palette{grid-auto-flow:column;grid-auto-columns:200px;overflow-x:auto;padding-bottom:4px}
+  .cf-cadre{height:56vh}.cf-zoom{margin-left:0}.cf-total b{font-size:14px}}
 .choix-passes{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
 .engins-ev{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(270px,100%),1fr));gap:12px}
 .bloc-engins{border:1px solid var(--line2);border-radius:12px;padding:12px 14px;background:var(--panel2);display:grid;gap:8px;align-content:start}
@@ -1021,7 +1046,7 @@ function choixCotes(valeur, choisir){
   return el("div",{style:"display:flex;gap:10px;align-items:center;flex-wrap:wrap"}, boite, aide);
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
-const VERSION = "2026-12-22-berimond2";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2026-12-22-berimond3";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
 const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null, berimond:null};      // formulaires en cours
 const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false, berimond:false};
@@ -1388,6 +1413,7 @@ const BON_A_SAVOIR = [
     ["", "Pendant le canto, recrutement, achats, matériaux et transferts continuent. Les nouveaux soldats restent au château."]]],
   ["Bérimond", false, [
     ["", "Le bot fait tout dans l'ordre : il recharge le camp en soldats, attaque, puis construit entre deux attaques."],
+    ["Camp fictif : ", "dans la partie Camp, choisis « Avec mon dessin » pour poser tes bâtiments comme dans le jeu. Le bot déplace ceux qui sont déjà construits, puis fait le reste dans l'ordre où tu les as posés. Il ne démolit rien. Pour changer une place, change le dessin : sinon il la remet comme dans le dessin."],
     ["Rubis : ", "seulement pour les bâtiments que tu choisis, jamais plus que le total affiché quand tu enregistres. Si tu changes un niveau, le total est recalculé."],
     ["Bois et pierre : ", "ce sont ceux du camp. S'il en manque, le bot attend : les attaques en rapportent."],
     ["Nourriture : ", "tes soldats mangent aussi à Bérimond, et les soldats à l'hydromel ont besoin d'hydromel au camp. Le bot te prévient dans le journal quand il reste moins de 2 h, mais n'en envoie pas."],
@@ -2963,7 +2989,7 @@ const CAMPS_BE = [[0,"Je le choisis moi-même"], [1,"900 bois et pierre"], [2,"9
 function etatBerimond(c){ c = copie(c) || {}; const camp = c.camp || {}, r = c.recharge || {}, a = c.attaque || {}, g = a.engins || {};
   const tente = o => ({nb: o && o.nb ? String(o.nb) : "", niveau: (o && o.niveau) || 0});
   const cases = (l, n) => Array.from({length:n}, (_, i) => l && l[i] ? [l[i][0], String(l[i][1])] : [0, ""]);
-  return {camp:{actif: !!camp.actif, tentes: tente(camp.tentes), premium: tente(camp.premium), batiments: {...(camp.batiments || {})}, agrandir: camp.agrandir !== false,
+  return {camp:{actif: !!camp.actif, mode: camp.mode === "dessin" ? "dessin" : "nombre", dessin: camp.dessin || null, tentes: tente(camp.tentes), premium: tente(camp.premium), batiments: {...(camp.batiments || {})}, agrandir: camp.agrandir !== false,
                 passes: Array.isArray(camp.passes) ? camp.passes : ["MS5","MS4","MS3"], depart: camp.depart || 0},
     recharge:{actif: !!r.actif, depart: r.depart || "principal", soldats: r.soldats || [], seuil: r.seuil != null ? String(r.seuil) : "", passes: Array.isArray(r.passes) ? r.passes : ["MS5","MS4","MS3"]},
     attaque:{actif: !!a.actif, commandants: cmdTexte(a.commandants), voie: a.voie || "milieu", cotes: codeCotes(a.cotes || "LMR") || "LMR", soldats: a.soldats || [], vagues: String(a.vagues ?? 3), vagues_engins: String(a.vagues_engins ?? 1),
@@ -2974,6 +3000,7 @@ const infoBe = () => (serveur && serveur.berimond) || {};
 const prixBe = (nom, de, vers) => ((infoBe().batiments || {})[nom] || []).slice(de, vers).reduce((t, l) => t + l[3], 0);
 // rubis au plus pour les objectifs du camp : même calcul que berimond.cout_rubis (camp vu par le bot, sinon camp vide)
 function rubisBe(c){
+  if(c.mode === "dessin") return c.dessin ? coutDessin(c.dessin).rubis : 0;
   const vu = infoBe().camp || {}; let total = 0;
   for(const [cle, nom] of [["tentes","FactionUnittent"], ["premium","FactionPUnittent"]]){
     const nb = Math.min(infoBe().tentes_max || 100, Math.max(0, parseInt(c[cle].nb, 10) || 0)), niv = +c[cle].niveau;
@@ -2985,6 +3012,290 @@ function rubisBe(c){
   return total;
 }
 const niveauxTxt = l => { const n = {}; l.forEach(x => n[x] = (n[x] || 0) + 1); return Object.keys(n).sort((a, b) => b - a).map(k => n[k] + " × niv. " + k).join(", "); };
+/* ---- camp fictif : le joueur pose les bâtiments comme dans le jeu, le bot refait le même camp
+   dessin = {terrains:[[x, y, couché]], batiments:[[nom, niveau, x, y, sens]], tailles:{"#n":[l, h]}}, cases comptées depuis le terrain de départ (berimond.py) */
+const famBe = nom => (infoBe().familles || []).find(f => f.nom === nom);
+const titreBe = nom => (famBe(nom) || {titre:"Autre bâtiment (n° " + nom.slice(1) + ")"}).titre;
+const nivMaxBe = nom => ((infoBe().batiments || {})[nom] || [0]).length;
+const cleCase = (x, y) => (x + 500) * 1000 + y + 500;
+const dessinVide = () => ({terrains:[], batiments:[], tailles:{}});
+const dessinReel = () => (infoBe().camp || {}).dessin || null;
+const solBe = t => t[2] ? [20, 10] : [10, 20];
+const memeSol = (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
+function tailleBe(d, nom, sens){ const f = famBe(nom), [l, h] = f ? f.taille : (d.tailles || {})[nom] || [5, 5]; return sens % 2 ? [h, l] : [l, h]; }
+function casesSolBe(d){
+  const s = new Set();
+  for(const [x0, y0, l, h] of [[0, 0, 20, 20], ...d.terrains.map(t => [t[0], t[1], ...solBe(t)])]) for(let x = x0; x < x0 + l; x++) for(let y = y0; y < y0 + h; y++) s.add(cleCase(x, y));
+  return s;
+}
+function casesPrisesBe(d){
+  const m = new Map();
+  d.batiments.forEach((b, i) => { const [l, h] = tailleBe(d, b[0], b[4]); for(let x = b[2]; x < b[2] + l; x++) for(let y = b[3]; y < b[3] + h; y++) m.set(cleCase(x, y), i); });
+  return m;
+}
+// agrandissements proposés par le jeu : même calcul que berimond.extensions_possibles
+function agrandissementsBe(d){
+  const sol = casesSolBe(d), a = (x, y) => sol.has(cleCase(x, y)), res = [];
+  const libre = (x, y, c) => { const [l, h] = solBe([x, y, c]); for(let i = x; i < x + l; i++) for(let j = y; j < y + h; j++) if(a(i, j)) return false; return true; };
+  if(d.terrains.length >= (infoBe().extensions || []).length) return res;
+  for(let x = -20; x < 40; x += 20) for(let y = -20; y < 40; y += 10) if((a(x, y - 1) && a(x + 19, y - 1) || a(x, y + 11) && a(x + 19, y + 11)) && libre(x, y, 1)) res.push([x, y, 1]);
+  for(let y = -20; y < 40; y += 20) for(let x = -20; x < 40; x += 10) if((a(x - 1, y) && a(x - 1, y + 19) || a(x + 11, y) && a(x + 11, y + 19)) && libre(x, y, 0)) res.push([x, y, 0]);
+  return res;
+}
+// chaque agrandissement touche-t-il le camp au moment où il est acheté ? (sinon le jeu le refuse)
+function terrainsPossibles(terrains){
+  const d = {...dessinVide()}, reste = [...terrains];
+  while(reste.length){ const p = agrandissementsBe(d), i = reste.findIndex(t => p.some(q => memeSol(t, q))); if(i < 0) return false; d.terrains.push(reste.splice(i, 1)[0]); }
+  return true;
+}
+const niveauxBe = d => { const n = {}; for(const b of (d || {}).batiments || []) (n[b[0]] = n[b[0]] || []).push(b[1]); for(const l of Object.values(n)) l.sort((x, y) => y - x); return n; };
+// ce qu'il reste à payer pour passer du camp vu par le bot au dessin : même calcul que berimond.cout_dessin
+function coutDessin(d){
+  const vu = dessinReel(), ont = niveauxBe(vu), t = {bois:0, pierre:0, rubis:0, enTrop:0}, vises = niveauxBe(d);
+  for(const [nom, l] of Object.entries(vises)) l.forEach((niv, i) => { for(const x of ((infoBe().batiments || {})[nom] || []).slice((ont[nom] || [])[i] || 0, niv)){ t.bois += x[1]; t.pierre += x[2]; t.rubis += x[3]; } });
+  for(const [nom, l] of Object.entries(ont)) t.enTrop += Math.max(0, l.length - (vises[nom] || []).length);
+  for(const [b, p] of (infoBe().extensions || []).slice(vu ? vu.terrains.length : 0, d.terrains.length)){ t.bois += b; t.pierre += p; }
+  t.soldats = d.batiments.reduce((s, b) => s + (((infoBe().places || {})[b[0]] || [])[b[1] - 1] || 0), 0);
+  return t;
+}
+// terrains déjà achetés dans le jeu : toujours dans le dessin ; en double avec un terrain prévu, c'est le vrai qui reste
+function avecTerrainsReels(d){
+  const vu = dessinReel(); if(!vu) return d;
+  const reels = casesSolBe(vu), touche = t => { const [l, h] = solBe(t); for(let x = t[0]; x < t[0] + l; x++) for(let y = t[1]; y < t[1] + h; y++) if(reels.has(cleCase(x, y))) return true; return false; };
+  const autres = d.terrains.filter(t => !touche(t)), terrains = [...copie(vu.terrains), ...autres];
+  return {...d, terrains: terrainsPossibles(terrains) ? terrains : copie(vu.terrains)};
+}
+
+/* images : petites, chargées une fois ; la transparence sert à savoir si tu cliques sur le bâtiment ou à côté */
+const imagesBe = new Map();
+function imageBe(nom, niveau, pret){
+  const l = (famBe(nom) || {}).images || [], choix = [...l].reverse().find(([n]) => n <= niveau) || l[0]; if(!choix) return null;
+  let o = imagesBe.get(choix[1]);
+  if(!o){ o = {img:new Image(), pret:false, attente:new Set()}; imagesBe.set(choix[1], o);
+    o.img.onload = () => { const c = document.createElement("canvas"); c.width = o.img.naturalWidth; c.height = o.img.naturalHeight; const x = c.getContext("2d", {willReadFrequently:true});
+      x.drawImage(o.img, 0, 0); o.alpha = x.getImageData(0, 0, c.width, c.height).data; o.pret = true; o.attente.forEach(f => f()); o.attente.clear(); };
+    o.img.src = "/" + choix[1]; }
+  if(!o.pret && pret) o.attente.add(pret);
+  return o.pret ? o : null;
+}
+const TX = 20, TY = 10;                              // demi-case en pixels, à l'échelle des images
+const ecranBe = (x, y) => [(x - y) * TX, (x + y) * TY];
+// du fond vers l'avant : un bâtiment entièrement derrière un autre est dessiné avant lui
+function ordreBe(l){
+  const res = [], etats = new Map(), derriere = (a, b) => (a.x + a.l <= b.x || a.y + a.h <= b.y) && !(b.x + b.l <= a.x || b.y + b.h <= a.y);
+  const visiter = o => { if(etats.has(o)) return; etats.set(o, 1); for(const p of l) if(p !== o && derriere(p, o)) visiter(p); res.push(o); };
+  [...l].sort((a, b) => a.x + a.y - b.x - b.y).forEach(visiter); return res;
+}
+const objetsBe = d => ordreBe(d.batiments.map((b, i) => { const [l, h] = tailleBe(d, b[0], b[4]); return {i, nom:b[0], niveau:b[1], x:b[2], y:b[3], sens:b[4], l, h}; }));
+const losange = (c, x, y, l, h) => { c.beginPath(); [[x, y], [x + l, y], [x + l, y + h], [x, y + h]].forEach(([a, b], i) => { const p = ecranBe(a, b); i ? c.lineTo(...p) : c.moveTo(...p); }); c.closePath(); };
+const milieuBe = o => [(2 * o.x + o.l - 2 * o.y - o.h) * TX / 2, (2 * o.x + o.l + 2 * o.y + o.h) * TY / 2, (o.x + o.l + o.y + o.h) * TY];   // milieu et bas du losange
+const COUL_BE = {FactionUnittent:"#d9b45a", FactionPUnittent:"#c76fc0"};
+function dessinerObjetBe(c, o, vue, pret){
+  const [mx, my, bas] = milieuBe(o), im = vue.plat ? null : imageBe(o.nom, o.niveau, pret);
+  if(im){ c.save(); c.translate(mx, bas); if(o.sens % 2) c.scale(-1, 1); c.drawImage(im.img, -im.img.naturalWidth / 2, -im.img.naturalHeight); c.restore(); }
+  else{ losange(c, o.x + .15, o.y + .15, o.l - .3, o.h - .3); c.fillStyle = COUL_BE[o.nom] || ((famBe(o.nom) || {}).groupe === "Décorations" ? "#6fa8c7" : famBe(o.nom) ? "#b9794f" : "#808a99"); c.fill(); }
+  if(vue.plat && vue.noms){ c.fillStyle = "#14100a"; c.font = "600 11px system-ui,sans-serif"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(titreBe(o.nom).split(" ").filter(m => !/^(des?|d')/.test(m)).slice(0, 2).join(" "), mx, my - 7); }
+}
+function etiquetteBe(c, o, z){
+  if(nivMaxBe(o.nom) < 2) return;
+  const [mx, , bas] = milieuBe(o), t = Math.min(30, Math.max(13, 12 / z)); c.font = "700 " + t + "px system-ui,sans-serif"; const l = c.measureText(o.niveau).width + t * .8, h = t * 1.35;      // lisible même de loin
+  c.fillStyle = "rgba(15,17,22,.86)"; c.beginPath(); c.roundRect(mx - l / 2, bas - 7 - h, l, h, t * .4); c.fill();
+  c.fillStyle = "#f3d28f"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(o.niveau, mx, bas - 6.5 - h / 2);
+}
+function dessinerSolBe(c, d, grille){
+  const vu = dessinReel(), reel = t => vu && vu.terrains.some(q => memeSol(t, q));
+  for(const [t, prevu] of [[[0, 0, 20, 20], false], ...d.terrains.map(t => [[t[0], t[1], ...solBe(t)], !!vu && !reel(t)])]){
+    losange(c, ...t); c.fillStyle = prevu ? "#8b8a4c" : "#6f8f4e"; c.fill();
+    if(grille){ for(const [pas, coul, trait] of [[1, "rgba(20,30,10,.34)", .8], [5, "rgba(240,245,225,.5)", 1.5]]){ c.strokeStyle = coul; c.lineWidth = trait; c.beginPath();
+      for(let x = t[0]; x <= t[0] + t[2]; x++) if(!(x % pas)){ c.moveTo(...ecranBe(x, t[1])); c.lineTo(...ecranBe(x, t[1] + t[3])); }
+      for(let y = t[1]; y <= t[1] + t[3]; y++) if(!(y % pas)){ c.moveTo(...ecranBe(t[0], y)); c.lineTo(...ecranBe(t[0] + t[2], y)); }
+      c.stroke(); } }
+    losange(c, ...t); c.strokeStyle = prevu ? "#e3a94e" : "rgba(235,240,220,.55)"; c.lineWidth = prevu ? 2 : 1.2; c.setLineDash(prevu ? [7, 5] : []); c.stroke(); c.setLineDash([]);
+  }
+}
+// cadre le camp entier dans un canvas -> [échelle, décalage x, décalage y]
+function cadrerBe(d, l, h, marge, plus = []){
+  let x1 = 1e9, y1 = 1e9, x2 = -1e9, y2 = -1e9;
+  for(const [x, y, a, b] of [[0, 0, 20, 20], ...[...d.terrains, ...plus].map(t => [t[0], t[1], ...solBe(t)])]) for(const p of [[x, y], [x + a, y], [x + a, y + b], [x, y + b]]){ const [u, v] = ecranBe(...p); x1 = Math.min(x1, u); x2 = Math.max(x2, u); y1 = Math.min(y1, v); y2 = Math.max(y2, v); }
+  y1 -= 60; const z = Math.min((l - 2 * marge) / (x2 - x1), (h - 2 * marge) / (y2 - y1), 1.6);
+  return [z, l / 2 - z * (x1 + x2) / 2, h / 2 - z * (y1 + y2) / 2];
+}
+function preparerCanvas(cv){
+  const r = cv.getBoundingClientRect(), k = window.devicePixelRatio || 1, l = Math.max(1, r.width), h = Math.max(1, r.height);
+  if(cv.width !== Math.round(l * k) || cv.height !== Math.round(h * k)){ cv.width = Math.round(l * k); cv.height = Math.round(h * k); }
+  const c = cv.getContext("2d"); c.setTransform(k, 0, 0, k, 0, 0); c.clearRect(0, 0, l, h); return [c, l, h, k];
+}
+function apercuBe(cv, d){
+  if(!cv.isConnected) return;
+  const [c, l, h, k] = preparerCanvas(cv), [z, dx, dy] = cadrerBe(d, l, h, 12); c.setTransform(k * z, 0, 0, k * z, k * dx, k * dy);
+  const encore = cv.encore || (cv.encore = () => apercuBe(cv, d));      // une seule fonction par canvas : redessiné une fois par image chargée
+  dessinerSolBe(c, d, false); for(const o of objetsBe(d)) dessinerObjetBe(c, o, {}, encore);
+}
+
+function ouvrirCampFictif(depart, garder){
+  const info = infoBe(), reel = dessinReel();
+  let d = avecTerrainsReels(copie(depart)); d.tailles = {...(reel || {}).tailles, ...d.tailles};
+  const initial = JSON.stringify(d), avant = [], niveaux = {};           // niveaux : niveau choisi pour la prochaine pose, par bâtiment
+  let main = null, choisi = -1, survol = null, glisse = null, outil = "poser", groupe = "Soldats", vue = {z:1, x:0, y:0, plat:false, noms:true}, aligner = true, cadre = false, demande = false;
+  let sol = null, prises = null, objets = [], agr = [], mot = null;
+
+  const lire = () => { sol = casesSolBe(d); prises = casesPrisesBe(d); objets = objetsBe(d); agr = agrandissementsBe(d); };
+  const garderAvant = () => { avant.push(JSON.stringify(d)); if(avant.length > 200) avant.shift(); };
+  const change = () => { lire(); panneau(); peindre(); };
+  const dire = (texte, genre) => { mot = texte ? [texte, genre] : null; message.className = "cf-mot" + (genre ? " " + genre : ""); message.textContent = texte || ""; };
+  const compte = nom => d.batiments.filter(b => b[0] === nom).length;
+  const restePour = nom => { const f = famBe(nom); return !f ? 0 : f.max == null ? Infinity : f.max - compte(nom); };
+  // la place demandée est-elle bonne ? sauf = bâtiment en train d'être déplacé
+  const placeOk = (nom, x, y, sens, sauf) => { const [l, h] = tailleBe(d, nom, sens);
+    for(let i = x; i < x + l; i++) for(let j = y; j < y + h; j++){ const k = cleCase(i, j); if(!sol.has(k) || (prises.has(k) && prises.get(k) !== sauf)) return false; } return true; };
+  const versCase = e => { const r = cv.getBoundingClientRect(), u = (e.clientX - r.left - vue.x) / vue.z, v = (e.clientY - r.top - vue.y) / vue.z; return {u, v, x:(u / TX + v / TY) / 2, y:(v / TY - u / TX) / 2}; };
+  // coin du bâtiment tenu au milieu de la souris, calé sur les cases (ou sur les carrés de 5)
+  const poseSous = (p, nom, sens, dec) => { const [l, h] = tailleBe(d, nom, sens), x = p.x - (dec ? dec[0] : l / 2), y = p.y - (dec ? dec[1] : h / 2), pas = aligner && l % 5 === 0 && h % 5 === 0 ? 5 : 1;
+    return [Math.round(x / pas) * pas, Math.round(y / pas) * pas]; };
+  const sous = p => {                                 // bâtiment sous la souris : celui de devant d'abord, image comprise
+    for(let k = objets.length - 1; k >= 0; k--){ const o = objets[k];
+      if(p.x >= o.x && p.x < o.x + o.l && p.y >= o.y && p.y < o.y + o.h) return o.i;
+      const im = vue.plat ? null : imageBe(o.nom, o.niveau); if(!im) continue;
+      const [mx, , bas] = milieuBe(o), L = im.img.naturalWidth, H = im.img.naturalHeight; let a = Math.floor(p.u - mx + L / 2); const b = Math.floor(p.v - bas + H); if(o.sens % 2) a = L - 1 - a;
+      if(a >= 0 && b >= 0 && a < L && b < H && im.alpha[(b * L + a) * 4 + 3] > 90) return o.i; }
+    return -1; };
+  const terrainSous = p => { let m = null, dist = 1e9; for(const t of agr){ const [l, h] = solBe(t); if(p.x < t[0] || p.x >= t[0] + l || p.y < t[1] || p.y >= t[1] + h) continue; const q = Math.hypot(p.x - t[0] - l / 2, p.y - t[1] - h / 2); if(q < dist){ dist = q; m = t; } } return m; };
+  const terrainPose = p => d.terrains.findIndex(t => { const [l, h] = solBe(t); return p.x >= t[0] && p.x < t[0] + l && p.y >= t[1] && p.y < t[1] + h; });
+
+  /* --- gestes */
+  const prendre = nom => { choisi = -1; if(main && main.nom === nom){ main = null; change(); return; }
+    if(restePour(nom) <= 0){ dire("Tu en as déjà le maximum : " + titreBe(nom) + ".", "err"); return; }
+    outil = "poser"; main = {nom, niveau:niveaux[nom] || 1, sens:0}; dire("Clique sur le camp pour poser. R tourne, Échap lâche."); change(); };
+  const poser = p => { const [x, y] = poseSous(p, main.nom, main.sens);
+    if(!placeOk(main.nom, x, y, main.sens)){ dire("Pas la place ici : " + titreBe(main.nom) + ".", "err"); return; }
+    garderAvant(); d.batiments.push([main.nom, main.niveau, x, y, main.sens]);
+    if(restePour(main.nom) <= 0){ main = null; choisi = d.batiments.length - 1; dire(""); } else dire("Posé. Clique encore pour en mettre un autre, Échap pour lâcher.");
+    change(); };
+  const tourner = () => {
+    if(main){ main.sens = 1 - main.sens; peindre(); return; }
+    if(choisi < 0) return; const b = d.batiments[choisi], [l, h] = tailleBe(d, b[0], b[4]);
+    // sur place, sinon autour du même milieu, sinon la place libre la plus proche
+    const essais = [[b[2], b[3]]], cx = b[2] + (l - h) / 2, cy = b[3] + (h - l) / 2;
+    for(let r = 0; r <= 5; r++) for(let i = -r; i <= r; i++) for(let j = -r; j <= r; j++) if(Math.max(Math.abs(i), Math.abs(j)) === r) essais.push([Math.round(cx) + i, Math.round(cy) + j]);
+    const ok = essais.find(([x, y]) => placeOk(b[0], x, y, 1 - b[4], choisi));
+    if(!ok){ dire("Pas la place de le tourner ici.", "err"); return; }
+    garderAvant(); b[2] = ok[0]; b[3] = ok[1]; b[4] = 1 - b[4]; dire(""); change(); };
+  const retirer = () => { if(choisi < 0) return; garderAvant(); const [b] = d.batiments.splice(choisi, 1); choisi = -1; dire(titreBe(b[0]) + " retiré du dessin."); change(); };
+  const defaire = () => { if(!avant.length) return; d = JSON.parse(avant.pop()); choisi = -1; dire(""); change(); };
+  const mettreNiveau = v => { const b = main || d.batiments[choisi]; if(!b) return; if(main){ main.niveau = v; } else { garderAvant(); b[1] = v; } niveaux[main ? main.nom : b[0]] = v; change(); };
+  const clicTerrain = p => { const t = terrainSous(p);
+    if(t){ garderAvant(); d.terrains.push(t); dire("Agrandissement ajouté."); change(); return; }
+    const i = terrainPose(p); if(i < 0) return;
+    const q = d.terrains[i], [l, h] = solBe(q);
+    if(reel && reel.terrains.some(r => memeSol(r, q))) return dire("Ce terrain est déjà acheté dans le jeu : il reste.", "err");
+    if(d.batiments.some(b => { const [a, c] = tailleBe(d, b[0], b[4]); return b[2] < q[0] + l && b[2] + a > q[0] && b[3] < q[1] + h && b[3] + c > q[1]; })) return dire("Enlève d'abord les bâtiments posés sur ce terrain.", "err");
+    const reste = d.terrains.filter((_, k) => k !== i);
+    if(!terrainsPossibles(reste)) return dire("Un autre agrandissement est accroché à celui-ci : enlève l'autre d'abord.", "err");
+    garderAvant(); d.terrains = reste; dire("Agrandissement enlevé."); change(); };
+
+  /* --- dessin */
+  const peindre = () => { if(demande) return; demande = true; requestAnimationFrame(() => { demande = false; if(fond.isConnected) tout(); }); };
+  const tout = () => {
+    const [c, l, h, k] = preparerCanvas(cv); if(!cadre){ [vue.z, vue.x, vue.y] = cadrerBe(d, l, h, 30, outil === "terrain" ? agr : []); cadre = true; }
+    c.setTransform(k * vue.z, 0, 0, k * vue.z, k * vue.x, k * vue.y);
+    dessinerSolBe(c, d, true);
+    if(outil === "terrain"){ const vise = survol && terrainSous(survol);
+      for(const t of agr){ losange(c, t[0], t[1], ...solBe(t)); c.fillStyle = "rgba(150,180,110,.16)"; c.fill(); c.setLineDash([9, 7]); c.strokeStyle = "rgba(235,240,220,.75)"; c.lineWidth = 2; c.stroke(); c.setLineDash([]); }
+      if(vise){ losange(c, vise[0], vise[1], ...solBe(vise)); c.fillStyle = "rgba(110,210,120,.45)"; c.fill(); c.strokeStyle = "#8df09a"; c.lineWidth = 2.5; c.stroke(); } }
+    const cache = glisse && glisse.actif ? glisse.i : -1, sousSouris = !main && !glisse && outil === "poser" && survol ? sous(survol) : -1;
+    for(const o of objets) if(o.i === choisi || o.i === sousSouris){ if(o.i === cache) continue; losange(c, o.x, o.y, o.l, o.h); c.fillStyle = o.i === choisi ? "rgba(227,169,78,.5)" : "rgba(255,255,255,.22)"; c.fill(); }
+    const tenu = main ? {nom:main.nom, niveau:main.niveau, sens:main.sens, dec:null, sauf:-2} : cache >= 0 ? {nom:d.batiments[cache][0], niveau:d.batiments[cache][1], sens:d.batiments[cache][4], dec:glisse.dec, sauf:cache} : null;
+    c.globalAlpha = outil === "terrain" ? .55 : 1;
+    for(const o of objets) if(o.i !== cache) dessinerObjetBe(c, o, vue, peindre);
+    for(const o of objets) if(o.i !== cache) etiquetteBe(c, o, vue.z);
+    c.globalAlpha = 1;
+    if(choisi >= 0 && cache < 0){ const o = objets.find(o => o.i === choisi); if(o){ losange(c, o.x, o.y, o.l, o.h); c.strokeStyle = "#ffd27a"; c.lineWidth = 2.5; c.stroke(); } }
+    if(tenu && survol){ const [x, y] = poseSous(survol, tenu.nom, tenu.sens, tenu.dec), [a, b] = tailleBe(d, tenu.nom, tenu.sens), ok = placeOk(tenu.nom, x, y, tenu.sens, tenu.sauf);
+      const o = {nom:tenu.nom, niveau:tenu.niveau, sens:tenu.sens, x, y, l:a, h:b}; c.globalAlpha = .55; dessinerObjetBe(c, o, vue, peindre); c.globalAlpha = 1;
+      for(let i = x; i < x + a; i++) for(let j = y; j < y + b; j++){ const q = cleCase(i, j), bon = sol.has(q) && (!prises.has(q) || prises.get(q) === tenu.sauf); losange(c, i, j, 1, 1); c.fillStyle = bon ? "rgba(110,225,120,.42)" : "rgba(240,60,50,.6)"; c.fill(); }
+      losange(c, x, y, a, b); c.strokeStyle = ok ? "#9cf5a8" : "#ff8a7c"; c.lineWidth = 2.5; c.stroke(); etiquetteBe(c, o, vue.z); }
+    cv.style.cursor = main || outil === "terrain" ? "crosshair" : glisse ? "grabbing" : sousSouris >= 0 ? "pointer" : "grab";
+  };
+
+  /* --- panneaux : liste à gauche, réglages et totaux en bas */
+  const panneau = () => {
+    if(choisi >= d.batiments.length) choisi = -1;
+    const groupes = [...new Set((info.familles || []).map(f => f.groupe))];
+    onglets.replaceChildren(segment(groupes.map(g => [g, g]), groupe, v => { groupe = v; panneau(); }));
+    palette.replaceChildren(...info.familles.filter(f => f.groupe === groupe).map(f => { const n = compte(f.nom), plein = restePour(f.nom) <= 0, niv = niveaux[f.nom] || 1, im = [...f.images].reverse().find(([k]) => k <= niv) || f.images[0], prix = info.batiments[f.nom][0];
+      return el("button",{type:"button", class:"cf-carte" + (main && main.nom === f.nom ? " on" : ""), disabled:plein, "data-nom":f.nom, "aria-pressed":String(!!main && main.nom === f.nom), onclick:() => prendre(f.nom)},
+        el("span",{class:"cf-img"}, im ? el("img",{src:"/" + im[1], alt:""}) : null), el("span",{class:"cf-infos"}, el("b",{}, f.titre),
+          el("small",{}, f.taille[0] + " × " + f.taille[1] + " cases" + (prix[3] ? " · " + fmtN(prix[3]) + " rubis" : "")), el("small",{class: n ? "pris" : ""}, plein ? "posé (" + n + ", le maximum)" : n ? n + " dans ton dessin" : "pas dans ton dessin"))); }));
+    const b = main ? [main.nom, main.niveau] : choisi >= 0 ? d.batiments[choisi] : null, memes = b ? compte(b[0]) : 0;
+    const choixNiveau = b && nivMaxBe(b[0]) > 1 ? el("label",{class:"champ cf-niveau"}, main ? "Niveau à construire" : "Niveau à atteindre", el("select",{"aria-label":"Niveau", onchange:e => mettreNiveau(+e.target.value)}, info.batiments[b[0]].map((l, i) =>
+      el("option",{value:String(i + 1), selected:b[1] === i + 1}, "Niveau " + (i + 1) + (info.places[b[0]] ? " : " + fmtN(info.places[b[0]][i]) + " soldats" : "") + (l[3] ? " · " + fmtN(l[3]) + " rubis" : ""))))) : null;
+    const bouton = (t, f, o) => el("button",{type:"button", class:"bouton petit", onclick:f, ...o}, t);
+    reglages.replaceChildren(...(outil === "terrain" ? [el("p",{class:"aide"}, el("b",{style:"color:var(--text)"}, "Agrandir le terrain. "), "Clique sur un emplacement en pointillés pour l'ajouter, ou sur un agrandissement prévu (orange) pour l'enlever. " + d.terrains.length + " sur " + info.extensions.length + "."
+        + (d.terrains.length < info.extensions.length ? " Le prochain coûte " + fmtN(info.extensions[d.terrains.length][0]) + " bois et " + fmtN(info.extensions[d.terrains.length][1]) + " pierre." : ""))]
+      : !b ? [el("p",{class:"aide"}, "Choisis un bâtiment dans la liste puis clique sur le camp, ou clique sur un bâtiment déjà posé pour le régler. Glisse-le pour le déplacer.")]
+      : [el("b",{class:"cf-nom"}, titreBe(b[0]), el("small",{}, main ? "en main" : "construit en " + (choisi + 1) + (choisi ? "e" : "er") + " sur " + d.batiments.length)), choixNiveau,
+        el("div",{class:"cf-actions"}, bouton("Tourner (R)", tourner),
+          main ? bouton("Lâcher (Échap)", () => { main = null; dire(""); change(); }) : bouton("Retirer (Suppr)", retirer),
+          !main && choisi > 0 ? bouton("Construire en premier", () => { garderAvant(); d.batiments.unshift(...d.batiments.splice(choisi, 1)); choisi = 0; dire("Le bot commencera par lui."); change(); }) : null,
+          !main && choixNiveau && memes > 1 ? bouton("Ce niveau pour les " + memes, () => { garderAvant(); d.batiments.forEach(x => { if(x[0] === b[0]) x[1] = b[1]; }); niveaux[b[0]] = b[1]; dire("Niveau " + b[1] + " pour les " + memes + "."); change(); }, {title:"Mettre ce niveau à tous les bâtiments du même genre"}) : null)]).filter(Boolean));
+    const t = coutDessin(d), case1 = (n, texte, classe) => el("div",{class:"cf-total" + (classe || "")}, el("b",{}, n), el("small",{}, texte));
+    totaux.replaceChildren(case1(fmtN(t.rubis), "rubis", t.rubis ? " rubis" : ""), case1(fmtN(t.bois), "bois"), case1(fmtN(t.pierre), "pierre"), case1(fmtN(t.soldats), "places de soldats"));
+    notes.replaceChildren(...[reel ? "Ce qu'il reste à payer à partir de ton camp actuel." : "Calculé comme si ton camp était vide : le bot ne l'a pas encore vu.",
+      t.enTrop ? t.enTrop + " bâtiment(s) de ton camp ne sont pas dans ce dessin : le bot ne démolit rien, il les met seulement de côté s'ils gênent." : null].filter(Boolean).map(x => el("p",{class:"aide"}, x)));
+    btTerrain.classList.toggle("on", outil === "terrain"); btDefaire.disabled = !avant.length; btGarder.disabled = !d.batiments.length;
+  };
+
+  /* --- fenêtre */
+  const petit = (t, f, o) => el("button",{type:"button", class:"bouton petit", onclick:f, ...o}, t);
+  const cv = el("canvas",{class:"cf-canvas", tabindex:"0", "aria-label":"Camp fictif : clique pour poser ou choisir un bâtiment"});
+  const onglets = el("div",{}), palette = el("div",{class:"cf-palette"}), reglages = el("div",{class:"cf-reglages"}), totaux = el("div",{class:"cf-totaux"}), notes = el("div",{class:"cf-notes"}), message = el("div",{class:"cf-mot", role:"status"});
+  const btTerrain = petit("Agrandir le terrain", () => { outil = outil === "terrain" ? "poser" : "terrain"; main = null; choisi = -1; cadre = false; dire(""); change(); }), btDefaire = petit("Annuler le dernier geste", defaire, {title:"Ctrl + Z"});
+  const zoomer = (k, x, y) => { const r = cv.getBoundingClientRect(); if(x == null){ x = r.width / 2; y = r.height / 2; } const z = Math.min(2.5, Math.max(.2, vue.z * k)); vue.x = x - (x - vue.x) * z / vue.z; vue.y = y - (y - vue.y) * z / vue.z; vue.z = z; peindre(); };
+  const coche = (texte, lu, ecrire) => el("label",{class:"cf-coche"}, el("input",{type:"checkbox", checked:lu, onchange:e => { ecrire(e.target.checked); peindre(); }}), texte);
+  const outils = el("div",{class:"cf-outils"}, btTerrain, btDefaire,
+    petit("Repartir de mon camp", () => { garderAvant(); d = copie(reel); main = null; choisi = -1; cadre = false; dire("C'est ton camp vu par le bot."); change(); }, {disabled:!reel, title:reel ? "" : "Le bot n'a pas encore vu ton camp"}),
+    petit("Tout enlever", () => { garderAvant(); d = {...d, batiments:d.batiments.filter(b => b[0] === "FactionMaintent")}; main = null; choisi = -1; dire("Bâtiments enlevés du dessin. « Annuler le dernier geste » les remet."); change(); }),
+    coche("Aligner par carrés de 5", aligner, v => { aligner = v; }), coche("Vue simple", vue.plat, v => { vue.plat = v; }),
+    el("span",{class:"cf-zoom"}, petit("−", () => zoomer(1 / 1.25), {"aria-label":"Dézoomer"}), petit("+", () => zoomer(1.25), {"aria-label":"Zoomer"}), petit("Tout voir", () => { cadre = false; peindre(); })));
+  const btGarder = el("button",{type:"button", class:"bouton principal", onclick:() => { quitter(); garder(d); }}, "Garder ce dessin");
+  const quitter = () => { fond.remove(); document.removeEventListener("keydown", clavier); observer.disconnect(); const b = $("#be-ouvrir-camp"); if(b) b.focus({preventScroll:true}); };
+  const fermer = () => { if(JSON.stringify(d) === initial) return quitter();
+    sortie.replaceChildren(el("span",{}, "Tes changements ne sont pas gardés."), petit("Continuer le dessin", () => sortie.replaceChildren(btGarder)), petit("Fermer sans garder", quitter)); };
+  const sortie = el("div",{class:"cf-sortie"}, btGarder);
+  const clavier = e => {
+    const champ = /^(SELECT|INPUT)$/.test((e.target || {}).tagName || "");
+    if(e.key === "Escape"){ e.preventDefault(); if(glisse){ glisse = null; } else if(main){ main = null; dire(""); } else if(outil === "terrain") outil = "poser"; else if(choisi >= 0) choisi = -1; else return fermer(); change(); return; }
+    if(champ && e.target.type !== "checkbox") return;
+    if((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z"){ e.preventDefault(); defaire(); }
+    else if(!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === "r"){ e.preventDefault(); tourner(); }
+    else if(e.key === "Delete" || e.key === "Backspace"){ e.preventDefault(); retirer(); }
+    else if(e.key === "Tab"){ const l = [...fond.querySelectorAll("button:not(:disabled),select,input,canvas")], bout = e.shiftKey ? l[0] : l[l.length - 1]; if(document.activeElement === bout || !fond.contains(document.activeElement)){ e.preventDefault(); (e.shiftKey ? l[l.length - 1] : l[0]).focus(); } }
+  };
+  cv.addEventListener("pointerdown", e => { if(e.button) return; cv.focus({preventScroll:true}); cv.setPointerCapture(e.pointerId); const p = survol = versCase(e), i = main || outil === "terrain" ? -1 : sous(p);
+    glisse = {i, x0:e.clientX, y0:e.clientY, vx:vue.x, vy:vue.y, actif:false, dec: i >= 0 ? [p.x - d.batiments[i][2], p.y - d.batiments[i][3]] : null}; });
+  cv.addEventListener("pointermove", e => { survol = versCase(e);
+    if(glisse){ if(!glisse.actif && Math.hypot(e.clientX - glisse.x0, e.clientY - glisse.y0) > 5){ glisse.actif = true; if(glisse.i >= 0){ choisi = glisse.i; panneau(); } }
+      if(glisse.actif && glisse.i < 0){ vue.x = glisse.vx + e.clientX - glisse.x0; vue.y = glisse.vy + e.clientY - glisse.y0; survol = versCase(e); } }
+    peindre(); });
+  const lacher = e => { const g = glisse; glisse = null; if(!g) return; const p = versCase(e);
+    if(e.type === "pointercancel"){ peindre(); return; }
+    if(!g.actif){ if(outil === "terrain") clicTerrain(p); else if(main) poser(p); else { choisi = g.i; dire(""); change(); } return; }
+    if(g.i >= 0){ const b = d.batiments[g.i], [x, y] = poseSous(p, b[0], b[4], g.dec);
+      if(x === b[2] && y === b[3]) dire(""); else if(placeOk(b[0], x, y, b[4], g.i)){ garderAvant(); b[2] = x; b[3] = y; dire(""); } else dire("Pas la place ici : il est resté où il était.", "err"); }
+    change(); };
+  cv.addEventListener("pointerup", lacher); cv.addEventListener("pointercancel", lacher);
+  cv.addEventListener("pointerleave", () => { if(!glisse){ survol = null; peindre(); } });
+  cv.addEventListener("contextmenu", e => { e.preventDefault(); main = null; if(outil === "terrain") outil = "poser"; dire(""); change(); });
+  cv.addEventListener("wheel", e => { e.preventDefault(); const r = cv.getBoundingClientRect(); zoomer(Math.exp(-e.deltaY * .0012), e.clientX - r.left, e.clientY - r.top); survol = versCase(e); }, {passive:false});
+  const fond = el("div",{class:"fond-modal cf-fond"}, el("div",{class:"modal cf-modal", role:"dialog", "aria-modal":"true", "aria-label":"Camp fictif"},
+    el("div",{class:"tete-modal"}, el("div",{}, el("h2",{}, "Camp fictif"), el("p",{class:"aide", style:"margin:2px 0 0"}, "Pose les bâtiments comme dans le jeu : le bot refera le même camp, dans l'ordre où tu les poses.")),
+      el("button",{type:"button", class:"fermer", title:"Fermer", "aria-label":"Fermer", onclick:fermer}, "×")),
+    el("div",{class:"cf-corps"}, el("div",{class:"cf-cote"}, onglets, palette), el("div",{class:"cf-scene"}, outils, el("div",{class:"cf-cadre"}, cv, message), reglages)),
+    el("div",{class:"cf-pied"}, totaux, notes, sortie)));
+  document.body.append(fond); document.addEventListener("keydown", clavier);
+  const observer = new ResizeObserver(() => peindre()); observer.observe(cv);
+  change(); cv.focus({preventScroll:true});
+}
 function dessinerBerimond(){
   const s = etat.berimond, info = infoBe(); if(!s || !info.batiments) return;
   affichageBe.vu = vuBe();
@@ -3005,16 +3316,25 @@ function dessinerBerimond(){
   /* --- camp */
   const total = el("b",{}), detail = el("small",{class:"aide", style:"margin:0"});
   const majTotal = () => { const n = affichageBe.rubis = rubisBe(c); total.textContent = fmtN(n) + " rubis au plus";
-    detail.textContent = !n ? "Rien à payer en rubis : seulement du bois et de la pierre." : (vu ? "Pour passer de ton camp actuel à ces niveaux." : "Calculé comme si ton camp était vide, car le bot ne l'a pas encore vu : ce sera moins si tu as déjà des bâtiments.")
+    detail.textContent = !n ? "Rien à payer en rubis : seulement du bois et de la pierre." : ((c.mode === "dessin" ? (vu || {}).dessin : vu) ? "Pour passer de ton camp actuel à " + (c.mode === "dessin" ? "ton dessin." : "ces niveaux.") : "Calculé comme si ton camp était vide, car le bot ne l'a pas encore vu : ce sera moins si tu as déjà des bâtiments.")
       + " Le bot ne dépassera jamais ce total."; };
-  const lignes = [...tete(c, "Camp", "Le bot pose les bâtiments qui manquent, puis les améliore jusqu'aux niveaux choisis : tentes normales, puis tentes premium, puis le reste.")];
+  const lignes = [...tete(c, "Camp", c.mode === "dessin" ? "Le bot refait le camp que tu as dessiné : il déplace ce qui est déjà construit, puis pose et améliore le reste dans l'ordre de ton dessin."
+    : "Le bot pose les bâtiments qui manquent, puis les améliore jusqu'aux niveaux choisis : tentes normales, puis tentes premium, puis le reste.")];
+  let apercu = null;
   if(c.actif){
+    lignes.push(el("div",{class:"ligne"}, el("span",{}, "Comment construire"), segment([["nombre","Par nombre et niveau"], ["dessin","Avec mon dessin"]], c.mode, v => { c.mode = v; changer(M); })));
     const niveau = (nom, valeur, poser, id, vide) => el("select",{id, onchange:e => { poser(+e.target.value); changer(M, false); majTotal(); }}, el("option",{value:"0", selected:!valeur}, vide),
       info.batiments[nom].map((l, i) => el("option",{value:String(i + 1), selected:+valeur === i + 1}, "Niveau " + (i + 1) + (info.places[nom] ? " : " + fmtN(info.places[nom][i]) + " soldats" : "") + (l[3] ? " · " + fmtN(l[3]) + " rubis" : ""))));
     const bloc = (cle, nom, titre, texte) => el("div",{class:"bloc-engins"}, el("div",{class:"tete"}, el("b",{}, titre), vu ? el("small",{}, "tu en as " + vu[cle].length) : null),
       el("div",{class:"grille g2"}, champ("be-nb-" + cle, "Combien", c[cle], "nb", {type:"number", min:0, max:info.tentes_max, placeholder:"0"}, majTotal),
         el("label",{class:"champ"}, "Jusqu'au niveau", niveau(nom, c[cle].niveau, v => { c[cle].niveau = v; }, "be-niv-" + cle, "choisir"))),
       el("small",{style:"color:var(--muted)"}, texte));
+    if(c.mode === "dessin"){
+      const reel = (vu || {}).dessin, montre = c.dessin || reel || dessinVide(), cv = el("canvas",{"aria-hidden":"true"}), t = coutDessin(montre); apercu = [cv, montre];
+      lignes.push(el("button",{type:"button", class:"cf-apercu", id:"be-ouvrir-camp", "aria-haspopup":"dialog", onclick:() => ouvrirCampFictif(montre, d => { c.dessin = d; changer(M); })}, cv, el("span",{class:"bouton principal"}, c.dessin ? "Modifier mon dessin" : "Dessiner mon camp")));
+      lignes.push(el("p",{class:"aide"}, c.dessin ? c.dessin.batiments.length + " bâtiments, " + fmtN(t.soldats) + " places de soldats, " + c.dessin.terrains.length + " agrandissement(s). Encore à payer : " + fmtN(t.bois) + " bois et " + fmtN(t.pierre) + " pierre."
+        : reel ? "Le dessin commence avec ton camp actuel, vu par le bot." : "Le bot n'a pas encore vu ton camp : lance-le une fois avec Bérimond coché pour partir de ton vrai camp, ou pose tout toi-même."));
+    }else{
     lignes.push(el("div",{class:"engins-ev"},
       bloc("tentes", "FactionUnittent", "Tentes normales", "Bois et pierre jusqu'au niveau 6, rubis à partir du niveau 7."),
       bloc("premium", "FactionPUnittent", "Tentes premium", "Payées en rubis à chaque niveau.")));
@@ -3024,6 +3344,7 @@ function dessinerBerimond(){
         niveau(nom, c.batiments[nom], v => { if(v) c.batiments[nom] = v; else delete c.batiments[nom]; }, "be-bat-" + nom, "ne pas y toucher"))))));
     lignes.push(el("div",{class:"ligne"}, el("span",{}, "Agrandir le camp"), el("label",{class:"interrupteur"}, el("input",{type:"checkbox", checked:c.agrandir, onchange:e => { c.agrandir = e.target.checked; changer(M); }}), el("i"),
       "Quand il n'y a plus de place, avec du bois et de la pierre (jamais de rubis)")));
+    }
     lignes.push(el("div",{class:"ligne"}, el("span",{}, "Passe-temps"), casesPasses(c, info.passes)));
     lignes.push(el("div",{class:"ligne haut"}, el("span",{}, "Camp de départ"), el("div",{}, segment(CAMPS_BE, c.depart, v => { c.depart = v; changer(M); }),
       el("p",{class:"aide", style:"margin:8px 0 0"}, "Sert seulement si tu n'as pas encore rejoint Bérimond quand le bot démarre."))));
@@ -3031,7 +3352,7 @@ function dessinerBerimond(){
       infoBe().depense ? el("small",{}, "déjà dépensé depuis ton dernier enregistrement : " + fmtN(infoBe().depense)) : null), detail));
     majTotal();
   }
-  $("#be-camp").replaceChildren(...lignes);
+  $("#be-camp").replaceChildren(...lignes); if(apercu) new ResizeObserver(() => apercuBe(...apercu)).observe(apercu[0]);      // dessiné maintenant, puis à chaque changement de taille
 
   /* --- recharge */
   const lr = [...tete(r, "Recharge en soldats", "Quand il ne reste plus assez de soldats au camp, le bot en envoie depuis un de tes châteaux, sans jamais dépasser la place libre du camp.")];
