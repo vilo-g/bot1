@@ -1,11 +1,13 @@
 {
-  "version": 26,
-  "date": "21/12/2026",
+  "version": 27,
+  "date": "22/12/2026",
   "nouveautes": [
-    "Château de départ au vert : chaque module a maintenant le sien. Un bouton « Château de départ » dans la page de Tours, Tours lev max, Nomades, Samouraïs, Corbeaux de sang, Khan et Achats : château principal ou avant-poste 1, 2 ou 3. Les modules déjà réglés gardent leur château actuel. Mets assez de soldats et d'engins dans chaque château choisi.",
-    "Khan : le château choisi sert seulement à attaquer le camp, la défense reste toujours au château principal. Corbeaux de sang : les camps sont toujours cherchés autour du château principal.",
-    "Attaques depuis un avant-poste : le bot regarde le niveau de son écurie et prend le bon cheval en pièces. Sans écurie, l'armée part à pied. Rien ne change avec les plumes.",
-    "Page Tours : le bot peut aussi vendre les gemmes tout seul, en plus de l'équipement. Tu coches Relique, Unique, et les niveaux de 1 à 13 pour les gemmes normales. Il ne vend jamais les reliques améliorées ni les gemmes posées sur un objet. Attention : il ne voit pas tes favoris.",
-    "Page Compte : le bouton « Créer la copie pour un ami » est retiré."
+    "Nouveau module Bérimond, pour la Bataille de Bérimond : il construit et améliore ton camp, envoie des soldats quand il en manque, et attaque les tours en boucle. Trois parties, chacune avec son interrupteur, dans la page Bérimond. Nouveau : testé sur un faux jeu, pas encore de bout en bout sur le vrai. Regarde le journal les premières fois.",
+    "Bérimond, camp fictif : tu poses tes bâtiments comme dans le jeu (places, niveaux, agrandissements), et le bot refait le même camp. Il déplace ce qui est déjà construit et ne démolit rien. Tu peux aussi donner seulement un nombre et un niveau.",
+    "Bérimond, rubis : le total est affiché avant d'enregistrer, et le bot ne le dépasse jamais. Si le jeu demande un prix plus haut que prévu, il ne paie pas.",
+    "Bérimond, attaques : choix de la voie (haut, milieu, bas), des côtés à remplir (flanc gauche, centre, flanc droit), des vagues, des soldats et des engins.",
+    "Défense : les attaques calées juste après le retour des soldats, vues au dernier moment, ou envoyées sur plusieurs châteaux à la fois sont mieux gérées. Tu peux régler, monde par monde, l'attente avant de faire rentrer les soldats.",
+    "Défense : si tu coches la porte, choisis combien de portes le bot peut ouvrir par jour et par château, car leur prix monte à chaque ouverture. La page te le demande au prochain enregistrement.",
+    "Tableau de bord : seuls les modules cochés peuvent bloquer le lancement. Un module pas encore réglé ne gêne plus si tu ne le coches pas."
   ]
 }
