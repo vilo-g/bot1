@@ -4,6 +4,32 @@ La Bataille de Bérimond (événement 3, royaume 10), pas l'Invasion. Trois part
 **Bérimond** de l'interface ; il faut en cocher au moins une. Le module tourne seul ou avec les autres, sauf avec le Khan,
 et s'arrête tout seul à la fin de l'événement. Un changement de réglage compte au prochain lancement du bot.
 
+## Entrer dans l'événement
+
+- Lancé avant l'événement, le module **attend** : il regarde toutes les 2 min (`sei`) et ne garde aucun commandant. Lancé pendant, il
+  continue tout de suite.
+- Pas encore de camp : il entre avec le **camp de départ** choisi (`entree.depart` : 2 = 9 000 bois et pierre, 1 = 900, 0 = « je rejoins
+  moi-même », le bot attend alors ton camp). Payé par le château principal. Le jeu refuse celui à 9 000 : il essaie celui à 900. Trois
+  refus à 10 min d'écart : le module s'arrête et le dit. Le camp à 49 000 rubis n'existe pas dans le bot.
+- Ancien `config.json` sans `entree` : l'ancien choix 900 est gardé, sinon 9 000.
+- **Rubis** : le total accepté dans la page (`rubis_max`) compte aussi pour l'événement suivant. S'il est déjà dépensé, il faut enregistrer de
+  nouveau la page pour en permettre d'autres.
+
+## Le début
+
+`attaque.debut` (`actif`, `soldats` : 700 au départ) et `attaque.auxiliaires`.
+
+- Moins de 700 soldats au camp (auxiliaires et armées dehors compris) : le bot attaque la tour **du haut ou du bas** la plus faible, avec
+  **tous les soldats présents** en une seule armée, sans attendre des vagues complètes (centre d'abord, puis les flancs, vague après vague).
+  Mêmes côtés et engins que l'armée réglée. Jamais avec moins de 100 soldats ; après une défaite, il en attend 1,5 fois plus.
+- À 700 : tours du milieu. Tant que le camp n'a pas la place pour l'armée complète, le bot y attaque aussi avec tous les soldats présents.
+  Dès qu'une armée complète est partie au milieu, le début est fini pour cet événement. Avant ça, sous 490 soldats (70 %), il retourne
+  en haut ou en bas.
+- Avec la partie camp : la caserne et le camp des auxiliaires passent d'abord au niveau 2 (bois et pierre), même s'ils ne sont pas choisis.
+- **Auxiliaires** : ils ne viennent pas tout seuls, la caserne du camp les recrute en pièces (85 chacun, 30 s chacun au niveau 1). Le bot
+  remplit la file toutes les 10 min, sans dépasser la place du camp des auxiliaires ; ensuite, seulement si une armée s'en sert.
+- Un camp qui n'a jamais la place pour 700 soldats reste en haut ou en bas : baisser le nombre.
+
 ## Camp
 
 Deux façons de dire au bot quoi construire (`camp.mode` dans `config.json`) : **par nombre et niveau** (« nombre », comme avant) ou
@@ -50,8 +76,6 @@ Deux façons de dire au bot quoi construire (`camp.mode` dans `config.json`) : *
 ### Pour les deux
 
 - **Passe-temps** : ceux qui sont cochés, en gâchant le moins de temps possible. La fin est gratuite quand le jeu le permet.
-- **Camp de départ** : sert seulement si tu n'as pas encore rejoint l'événement (« je le choisis moi-même », 900 ou 9 000 bois
-  et pierre).
 - **Rubis** : la page affiche le total avant d'enregistrer. Il devient un plafond (`rubis_max`) que le bot ne dépasse jamais,
   même après une relance. Si le camp n'a pas encore été lu, le total est calculé pour un camp vide. Les ressources manquantes
   ne sont jamais payées en rubis (`PWR` toujours à 0) : le bot attend.
@@ -62,7 +86,16 @@ Deux façons de dire au bot quoi construire (`camp.mode` dans `config.json`) : *
 
 - Quand les soldats choisis (au camp et dehors) passent sous le nombre donné, le bot demande la place libre (`fuc`) et envoie au
   plus cette quantité depuis le château choisi (`kut`), puis utilise les passe-temps cochés sur le trajet (1 h 36 environ).
-- Un seul envoi à la fois.
+- Un seul envoi à la fois. Camp trop petit pour le nombre voulu : un envoi part quand il y a de la place pour 20 % du camp, pas pour 10 soldats
+  à chaque fois (chaque trajet use des passe-temps).
+- **Engins de Bérimond** : tous ceux du château qui envoie partent avec chaque envoi, donc dès le premier (échelles, béliers, fagots, boucliers,
+  bonus de points). Ils ne comptent pas dans la place du camp et reviennent au vert à la fin. S'il en manque au camp alors qu'il ne faut pas
+  de soldats, un petit envoi part avec 10 soldats (le jeu refuse un envoi sans soldat).
+- **Engins ordinaires** (échelle 614, bélier 611, mantelet 5 % 620, mantelet 15 % 651) : seulement ceux que les armées utilisent, 3 000 à 10 000
+  de chaque au camp. Le château n'en a plus : rachetés en pièces par 1 000 (`recharge.rachat`), en gardant 5 millions de pièces.
+- Le jeu refuse l'envoi avec les engins : les soldats partent sans, et les engins sont réessayés 30 min plus tard.
+- Des engins de Bérimond dans un autre château que celui qui envoie : le bot le dit, il ne peut pas les prendre.
+- L'engin 779 (gloire +4 %) reste au château : il ne sert que contre les camps de joueurs et ne pourrait pas revenir.
 - Rien ne part du vert pendant une attaque ou un canto programmé (module défense).
 
 ## Attaques
@@ -72,12 +105,15 @@ Deux façons de dire au bot quoi construire (`camp.mode` dans `config.json`) : *
 - **Mode d'attaque** : remplissage automatique, vague par vague, ou présélections du jeu (plus bas). Chaque mode garde ses réglages.
 - **Côtés à remplir** (automatique) : flanc gauche, centre, flanc droit, un ou plusieurs (les 3 au départ). Soldats et engins ne vont que sur les
   côtés choisis.
-- **Vagues par attaque** : une attaque part seulement si toutes les vagues demandées sont complètes. **Vagues avec engins** : les
+- **Vagues par attaque** : après le début, une attaque part seulement si toutes les vagues demandées sont complètes. **Vagues avec engins** : les
   premières vagues qui reçoivent les engins choisis.
 - Le nombre de soldats accepté par flanc et au centre dépend du commandant : le bot part prudent, augmente, et garde ce qu'il a
   appris (`captures/etat_berimond.json`).
 - Engins : le pourcentage de points est celui du jeu (`pointBonus` : 3 = 3 % de points en plus). Images dans `src/images/engins/`.
-- Plus assez d'engins pour la première vague : le bot attend et le dit. Il n'achète pas d'engins.
+- Plus assez d'engins pour la première vague : le bot attend et le dit.
+- **Mantelets 15 %** : pris dans ton stock ; chez l'armurier ils coûtent des rubis, le bot ne les achète jamais. Quand il n'y en a plus, il met des
+  mantelets 5 % à la place.
+- **Bonus de points +25 %** (780) : un seul par vague, tous côtés confondus (règle du jeu). Plus en stock : l'attaque part sans.
 - **Cheval** : pièces ou plumes, jamais sans cheval (un ancien réglage « sans cheval » devient « pièces »). En plumes, le jeu prend
   lui-même le meilleur cheval (`HBW -1, PTT 1`). En pièces, il faut le cheval de l'écurie du camp : niveau 1 à 5 → 1021, 1039, 1024,
   1042, 1027 (`PTT 0`). Les autres chevaux de l'écurie se paient en rubis : le bot ne les prend jamais. Le niveau de l'écurie est relu
@@ -136,7 +172,7 @@ des rubis ; `objectif.armee` est celle des points. Le bot suit cinq temps (`Modu
 ## Ce que le bot ne fait pas
 
 - Il n'envoie ni nourriture ni hydromel au camp ; il prévient dans le journal quand il en reste moins de 2 h.
-- Il n'achète ni soldats ni engins.
+- Il n'achète rien en rubis à part les bâtiments du camp acceptés dans la page : ni soldats, ni engins.
 
 ## Vu dans une vraie capture (22/12)
 
@@ -150,7 +186,10 @@ milieu, liste des tours attaquables des trois voies. Le camp de la capture a ser
 - une attaque avec le cheval en pièces du camp ;
 - une amélioration payée en rubis (tente normale à partir du niveau 7...) : le bot s'attend à la même confirmation que pour une pose ;
 - plusieurs déplacements d'affilée faits par le bot, et la pose par le bot des bâtiments du camp fictif (réserve, marché...) ;
-- le choix du camp de départ (`fsc`) ;
+- l'attente de l'événement, puis l'entrée avec le camp de départ (`fsc`) ;
+- un envoi de soldats avec des engins fait par le bot, et le rachat d'engins pour Bérimond ;
+- le recrutement d'auxiliaires à la caserne du camp (`bup`, `LID` 3) ;
+- la force réelle des premières tours du haut et du bas face à une petite armée ;
 - le passage à la tour suivante quand une tour tombe ;
 - une attaque avec les présélections du jeu à Bérimond ;
 - une attaque « vague par vague », avec et sans la cour (acceptée ou non par le jeu sur une tour de Bérimond) ;
