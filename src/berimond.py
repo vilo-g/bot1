@@ -19,6 +19,7 @@ Messages du jeu (capture du 22/12 + code du jeu) :
   ebu {"WID","X","Y","R","PWR":0,"PO":-1,"DOID":-1} pose ; eup {"OID","PWR":0,"PO":-1} ameliore ; ebe {"X","Y","R","CT":1}
             agrandit (CT 1 = bois et pierre) ; etc {"OID"} ramasse le coffre d'un nouveau terrain ; PWR 1 paierait les ressources
             manquantes en rubis : le bot ne l'envoie jamais
+  achat en rubis (tente premium...) : 1re reponse code 440 {..., "CC2T": prix} ; renvoyer la demande avec "cmdID" et "CC2T"
   msb {"OID","MST"} passe-temps ; fco {"OID","FS":1} finir gratuitement (le jeu refuse, code 287, si ce n'est pas encore gratuit)
   fuc {"CID": camp} -> {"FUC": place libre} ; kut {"SCID","SKID","TKID":10,"CID":-1,"A":[[soldat, nombre]]} envoi de soldats ;
             msk {"MST","KID":"10","TT":"1"} passe-temps sur cet envoi (TT 1 = soldats)
@@ -125,6 +126,7 @@ FINI, EN_POSE, EN_AMELIORATION = 4, 2, 13
 
 GRATUITS = (600, 300, 240)     # s : fin gratuite du jeu (240 pour tous, plus avec le VIP : 600 vu le 22/12) ; le jeu tranche
 CODE_PAS_GRATUIT = 287
+CODE_CONFIRMER_PRIX = 440      # achat en rubis : le jeu annonce le prix (CC2T) et attend la meme demande avec ce prix (capture du 22/12)
 LIRE_ETAT = 60                 # s entre deux lectures des soldats et ressources (plus vite apres un retour)
 LIRE_EVENEMENT = 120
 PAUSE_REFUS_CAMP = 600         # s : construction refusee par le jeu, reessayee plus tard
@@ -995,6 +997,15 @@ class ModuleBerimond:
             return False
         avant = self.partage.rubis
         rep = await self._demander(cmd, d, delai=15)
+        if rep and rep[1] == CODE_CONFIRMER_PRIX:
+            # le jeu fait confirmer un prix en rubis : oui seulement si c'est au plus le prix prevu, et s'il reste sous le total permis
+            prix = (T.json_ou_none(rep[2]) or {}).get("CC2T")
+            if entier(prix) is None or not 0 < prix <= min(a["rubis"], self._budget()):
+                self.refus_camp[(a["genre"], a["wod"])] = self.horloge() + PAUSE_REFUS_CAMP
+                self._noter("   CAMP : le jeu demande %s rubis au lieu de %s pour : %s. Pas confirme, rien n'est paye."
+                            % (fmt(prix) if entier(prix) is not None else "?", fmt(a["rubis"]), texte_action(a) if a["genre"] != "agrandir" else quoi))
+                return False
+            rep = await self._demander(cmd, dict({"cmdID": cmd}, **d, CC2T=prix), delai=15)
         if rep and rep[1] == 0:
             c2 = ((self._json(rep) or {}).get("gcu") or {}).get("C2")
             reel = avant - int(c2) if avant is not None and isinstance(c2, (int, float)) else 0
