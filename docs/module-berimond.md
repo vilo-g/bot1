@@ -18,6 +18,8 @@ et s'arrête tout seul à la fin de l'événement. Un changement de réglage com
 - **Rubis** : la page affiche le total avant d'enregistrer. Il devient un plafond (`rubis_max`) que le bot ne dépasse jamais,
   même après une relance. Si le camp n'a pas encore été lu, le total est calculé pour un camp vide. Les ressources manquantes
   ne sont jamais payées en rubis (`PWR` toujours à 0) : le bot attend.
+- **Confirmation du prix** : pour un achat en rubis, le jeu répond d'abord par le code 440 et le prix. Le bot confirme seulement
+  si ce prix est au plus celui prévu et s'il reste sous le total permis ; sinon rien n'est payé et il le dit.
 
 ## Recharge
 
@@ -46,14 +48,14 @@ et s'arrête tout seul à la fin de l'événement. Un changement de réglage com
 
 ## Vu dans une vraie capture (22/12)
 
-Pose et amélioration d'une tente, décorations, deux agrandissements, passe-temps, envoi de soldats, attaque d'une tour du
+Pose et amélioration d'une tente, achat d'une tente premium (avec confirmation du prix), déplacement et rotation des bâtiments, décorations, deux agrandissements, passe-temps, envoi de soldats, attaque d'une tour du
 milieu, liste des tours attaquables des trois voies.
 
 ## À valider sur le vrai jeu
 
 Écrit d'après le code du jeu et testé sur un faux jeu, jamais vu en vrai :
 
-- la pose d'une tente premium ;
+- une amélioration payée en rubis (tente normale à partir du niveau 7...) : le bot s'attend à la même confirmation que pour une pose ;
 - le choix du camp de départ (`fsc`) ;
 - le passage à la tour suivante quand une tour tombe ;
 - et tout le module lancé par le bot, de bout en bout.
