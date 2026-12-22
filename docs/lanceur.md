@@ -255,7 +255,7 @@ soldats** des châteaux choisis, pendant la durée choisie (**1 à 12 h**), puis
 - **Où vont les soldats** : comme pour une attaque, chez le membre de l'alliance en protection le plus proche, avec un
   commandant libre, en soutien pour toute la durée du canto (jamais de porte de secours pour un canto).
 - **Armées en route** : à l'heure, les modules qui envoient des soldats dans ces mondes (Tours, Forteresses, Événements,
-  Tours lev max, Khan) se mettent **en pause** ; le bot attend le retour des attaques déjà parties, puis envoie tous les
+  Tours lev max, Khan, recharge de Bérimond) se mettent **en pause** ; le bot attend le retour des attaques déjà parties, puis envoie tous les
   soldats ensemble (un avant-poste sans armée en route part tout de suite).
 - **Pendant le canto** : Recrutement, Achats, Matériaux et Transferts **continuent** ; les soldats recrutés pendant le canto
   restent au château (pas de nouvel envoi). Une vraie attaque sur un de ces châteaux pendant le canto : les soldats restés
@@ -349,6 +349,10 @@ Un fichier `src/<nom>.py` qui fournit :
 Puis l'ajouter à la liste `MODULES` en haut de `src/bot.py` : il apparaît dans la question « modules à lancer ».
 
 ## À valider sur le vrai jeu
+
+- Module Bérimond (22/12) : testé sur un faux jeu seulement, voir la fin de `docs/module-berimond.md`. Avec lui, le bot cache
+  aussi au jeu les réponses `aci` (infos d'attaque), l'ouverture du camp par `jaa` et les constructions faites par le bot
+  (`ebu`, `eup`, `ebe`, `fco`, `msb`, `etc`...) tant que son château ouvert n'est pas celui que tu regardes.
 
 - Fête du recrutement (09/12) : commandes `boi` / `bfs` et champs de nourriture de `dcl` lus dans le code du jeu, testées sur un faux jeu.
 - Pause, réponses cachées, château rouvert, attaques, soutiens et déplacements à la main (04-05/12) : testés dans un vrai Chrome avec un faux socket

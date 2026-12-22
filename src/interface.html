@@ -276,6 +276,7 @@ input.faux{border-color:var(--err)}
 .recrue input[type=checkbox]{accent-color:var(--accent);margin:0}
 .recrue b{flex:1;font-weight:500}
 .recrue img{width:40px;height:40px;object-fit:contain;flex:none;background:#fff;border-radius:8px;padding:2px}
+.carte-be{display:grid;gap:16px}.carte-be>.aide{margin:0}   /* page Berimond : lignes espacees */
 .choix-passes{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
 .engins-ev{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(270px,100%),1fr));gap:12px}
 .bloc-engins{border:1px solid var(--line2);border-radius:12px;padding:12px 14px;background:var(--panel2);display:grid;gap:8px;align-content:start}
@@ -496,6 +497,7 @@ body.sans-defilement{overflow:hidden}
       <button data-page="montee"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 21V11L4 9V5h3v2h2V5h2v2h2V5h0"/><path d="M4 21h11M9 21v-3a1 1 0 0 1 2 0v3"/><path d="M18 21V8M15 11l3-3 3 3"/></svg>Tours lev max<span class="pastille" id="p-montee">-</span></button>
       <button data-page="evenements"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 20h18M5 20l7-15 7 15M8.5 13h7"/><path d="M12 5V2.5l3 1.2-3 1.3"/></svg>Événements<span class="pastille" id="p-evenements">-</span></button>
       <button data-page="khan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 21V4l8 3 8-3v17"/><path d="M4 12l8 3 8-3"/></svg>Khan<span class="pastille" id="p-khan">-</span></button>
+      <button data-page="berimond"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 20L12 5l9 15z"/><path d="M12 5V2.500M9 20l3-6 3 6"/></svg>Bérimond<span class="pastille" id="p-berimond">-</span></button>
       <button data-page="forteresses"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 21V11h3V8h3v3h6V8h3v3h3v10"/><path d="M3 21h18M10 21v-4h4v4M12 3v5M12 3l4 1.5L12 6"/></svg>Forteresses<span class="pastille" id="p-forteresses">-</span></button>
       <button data-page="achats"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><ellipse cx="9" cy="6.5" rx="6" ry="2.5"/><path d="M3 6.5v4c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5v-4"/><path d="M3 10.5v4c0 1.4 2.7 2.5 6 2.5 1 0 2-.1 2.8-.3"/><circle cx="17" cy="16" r="4.5"/><path d="M17 14v4M15 16h4"/></svg>Achats<span class="pastille" id="p-achats">-</span></button>
       <button data-page="defense"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg>Défense<span class="pastille" id="p-defense">-</span></button>
@@ -730,6 +732,24 @@ body.sans-defilement{overflow:hidden}
         <div class="barre"><div class="msg" id="mt-msg">Aucune modification.</div>
           <button class="bouton" id="mt-annuler">Annuler</button><button class="bouton principal" id="mt-enregistrer">Enregistrer</button></div>
         <ul class="erreurs" id="mt-erreurs"></ul>
+      </section>
+
+      <!-- ===================== BERIMOND (22/12) -->
+      <section class="page" id="page-berimond">
+        <div class="carte">
+          <h2>La Bataille de Bérimond</h2>
+          <p class="aide">Trois parties, à cocher selon ce que tu veux : le bot construit ton camp, y envoie des soldats quand il en manque, et attaque
+            les tours en boucle. Coche <b>Bérimond</b> dans le tableau de bord pour le lancer, seul ou avec les autres modules (sauf le Khan).
+            Il s'arrête tout seul à la fin de l'événement.</p>
+          <div id="be-vu"></div>
+          <div id="be-progres"></div>
+        </div>
+        <div class="carte carte-be" id="be-camp"></div>
+        <div class="carte carte-be" id="be-recharge"></div>
+        <div class="carte carte-be" id="be-attaque"></div>
+        <div class="barre"><div class="msg" id="be-msg">Aucune modification.</div>
+          <button class="bouton" id="be-annuler">Annuler</button><button class="bouton principal" id="be-enregistrer">Enregistrer</button></div>
+        <ul class="erreurs" id="be-erreurs"></ul>
       </section>
 
       <!-- ===================== FORTERESSES -->
@@ -1001,10 +1021,10 @@ function choixCotes(valeur, choisir){
   return el("div",{style:"display:flex;gap:10px;align-items:center;flex-wrap:wrap"}, boite, aide);
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
-const VERSION = "2026-12-18-pub1";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2026-12-22-berimond1";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
-const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null};      // formulaires en cours
-const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false};
+const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null, berimond:null};      // formulaires en cours
+const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false, berimond:false};
 
 async function api(chemin, corps){
   const opt = corps === undefined ? {} : {method:"POST", headers:{"Content-Type":"application/json","X-GGE-Bot":"1"}, body:JSON.stringify(corps)};
@@ -1033,6 +1053,7 @@ const TITRES = {accueil:["Tableau de bord","Lancer le bot et suivre ce qu'il fai
   montee:["Module Tours lev max","Monter une tour au niveau max (rubrique montee)"],
   evenements:["Module Événements","Les événements qui s'enchaînent : nomades, corbeaux de sang ou samouraïs, un seul à la fois (rubrique evenements)"],
   khan:["Module Khan","Attaque du camp du Khan, déclenchement et défense de ton château principal (rubrique evenements.khan)"],
+  berimond:["Module Bérimond","Construire le camp, le remplir de soldats et attaquer les tours (rubrique berimond)"],
   forteresses:["Module forteresses","Réglages enregistrés dans config.json (rubrique forteresses)"],
   achats:["Module achats","Dépenser le surplus de pièces en engins (rubrique achats)"],
   defense:["Module défense","Mettre les soldats à l'abri quand un château est attaqué (rubrique defense)"],
@@ -1074,20 +1095,21 @@ function chargerFormulaires(){
   etat.materiaux = etatMateriaux(serveur.config.materiaux);
   etat.montee = etatMontee(serveur.config.montee);
   etat.evenements = etatEvenements(serveur.config.evenements);
-  sale.tours = sale.forteresses = sale.achats = sale.defense = sale.transferts = sale.recrutement = sale.materiaux = sale.montee = sale.evenements = sale.khan = false;
-  dessinerTours(); dessinerFort(); dessinerAchats(); dessinerDefense(); dessinerTransferts(); dessinerRecrutement(); dessinerMateriaux(); dessinerMontee(); dessinerEvenements();
-  marquer("tours"); marquer("forteresses"); marquer("achats"); marquer("defense"); marquer("transferts"); marquer("recrutement"); marquer("materiaux"); marquer("montee"); marquer("evenements"); marquer("khan");
+  etat.berimond = etatBerimond(serveur.config.berimond);
+  sale.berimond = sale.tours = sale.forteresses = sale.achats = sale.defense = sale.transferts = sale.recrutement = sale.materiaux = sale.montee = sale.evenements = sale.khan = false;
+  dessinerTours(); dessinerFort(); dessinerAchats(); dessinerDefense(); dessinerTransferts(); dessinerRecrutement(); dessinerMateriaux(); dessinerMontee(); dessinerEvenements(); dessinerBerimond();
+  marquer("berimond"); marquer("tours"); marquer("forteresses"); marquer("achats"); marquer("defense"); marquer("transferts"); marquer("recrutement"); marquer("materiaux"); marquer("montee"); marquer("evenements"); marquer("khan");
   for(const id of ["t-cmd", "f-cmd"]) if($("#" + id).value) verifierCommandants(id);   // reglages enregistres faux : signales tout de suite
 }
 function marquer(mod, texte, classe){
   // 17/11 : nomades (page Événements) et Khan (page Khan) ont chacun leur état « modifié » et leur enregistrement
-  for(const id of [{tours:"t", forteresses:"f", achats:"a", defense:"d", transferts:"r", recrutement:"rc", materiaux:"m", montee:"mt", evenements:"ev", khan:"kh"}[mod]]){
+  for(const id of [{tours:"t", forteresses:"f", achats:"a", defense:"d", transferts:"r", recrutement:"rc", materiaux:"m", montee:"mt", evenements:"ev", khan:"kh", berimond:"be"}[mod]]){
     const m = $("#" + id + "-msg"); if(!m) continue;
     m.className = "msg " + (classe || (sale[mod] ? "sale" : ""));
     m.textContent = texte || (sale[mod] ? "Modifications non enregistrées." : "Aucune modification.");
   }
 }
-function changer(mod, redessiner=true){ sale[mod] = true; marquer(mod); if(redessiner){ ({tours:dessinerTours, forteresses:dessinerFort, achats:dessinerAchats, defense:dessinerDefense, transferts:dessinerTransferts, recrutement:dessinerRecrutement, materiaux:dessinerMateriaux, montee:dessinerMontee, evenements:dessinerEvenements, khan:dessinerEvenements})[mod](); } pastilles(); }
+function changer(mod, redessiner=true){ sale[mod] = true; marquer(mod); if(redessiner){ ({tours:dessinerTours, forteresses:dessinerFort, achats:dessinerAchats, defense:dessinerDefense, transferts:dessinerTransferts, recrutement:dessinerRecrutement, materiaux:dessinerMateriaux, montee:dessinerMontee, evenements:dessinerEvenements, khan:dessinerEvenements, berimond:dessinerBerimond})[mod](); } pastilles(); }
 
 /* ------------------------------------------------------------------ blocs communs a un royaume */
 function curseur(min, max, pas, valeur, unite, poser){
@@ -1309,7 +1331,7 @@ $("#t-vente-heros").addEventListener("change", e => { etat.tours.vente_heros = e
 $("#t-cmd").addEventListener("input", e => { etat.tours.commandants = e.target.value; verifierCommandants("t-cmd"); changer("tours", false); dessinerReserveInfo(); });
 
 /* ------------------------------------------------------------------ unites des tours (images) */
-function uniteTours(id){ return (serveur.unites_tours || []).find(u => u.id === id) || {id, nom:"Unité " + id, type:"", vitesse:"?", attaque:"?", image:null}; }
+function uniteTours(id){ return [...(serveur.unites_tours || []), ...((serveur.berimond || {}).soldats_camp || [])].find(u => u.id === id) || {id, nom:"Unité " + id, type:"", vitesse:"?", attaque:"?", image:null}; }
 function portrait(u){ return u.image ? el("img",{src:u.image, alt:u.nom, loading:"lazy"}) : el("div",{class:"sans-image"}, String(u.id)); }
 // ligne d'infos d'une unite ; soldat a niveaux : vitesse et attaque du niveau 10, tous ses niveaux partent (le plus haut d'abord)
 function infosUnite(u){ return u.type + " · vitesse " + u.vitesse + " · attaque " + u.attaque + (u.niveaux ? " (niv. 10)" : ""); }
@@ -1331,9 +1353,9 @@ function choixSoldats(b, mod="tours"){
       el("div",{class:"infos"}, el("b",{}, u.nom), el("small",{}, infosUnite(u)), puceNiveaux(u)),
       el("div",{class:"actions"},
         i > 0 ? el("button",{type:"button", title:"Utiliser avant la précédente", onclick:() => { [liste[i-1], liste[i]] = [liste[i], liste[i-1]]; changer(mod); }}, "↑") : null,
-        liste.length > 1 ? el("button",{type:"button", title:"Retirer", onclick:() => { liste.splice(i, 1); changer(mod); }}, "×") : null)));
+        liste.length > 1 || b.vide_ok ? el("button",{type:"button", title:"Retirer", onclick:() => { liste.splice(i, 1); changer(mod); }}, "×") : null)));
   });
-  if(liste.length < (serveur.nb_soldats_max || 4))
+  if(liste.length < (b.max || serveur.nb_soldats_max || 4))
     zone.append(el("button",{type:"button", class:"ajouter-soldat", onclick:() => ouvrirGalerie(b, false, mod)}, el("span",{class:"plus"}, "+"), "Ajouter une unité"));
   const aNiveaux = liste.some(id => uniteTours(id).niveaux);
   return el("div",{}, zone, el("p",{class:"aide", style:"margin:8px 0 0"},
@@ -1364,6 +1386,13 @@ const BON_A_SAVOIR = [
     ["Commandants du canto : ", "s'ils sont tous partis ailleurs à l'heure prévue, les soldats attendent au château le premier qui revient. Choisis plutôt des commandants qu'aucun module n'utilise."],
     ["", "Les modules qui attaquent sont en pause seulement dans les mondes où un château est en canto."],
     ["", "Pendant le canto, recrutement, achats, matériaux et transferts continuent. Les nouveaux soldats restent au château."]]],
+  ["Bérimond", false, [
+    ["", "Le bot fait tout dans l'ordre : il recharge le camp en soldats, attaque, puis construit entre deux attaques."],
+    ["Rubis : ", "seulement pour les bâtiments que tu choisis, jamais plus que le total affiché quand tu enregistres. Si tu changes un niveau, le total est recalculé."],
+    ["Bois et pierre : ", "ce sont ceux du camp. S'il en manque, le bot attend : les attaques en rapportent."],
+    ["Nourriture : ", "tes soldats mangent aussi à Bérimond, et les soldats à l'hydromel ont besoin d'hydromel au camp. Le bot te prévient dans le journal quand il reste moins de 2 h, mais n'en envoie pas."],
+    ["Engins : ", "le bot ne les achète pas. Il utilise ceux qui sont au camp."],
+    ["", "Quand tu ouvres ton camp dans le jeu pendant que le bot construit, change de château puis reviens pour voir les nouveaux bâtiments."]]],
   ["Équipement, gemmes et fête", false, [
     ["", "La vente automatique est définitive : vérifie les cases cochées. Les objets portés, améliorés ou avec une gemme ne sont jamais vendus, ni les gemmes posées sur un objet et les reliques améliorées."],
     ["Favoris : ", "le bot ne voit pas l'étoile que tu mets dans le jeu. Un favori est vendu aussi si sa case est cochée."],
@@ -1398,7 +1427,7 @@ function ouvrirGalerie(b, remplacer, mod="tours"){
   const echap = e => { if(e.key === "Escape") fermer(); };
   const fond = el("div",{class:"fond-modal", onclick:e => { if(e.target === fond) fermer(); }});
   const grille = el("div",{class:"galerie"});
-  for(const u of serveur.unites_tours || []){
+  for(const u of b.unites || serveur.unites_tours || []){
     const pris = remplacer ? b.soldats[0] === u.id : b.soldats.includes(u.id);
     grille.append(el("button",{type:"button", class:"carte-unite" + (pris ? " prise" : ""), disabled:pris,
       onclick:() => { if(remplacer) b.soldats.splice(0, b.soldats.length, u.id); else b.soldats.push(u.id); fermer(); changer(mod); }},
@@ -2928,8 +2957,142 @@ $("#mt-enregistrer").addEventListener("click", async () => {
     liste.replaceChildren(...(ex.erreurs || ["Erreur inconnue."]).map(x => el("li",{}, x)));
   }
 });
+/* ------------------------------------------------------------------ Berimond (22/12) */
+const VOIES_BE = [["milieu","Milieu (rubis et points)"], ["haut","Haut (points)"], ["bas","Bas (points)"]];
+const CAMPS_BE = [[0,"Je le choisis moi-même"], [1,"900 bois et pierre"], [2,"9 000 bois et pierre"]];
+function etatBerimond(c){ c = copie(c) || {}; const camp = c.camp || {}, r = c.recharge || {}, a = c.attaque || {}, g = a.engins || {};
+  const tente = o => ({nb: o && o.nb ? String(o.nb) : "", niveau: (o && o.niveau) || 0});
+  const cases = (l, n) => Array.from({length:n}, (_, i) => l && l[i] ? [l[i][0], String(l[i][1])] : [0, ""]);
+  return {camp:{actif: !!camp.actif, tentes: tente(camp.tentes), premium: tente(camp.premium), batiments: {...(camp.batiments || {})}, agrandir: camp.agrandir !== false,
+                passes: Array.isArray(camp.passes) ? camp.passes : ["MS5","MS4","MS3"], depart: camp.depart || 0},
+    recharge:{actif: !!r.actif, depart: r.depart || "principal", soldats: r.soldats || [], seuil: r.seuil != null ? String(r.seuil) : "", passes: Array.isArray(r.passes) ? r.passes : ["MS5","MS4","MS3"]},
+    attaque:{actif: !!a.actif, commandants: cmdTexte(a.commandants), voie: a.voie || "milieu", soldats: a.soldats || [], vagues: String(a.vagues ?? 3), vagues_engins: String(a.vagues_engins ?? 1),
+             cheval: a.cheval || "F", engins:{flanc: cases(g.flanc, 2), centre: cases(g.centre, 3)}}}; }
+const affichageBe = {rubis:0, vu:"", n:0};       // total de rubis écrit dans la page ; données utilisées pour la dessiner ; nombre d'enregistrements
+const vuBe = () => JSON.stringify([serveur.berimond, serveur.config.berimond]);
+const infoBe = () => (serveur && serveur.berimond) || {};
+const prixBe = (nom, de, vers) => ((infoBe().batiments || {})[nom] || []).slice(de, vers).reduce((t, l) => t + l[3], 0);
+// rubis au plus pour les objectifs du camp : même calcul que berimond.cout_rubis (camp vu par le bot, sinon camp vide)
+function rubisBe(c){
+  const vu = infoBe().camp || {}; let total = 0;
+  for(const [cle, nom] of [["tentes","FactionUnittent"], ["premium","FactionPUnittent"]]){
+    const nb = Math.min(infoBe().tentes_max || 100, Math.max(0, parseInt(c[cle].nb, 10) || 0)), niv = +c[cle].niveau;
+    if(!nb || !niv) continue;
+    const ont = [...(vu[cle] || [])].sort((x, y) => y - x).slice(0, nb);
+    for(let i = 0; i < nb; i++) total += prixBe(nom, ont[i] || 0, niv);
+  }
+  for(const [nom, niv] of Object.entries(c.batiments)) if(+niv) total += prixBe(nom, (vu.batiments || {})[nom] || 0, +niv);
+  return total;
+}
+const niveauxTxt = l => { const n = {}; l.forEach(x => n[x] = (n[x] || 0) + 1); return Object.keys(n).sort((a, b) => b - a).map(k => n[k] + " × niv. " + k).join(", "); };
+function dessinerBerimond(){
+  const s = etat.berimond, info = infoBe(); if(!s || !info.batiments) return;
+  affichageBe.vu = vuBe();
+  const M = "berimond", c = s.camp, r = s.recharge, a = s.attaque, vu = info.camp;
+  // la page est redessinée à chaque choix : le champ où tu écris garde sa place
+  const actif = document.activeElement && document.activeElement.id && document.activeElement.id.startsWith("be-") ? document.activeElement.id : null;
+  const champ = (id, titre, o, k, attrs, apres) => el("label",{class:"champ"}, titre, el("input", Object.assign({id, value:o[k], oninput:e => { o[k] = e.target.value.trim(); changer(M, false); if(apres) apres(); }}, attrs)));
+  const tete = (o, titre, texte) => [el("div",{style:"display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap"}, el("h2",{style:"margin:0"}, titre),
+    el("label",{class:"interrupteur"}, el("input",{type:"checkbox", checked:o.actif, "aria-label":titre, onchange:e => { o.actif = e.target.checked; changer(M); }}), el("i"), o.actif ? "Le bot s'en occupe" : "Le bot n'y touche pas")),
+    el("p",{class:"aide"}, texte)];
+  const casesPasses = (o, liste) => el("div",{class:"choix-passes", style:"margin-top:0"}, (liste || []).map(([code, t]) => el("label",{class:"passe" + (o.passes.includes(code) ? " on" : "")},
+    el("input",{type:"checkbox", checked:o.passes.includes(code), onchange:e => { o.passes = e.target.checked ? [...o.passes, code] : o.passes.filter(x => x !== code); changer(M); }}), t)));
+  $("#be-vu").replaceChildren(vu ? el("p",{class:"aide", style:"margin:8px 0 0;color:var(--text)"}, "Ton camp vu par le bot" + (vu.lu ? " (" + new Date(vu.lu * 1000).toLocaleString("fr-FR", {day:"numeric", month:"short", hour:"2-digit", minute:"2-digit"}) + ")" : "") + " : "
+      + (vu.tentes.length ? vu.tentes.length + " tentes normales (" + niveauxTxt(vu.tentes) + ")" : "aucune tente normale") + " ; "
+      + (vu.premium.length ? vu.premium.length + " premium (" + niveauxTxt(vu.premium) + ")" : "aucune premium") + ".")
+    : el("p",{class:"aide", style:"margin:8px 0 0"}, "Le bot n'a pas encore vu ton camp : ses tentes s'afficheront ici après un premier lancement."));
+
+  /* --- camp */
+  const total = el("b",{}), detail = el("small",{class:"aide", style:"margin:0"});
+  const majTotal = () => { const n = affichageBe.rubis = rubisBe(c); total.textContent = fmtN(n) + " rubis au plus";
+    detail.textContent = !n ? "Rien à payer en rubis : seulement du bois et de la pierre." : (vu ? "Pour passer de ton camp actuel à ces niveaux." : "Calculé comme si ton camp était vide, car le bot ne l'a pas encore vu : ce sera moins si tu as déjà des bâtiments.")
+      + " Le bot ne dépassera jamais ce total."; };
+  const lignes = [...tete(c, "Camp", "Le bot pose les bâtiments qui manquent, puis les améliore jusqu'aux niveaux choisis : tentes normales, puis tentes premium, puis le reste.")];
+  if(c.actif){
+    const niveau = (nom, valeur, poser, id, vide) => el("select",{id, onchange:e => { poser(+e.target.value); changer(M, false); majTotal(); }}, el("option",{value:"0", selected:!valeur}, vide),
+      info.batiments[nom].map((l, i) => el("option",{value:String(i + 1), selected:+valeur === i + 1}, "Niveau " + (i + 1) + (info.places[nom] ? " : " + fmtN(info.places[nom][i]) + " soldats" : "") + (l[3] ? " · " + fmtN(l[3]) + " rubis" : ""))));
+    const bloc = (cle, nom, titre, texte) => el("div",{class:"bloc-engins"}, el("div",{class:"tete"}, el("b",{}, titre), vu ? el("small",{}, "tu en as " + vu[cle].length) : null),
+      el("div",{class:"grille g2"}, champ("be-nb-" + cle, "Combien", c[cle], "nb", {type:"number", min:0, max:info.tentes_max, placeholder:"0"}, majTotal),
+        el("label",{class:"champ"}, "Jusqu'au niveau", niveau(nom, c[cle].niveau, v => { c[cle].niveau = v; }, "be-niv-" + cle, "choisir"))),
+      el("small",{style:"color:var(--muted)"}, texte));
+    lignes.push(el("div",{class:"engins-ev"},
+      bloc("tentes", "FactionUnittent", "Tentes normales", "Bois et pierre jusqu'au niveau 6, rubis à partir du niveau 7."),
+      bloc("premium", "FactionPUnittent", "Tentes premium", "Payées en rubis à chaque niveau.")));
+    lignes.push(el("p",{class:"aide"}, "Le nombre est le total que tu veux avoir au camp, avec celles qui y sont déjà. Le bot améliore d'abord les plus avancées et ne touche pas aux autres."));
+    lignes.push(el("div",{class:"ligne haut"}, el("span",{}, "Autres bâtiments"), el("div",{class:"grille g3"}, Object.entries(info.noms).map(([nom, t]) =>
+      el("label",{class:"champ"}, t + (vu ? " (" + ((vu.batiments || {})[nom] ? "niv. " + vu.batiments[nom] : "pas construit") + ")" : ""),
+        niveau(nom, c.batiments[nom], v => { if(v) c.batiments[nom] = v; else delete c.batiments[nom]; }, "be-bat-" + nom, "ne pas y toucher"))))));
+    lignes.push(el("div",{class:"ligne"}, el("span",{}, "Agrandir le camp"), el("label",{class:"interrupteur"}, el("input",{type:"checkbox", checked:c.agrandir, onchange:e => { c.agrandir = e.target.checked; changer(M); }}), el("i"),
+      "Quand il n'y a plus de place, avec du bois et de la pierre (jamais de rubis)")));
+    lignes.push(el("div",{class:"ligne"}, el("span",{}, "Passe-temps"), casesPasses(c, info.passes)));
+    lignes.push(el("div",{class:"ligne haut"}, el("span",{}, "Camp de départ"), el("div",{}, segment(CAMPS_BE, c.depart, v => { c.depart = v; changer(M); }),
+      el("p",{class:"aide", style:"margin:8px 0 0"}, "Sert seulement si tu n'as pas encore rejoint Bérimond quand le bot démarre."))));
+    lignes.push(el("div",{class:"bloc-engins", id:"be-rubis", style:"border-color:var(--accent)"}, el("div",{class:"tete"}, total,
+      infoBe().depense ? el("small",{}, "déjà dépensé depuis ton dernier enregistrement : " + fmtN(infoBe().depense)) : null), detail));
+    majTotal();
+  }
+  $("#be-camp").replaceChildren(...lignes);
+
+  /* --- recharge */
+  const lr = [...tete(r, "Recharge en soldats", "Quand il ne reste plus assez de soldats au camp, le bot en envoie depuis un de tes châteaux, sans jamais dépasser la place libre du camp.")];
+  if(r.actif){
+    lr.push(el("div",{class:"grille g2"},
+      el("div",{class:"champ"}, "Château qui envoie les soldats", boutonDepart({id:"be-depart", pour:"la recharge de Bérimond", titre:"Bérimond : château qui envoie les soldats",
+        texte:"Quel château du vert envoie ses soldats au camp de Bérimond ?", lire:() => r.depart, ecrire:v => { r.depart = v; changer(M); }})),
+      champ("be-seuil", "Recharger quand il reste moins de (soldats)", r, "seuil", {type:"number", min:1, placeholder:"ex. 1500"})));
+    lr.push(el("div",{class:"ligne haut"}, el("span",{}, "Soldats à envoyer"), choixSoldats({mode:"auto", soldats:r.soldats, vide_ok:true, max:info.soldats_max}, M)));
+    lr.push(el("div",{class:"ligne haut"}, el("span",{}, "Passe-temps du trajet"), el("div",{}, casesPasses(r, info.passes_envoi),
+      el("p",{class:"aide", style:"margin:8px 0 0"}, "Le trajet dure environ 1 h 36. Sans passe-temps coché, les soldats arrivent à la fin du trajet normal."))));
+    lr.push(el("p",{class:"aide"}, "Les soldats en train d'attaquer comptent dans ce qu'il reste. Prends un nombre au moins égal à une attaque complète, sinon les commandants attendent."));
+  }
+  $("#be-recharge").replaceChildren(...lr);
+
+  /* --- attaques */
+  const la = [...tete(a, "Attaques des tours", "Chaque voie a une seule tour attaquable à la fois. Le bot l'attaque en boucle avec tes commandants, puis passe à la suivante quand elle tombe.")];
+  if(a.actif){
+    la.push(el("div",{class:"ligne"}, el("span",{}, "Tours à attaquer"), segment(VOIES_BE, a.voie, v => { a.voie = v; changer(M); })));
+    la.push(el("div",{class:"grille g3"}, champ("be-cmd", "Commandants", a, "commandants", {type:"text", placeholder:"ex. 1;2;3"}),
+      champ("be-vagues", "Vagues par attaque", a, "vagues", {type:"number", min:1, max:info.vagues_max}),
+      champ("be-vagues-engins", "Vagues avec engins", a, "vagues_engins", {type:"number", min:0, max:info.vagues_max})));
+    la.push(el("div",{class:"ligne haut"}, el("span",{}, "Soldats"), choixSoldats({mode:"auto", soldats:a.soldats, vide_ok:true, max:info.soldats_max, unites:[...(info.soldats_camp || []), ...(serveur.unites_tours || [])]}, M)));
+    const bloc = (g, titre) => el("div",{class:"bloc-engins"}, el("div",{class:"tete"}, el("b",{}, titre), el("small",{}, info.place_engins[g] + " engins au plus")), a.engins[g].map(p => el("div",{class:"engin"},
+      choixEngin(p, a.engins[g], info.engins.filter(e => g === "centre" || !e[4]), () => changer(M), {bonus: e => e[2], defaut:"10", large:true}),
+      p[0] ? el("input",{type:"number", min:1, max:info.place_engins[g], value:p[1], title:"quantité", oninput:e => { p[1] = e.target.value.trim(); changer(M, false); }}) : el("span",{}))));
+    la.push(el("div",{class:"ligne haut"}, el("span",{}, "Engins"), el("div",{}, el("div",{class:"engins-ev"}, bloc("flanc", "Chaque flanc"), bloc("centre", "Centre")),
+      el("p",{class:"aide", style:"margin:8px 0 0"}, "Ce sont les engins qui sont au camp de Bérimond. S'il en manque pour la 1re vague, le bot attend et le dit."))));
+    la.push(el("div",{class:"ligne"}, el("span",{}, "Cheval"), segment([["F","Plumes"], ["N","Sans cheval"]], a.cheval, v => { a.cheval = v; changer(M); })));
+    la.push(el("p",{class:"aide"}, "Le bot remplit chaque vague au maximum : aux premières attaques, il cherche combien de soldats le jeu accepte pour chaque commandant. Une attaque part seulement si toutes ses vagues sont complètes. Après 2 attaques perdues de suite, il arrête d'attaquer."));
+  }
+  $("#be-attaque").replaceChildren(...la);
+  if(actif && $("#" + actif)) $("#" + actif).focus({preventScroll:true});
+  progresBerimond();
+}
+function progresBerimond(){
+  const p = (serveur.bot || {}).etat === "en_marche" && serveur.bot.berimond, zone = $("#be-progres"); if(!zone) return;
+  zone.replaceChildren(...(p ? [el("p",{class:"aide", style:"margin:8px 0 0;color:var(--text)"}, "En cours : " + texteBerimond(p).join(" · ") + ".")] : []));
+}
+function texteBerimond(p){
+  return [p.voie ? p.attaques + " attaque(s)" + (p.tour ? ", tour niveau " + p.tour.niveau : "") : null, p.soldats != null ? fmtN(p.soldats) + " soldats au camp" + (p.dehors ? " et " + fmtN(p.dehors) + " dehors" : "") : null,
+    p.envoi > 0 ? "renfort dans " + dureeTxt(p.envoi) : null, p.travaux ? "travaux : " + p.travaux : p.camp_pret ? "camp terminé" : p.attente_camp ? "camp en attente : " + p.attente_camp : null,
+    p.depense ? fmtN(p.depense) + " rubis dépensés sur " + fmtN(p.rubis_max) : null, p.fin ? "fin de l'événement dans " + dureeTxt(p.fin) : null].filter(Boolean);
+}
+$("#be-annuler").addEventListener("click", () => { etat.berimond = etatBerimond(serveur.config.berimond); sale.berimond = false; dessinerBerimond(); marquer("berimond"); $("#be-erreurs").replaceChildren(); pastilles(); });
+$("#be-enregistrer").addEventListener("click", async () => {
+  const liste = $("#be-erreurs"); liste.replaceChildren();
+  const corps = copie(etat.berimond); corps.camp.rubis_affiches = affichageBe.rubis;     // celui que tu as vu à l'écran
+  try{
+    const rep = await api("/api/config/berimond", corps);
+    affichageBe.n++; serveur.config.berimond = rep.config; serveur.berimond = rep.page; etat.berimond = etatBerimond(rep.config); sale.berimond = false;
+    marquer("berimond", "Enregistré dans config.json.", "ok"); dessinerBerimond(); pastilles(); dessinerModules();
+  }catch(ex){
+    try{ serveur.berimond = (await api("/api/etat")).berimond; dessinerBerimond(); }catch(e){}     // camp relu : total de rubis à jour
+    marquer("berimond", "Pas enregistré : corrige les points ci-dessous.", "err");
+    liste.replaceChildren(...(ex.erreurs || ["Erreur inconnue."]).map(x => el("li",{}, x)));
+  }
+});
 function configOk(nom){
   const c = serveur && serveur.config[nom];
+  if(nom === "berimond") return !!(serveur && (serveur.berimond || {}).ok);
   if(nom === "materiaux") return !!(c && !erreursMateriaux(etatMateriaux(c)).length);
   if(nom === "montee") return !!(c && !erreursMontee(etatMontee(c)).length && armeeMontee(c.kid));
   if(nom === "evenements"){
@@ -2945,14 +3108,14 @@ function configOk(nom){
   return !!(c && c.commandants && c.commandants.length && c.royaumes && c.royaumes.length);
 }
 function pastilles(){
-  for(const nom of ["tours","montee","evenements","khan","forteresses","achats","defense","transferts","recrutement","materiaux"]){
+  for(const nom of ["tours","montee","evenements","khan","berimond","forteresses","achats","defense","transferts","recrutement","materiaux"]){
     const p = $("#p-"+nom); if(!p || !serveur) continue;
     const sl = sale[nom];
     const ok = configOk(nom); p.textContent = sl ? "modifié" : ok ? "prêt" : "à régler"; p.className = "pastille" + (ok && !sl ? " ok" : "");
   }
 }
 const choixModules = new Set();
-const NOMS_MODULES = {defense:"Défense", montee:"Tours lev max", materiaux:"Matériaux", evenements:"Événements", khan:"Khan"};
+const NOMS_MODULES = {defense:"Défense", montee:"Tours lev max", materiaux:"Matériaux", evenements:"Événements", khan:"Khan", berimond:"Bérimond"};
 const nomM = n => NOMS_MODULES[n] || (n[0].toUpperCase() + n.slice(1));
 // 21/12 : seuls les modules cochés peuvent bloquer le lancement (changements pas enregistrés, réglages incomplets ou faux)
 let blocagesAffiches = false;
@@ -2978,6 +3141,7 @@ function dessinerModules(){
     materiaux:"Raffinerie, outilleur et butin du dragon : fabrications lancées en continu.",
     montee:"Une tour montée au niveau max : salves d'attaques, blocage sauté avec des passe-temps (réglages : page Tours lev max).",
     evenements:"Le sous-module activé dans la page Événements : Nomades ou Samouraïs (un camp attaqué en boucle par salves, délai sauté avec des passe-temps) ou Corbeaux de sang (les camps autour du château, engins puis bannières).",
+    berimond:"Bataille de Bérimond : camp construit et amélioré, soldats envoyés quand il en manque, tours attaquées en boucle (réglages : page Bérimond).",
     khan:"Camp du Khan : attaques avec bannières de rage, déclenchement du Khan et défense de ton château principal jusqu'à l'objectif (réglages : page Khan). Seul avec défense, recrutement, matériaux, achats et transferts, qui ne passent que quand il n'a rien à faire."};
   // 16/11 : un module peut en exclure d'autres (le Khan garde le compte pour lui : pas de tours, forteresses, tours lev max ni nomades)
   const bloquePar = n => serveur.modules.find(x => choixModules.has(x.nom) && x.nom !== n && ((x.incompatibles || []).includes(n)
@@ -3055,6 +3219,10 @@ function dessinerEtat(){
         el("small",{}, p.attaques + " attaque(s), " + p.victoires_gagnees + " victoire(s)" + (p.niveau ? " · camp niveau " + p.niveau : "") + " · " + p.en_route + " en route"),
         p.pause ? el("small",{style:"color:#ffcf7a"}, "en pause : " + p.pause) : null,
         (b.arretes||{})[nom] ? el("small",{style:"color:#ff8e7e"}, "arrêté : " + b.arretes[nom]) : null));
+    if(b.berimond){ const p = b.berimond, fin = (b.arretes||{}).berimond;
+      ch.append(el("div",{class:"chiffre large"}, el("small",{}, p.voie ? "Bérimond : rubis gagnés" : "Bérimond"), el("b",{}, p.voie ? fmtN(p.rubis) : p.camp_pret ? "camp terminé" : "en cours"),
+        el("small",{}, texteBerimond(p).join(" · ")),
+        p.pause && !fin ? el("small",{style:"color:#ffcf7a"}, p.pause) : null, fin ? el("small",{style:"color:#ff8e7e"}, "arrêté : " + fin) : null)); }
     for(const [nom, p] of Object.entries(b.montee || {})) ch.append(el("div",{class:"chiffre"}, el("small",{}, "Tours lev max : tour " + NOMS[p.royaume] + " (" + p.x + "," + p.y + "), niveau"),
         el("b",{}, p.niveau != null ? p.niveau + " / " + p.niveau_vise : "…"),
         el("small",{}, (p.victoires != null ? p.victoires + " / " + p.victoires_visees + " victoires · " : "") + p.attaques + " attaque(s), " + p.en_route + " en route"
@@ -3241,12 +3409,17 @@ $("#maj-verifier").addEventListener("click", () => verifierMaj(true));
 $("#maj-installer").addEventListener("click", installerMaj);
 
 async function majEtat(){
+  const nBe = affichageBe.n;
   try{ const d = await api("/api/etat"); serveur.bot = d.bot; serveur.config.lanceur = d.config.lanceur; serveur.sessions = d.sessions;
     if(!sale.montee && JSON.stringify(d.config.montee) !== JSON.stringify(serveur.config.montee)){ serveur.config.montee = d.config.montee; etat.montee = etatMontee(d.config.montee); }
     if(JSON.stringify(d.config.evenements) !== JSON.stringify(serveur.config.evenements)){ serveur.config.evenements = d.config.evenements;
       if(!sale.evenements) for(const g of PARTIES_EV.evenements) remettrePartie(g, d.config.evenements);
       if(!sale.khan) etat.evenements.khan = etatCamp((d.config.evenements || {}).khan || {});
       dessinerEvenements(); }
+    // le camp vu par le bot a changé : la page est redessinée, sauf pendant que tu y écris (le total de rubis en dépend)
+    if(nBe === affichageBe.n){ serveur.berimond = d.berimond; serveur.config.berimond = d.config.berimond; }     // réponse demandée avant ton enregistrement : dépassée
+    if(vuBe() !== affichageBe.vu && !$("#page-berimond").contains(document.activeElement)){ if(!sale.berimond) etat.berimond = etatBerimond(serveur.config.berimond); dessinerBerimond(); }
+    progresBerimond();
     dessinerEtat(); dessinerSessions(); dessinerMontee(); progresEvenements(); dessinerKhanDirect(); }catch(e){}
 }
 function dureeTxt(s){ s = Math.max(0, Math.round(s)); const h = Math.floor(s/3600), m = Math.floor(s%3600/60);

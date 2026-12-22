@@ -229,7 +229,7 @@ function(motif) {
     }
   }
   if (!globalThis.__ggeFiles) {               // 04/12 : reponses attendues, dans l'ordre des demandes ; qui = 'bot' ou 'client'
-    globalThis.__ggeFiles = {adi: [], abi: [], jaa: []};
+    globalThis.__ggeFiles = {adi: [], abi: [], aci: [], jaa: []};
     globalThis.__ggeAttendre = function(rep, qui) {
       const f = globalThis.__ggeFiles[rep];
       if (!f) return;
@@ -267,6 +267,12 @@ function(motif) {
             while (f.length && t - f[0].t > 20000) f.shift();
             const e = f.shift();
             if (e && e.qui === 'bot') { globalThis.__ggeCachees = (globalThis.__ggeCachees || 0) + 1; return; }
+          }
+          // 22/12 (Berimond) : constructions faites par le bot dans SON chateau ouvert : le jeu, qui en affiche un autre, les
+          // dessinerait au mauvais endroit. Des que le chateau du joueur est rouvert (JS_ROUVRIR), tout passe normalement.
+          if (m && /^(ego|ebe|ebu|eup|eud|fco|msb|etc|fbe|scl)$/.test(m[1])
+              && (globalThis.__ggeJcaBot || 0) > (globalThis.__ggeJcaClientT || 0)) {
+            globalThis.__ggeCachees = (globalThis.__ggeCachees || 0) + 1; return;
           }
         } catch (e) {}
         return client ? client.call(this, pourJeu) : undefined;
@@ -310,7 +316,7 @@ function(motif) {
           const m = d.match(/^%xt%([^%]+)%/);
           if (m && !/^%xt%[^%]+%(lli|vck|core_)/.test(d)) globalThis.__ggeZone = m[1];
           if (/^%xt%[^%]+%(nch|gdi|gbl|gaa|adi|gbd)%/.test(d)) globalThis.__ggeLogin = true;
-          const mr = d.match(/^%xt%[^%]+%(adi|abi|jca|jaa)%1%/);   // jaa : chateau ouvert par ses coordonnees (avant-poste...)
+          const mr = d.match(/^%xt%[^%]+%(adi|abi|aci|jca|jaa)%1%/);   // jaa : chateau ouvert par ses coordonnees (avant-poste...)
           if (mr && globalThis.__ggeAttendre) globalThis.__ggeAttendre(mr[1] === 'jca' ? 'jaa' : mr[1], 'client');
           if (mr && (mr[1] === 'jca' || mr[1] === 'jaa')) { globalThis.__ggeJcaClient = d; globalThis.__ggeJcaClientT = Date.now(); }   // chateau affiche
           try {                                 // 04/12 : derniere demande de chaque sorte faite par la page (refus -> journal)
@@ -350,8 +356,10 @@ function(motif) {
 
 
 # 04/12 : demandes du BOT dont la reponse est cachee au jeu (le bot la lit quand meme) : sinon le jeu ouvre une fenetre
-# d'attaque a chaque attaque du bot (adi tours, abi forteresses) et sa vue saute au chateau ouvert par le bot (jca -> jaa)
-REPONSE_CACHEE = {"adi": "adi", "abi": "abi", "jca": "jaa"}
+# d'attaque a chaque attaque du bot (adi tours, abi forteresses, aci Berimond) et sa vue saute au chateau ouvert par le bot
+# (jca : par son numero ; jaa : par ses coordonnees, camp de Berimond ; reponse jaa dans les deux cas)
+REPONSE_CACHEE = {"adi": "adi", "abi": "abi", "aci": "aci", "jca": "jaa", "jaa": "jaa"}
+OUVRE_CHATEAU = ("jca", "jaa")
 DUREE_CRA_JOUEUR = 60      # s : une reponse cra est rapprochee d'une attaque lancee a la main dans le jeu pendant ce delai
 
 JS_RELEVER = ("(()=>{const a=globalThis.__ggeInbox||[];globalThis.__ggeInbox=[];const c=globalThis.__ggeCraJ||[];"
@@ -605,14 +613,14 @@ class Jeu:
         corps = json.dumps(donnees, separators=(",", ":")) if donnees is not None else ""
         msg = "%%xt%%%s%%%s%%1%%%s%%" % (self.zone, commande, corps)
         envoi = "(globalThis.__ggeSendOrig||globalThis.__ggeSock.send.bind(globalThis.__ggeSock))(%s)" % json.dumps(msg)
-        if commande == "jca":
+        if commande in OUVRE_CHATEAU:
             self.nb_jca += 1
         cachee = REPONSE_CACHEE.get(commande) if self.cacher_reponses else None
-        if cachee or commande == "jca":
+        if cachee or commande in OUVRE_CHATEAU:
             # 04/12 : la reponse sera cachee au jeu ; jca : la page sait que le bot a ouvert un autre chateau que le sien
             envoi = "(()=>{%s%sreturn %s;})()" % (
                 "if(globalThis.__ggeAttendre)globalThis.__ggeAttendre(%s,'bot');" % json.dumps(cachee) if cachee else "",
-                "globalThis.__ggeJcaBot=Date.now();" if commande == "jca" else "", envoi)
+                "globalThis.__ggeJcaBot=Date.now();" if commande in OUVRE_CHATEAU else "", envoi)
         r = await self._eval(envoi)
         if r.get("exceptionDetails"):
             raise ErreurCDP("envoi refuse : %s" % r["exceptionDetails"].get("text"))
