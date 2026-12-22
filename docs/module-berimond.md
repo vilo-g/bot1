@@ -30,6 +30,8 @@ et s'arrête tout seul à la fin de l'événement. Un changement de réglage com
 
 - **Voie** : milieu (rubis et points, tours plus fortes), haut ou bas (points). Une seule tour est attaquable par voie ; le bot
   passe à la suivante quand elle tombe.
+- **Côtés à remplir** : flanc gauche, centre, flanc droit, un ou plusieurs (les 3 au départ). Soldats et engins ne vont que sur les
+  côtés choisis.
 - **Vagues par attaque** : une attaque part seulement si toutes les vagues demandées sont complètes. **Vagues avec engins** : les
   premières vagues qui reçoivent les engins choisis.
 - Le nombre de soldats accepté par flanc et au centre dépend du commandant : le bot part prudent, augmente, et garde ce qu'il a

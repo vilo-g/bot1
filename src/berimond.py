@@ -243,12 +243,17 @@ def engins_valides(e):
     return True
 
 
+def cotes_attaque(a):
+    """Cotes a remplir, dans l'ordre L (flanc gauche), M (centre), R (flanc droit) ; les 3 si rien n'est regle."""
+    return combat.normaliser_cotes(a.get("cotes", "LMR"))
+
+
 def attaque_valide(a):
     if not isinstance(a, dict) or not isinstance(a.get("actif"), bool):
         return False
     if not a["actif"]:
         return True
-    return (tours.commandants_valides(a.get("commandants")) and a.get("voie") in VOIES and a.get("cheval") in CHEVAUX
+    return (tours.commandants_valides(a.get("commandants")) and a.get("voie") in VOIES and a.get("cheval") in CHEVAUX and cotes_attaque(a)
             and _soldats_valides(a.get("soldats"), tours.IDS_UNITES_TOURS + SOLDATS_CAMP)
             and all(entier(a.get(k)) is not None and mini <= a[k] <= VAGUES_MAX for k, mini in (("vagues_engins", 0), ("vagues", 1)))
             and engins_valides(a.get("engins")))
@@ -301,9 +306,9 @@ def resume_config(cfg):
     else:
         lignes.append("recharge : non (tu envoies les soldats toi-meme)")
     if a["actif"]:
-        lignes.append("attaques : tours %s, commandants %s, soldats %s, %s"
+        lignes.append("attaques : tours %s, commandants %s, cotes : %s, soldats %s, %s"
                       % ({"milieu": "du milieu (rubis et points)", "haut": "du haut", "bas": "du bas"}[a["voie"]],
-                         ";".join(map(str, a["commandants"])), ", ".join(nom_soldat(w) for w in a["soldats"]),
+                         ";".join(map(str, a["commandants"])), combat.texte_cotes(cotes_attaque(a)), ", ".join(nom_soldat(w) for w in a["soldats"]),
                          "%d vague(s) par attaque" % a["vagues"]))
     else:
         lignes.append("attaques : non")
@@ -478,45 +483,45 @@ def construire_attaque(a, aci, pos, tour, camp, effets, types_effets=None, extra
     cmd, niv = cmds[pos - 1], max(1, entier(tour[7]) or 1)
     base = {e: (combat.bonus_commandant(cmd, effets, TYPE_TOUR, e) if effets else 0) + evenements.bonus_chateau(aci, types_effets, e, TYPE_TOUR)
             for e in (combat.EFFET_FLANC, combat.EFFET_FRONT)}
-    sur = extra if extra_sur is None else min(extra, extra_sur)
+    sur, cotes = extra if extra_sur is None else min(extra, extra_sur), cotes_attaque(a)
     plafond = lambda c, e: (combat.soldats_centre(niv, base[combat.EFFET_FRONT] + e) if c == "M"            # noqa: E731
                             else combat.soldats_flanc(niv, base[combat.EFFET_FLANC] + e))
     nb = min(a["vagues"], vagues_base + (combat.vagues_supplementaires(cmd, effets, TYPE_TOUR) if effets else 0))
     stock = combat.inventaire_depuis_adi((aci.get("gui") or {}).get("I", []))
     vagues, reste, _, utilisees = combat.remplir_cotes_complets(
-        stock, tours.deplier(a["soldats"]), "LMR", niv, nb, base[combat.EFFET_FLANC] + extra, base[combat.EFFET_FRONT] + extra, 0)
+        stock, tours.deplier(a["soldats"]), cotes, niv, nb, base[combat.EFFET_FLANC] + extra, base[combat.EFFET_FRONT] + extra, 0)
     pleines = 0
     for v in vagues:
-        if any(sum(q for _, q in v[c]["U"]) < plafond(c, sur) for c in "LMR"):
+        if any(sum(q for _, q in v[c]["U"]) < plafond(c, sur) for c in cotes):
             break
         pleines += 1
     if pleines < nb:                                      # toutes les vagues demandees completes : sinon l'armee perd pour rien
         raise PlusDeSoldats("pas assez de soldats choisis au camp : %s, il en faut %s pour %d vague(s) complete(s)"
-                            % (fmt(sum(stock.get(w, 0) for w in tours.deplier(a["soldats"]))), fmt(nb * sum(plafond(c, sur) for c in "LMR")), nb))
+                            % (fmt(sum(stock.get(w, 0) for w in tours.deplier(a["soldats"]))), fmt(nb * sum(plafond(c, sur) for c in cotes)), nb))
     places = {"L": combat.outils_flanc(niv), "R": combat.outils_flanc(niv), "M": combat.outils_front(niv)}
     manques = []
     for i, v in enumerate(vagues[:a["vagues_engins"]]):
-        for c in "LMR":
+        for c in cotes:
             genre = "centre" if c == "M" else "flanc"
             if not v[c]["U"]:
                 continue
             for wid, voulu, reste_engins in evenements._poser_outils(v, c, a["engins"][genre], CASES_ENGINS[genre], places[c], reste):
-                texte = "%s : %d par %s voulus, %s au camp" % (NOMS_ENGINS[wid], voulu, genre, fmt(reste_engins))
+                texte = "%s : %d %s voulus, %s au camp" % (NOMS_ENGINS[wid], voulu, "au centre" if c == "M" else "par flanc", fmt(reste_engins))
                 if i == 0:
                     raise PlusDeSoldats("plus assez d'engins (%s)" % texte)
                 manques.append(texte)
-    while len(vagues) > 1 and not any(vagues[-1][c]["U"] for c in "LMR"):
+    while len(vagues) > 1 and not any(vagues[-1][c]["U"] for c in cotes):
         vagues.pop()
     cra = T.construire_cra(camp[0], camp[1], tour[1], tour[2], KID, cmd["ID"], 0, 0, 0)
     cra["A"] = [combat.vers_paquet(v) for v in vagues]
     cra.update(CHEVAUX[a["cheval"]])
     soldats = {}
     for v in vagues:
-        for c in "LMR":
+        for c in cotes:
             for w, q in v[c]["U"]:
                 soldats[w] = soldats.get(w, 0) + q
     return cra, {"lid": cmd["ID"], "nom": cmd.get("N", ""), "niveau": niv, "vagues": len(vagues), "pleines": pleines, "soldats": soldats,
-                 "flanc": plafond("L", extra), "centre": plafond("M", extra), "manques": manques, "utilisees": utilisees,
+                 "cotes": ", ".join("%s %d" % (combat.NOMS_COTES[c], plafond(c, extra)) for c in cotes), "manques": manques, "utilisees": utilisees,
                  "bilan": tours.bilan_commandant(cmd)}
 
 
@@ -1278,9 +1283,9 @@ class ModuleBerimond:
             s[w] = max(0, s.get(w, 0) - q)
         for m in info["manques"][:2]:
             self._dire("engins", "   ATTENTION : %s." % m)
-        self._noter("ATTAQUE %d : commandant %d%s -> tour (%d,%d) niveau %s, %s soldats en %d vague(s) (%d par flanc, %d au centre), trajet %s."
+        self._noter("ATTAQUE %d : commandant %d%s -> tour (%d,%d) niveau %s, %s soldats en %d vague(s) (par vague : %s), trajet %s."
                     % (self.nb_attaques, pos, " (%s)" % info["nom"] if info["nom"] else "", tour[1], tour[2], tour[7],
-                       fmt(sum(info["soldats"].values())), info["vagues"], info["flanc"], info["centre"], duree(tt)))
+                       fmt(sum(info["soldats"].values())), info["vagues"], info["cotes"], duree(tt)))
         self._sauver()
         return tours.DELAI_MIN_ATTAQUES
 

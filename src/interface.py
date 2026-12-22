@@ -52,7 +52,7 @@ DOSSIER_IMAGES = os.path.join(ICI, "images")
 NOMS_UNITES = {215: "Vierge à bouclier", 2069: "Guerrier à arc court relique", 2029: "Guerrier à hache relique",
                6: "Frondeur vétéran", 35: "Lanceur de kunai renégat",
                10: "Horreur mortelle vétéran", 9: "Horreur démoniaque vétéran"}     # noms avec accents pour la page
-VERSION = "2026-12-22-berimond1"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
+VERSION = "2026-12-22-berimond2"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
 ETAT_PERIME = 30            # secondes : sans nouvelle du bot depuis plus longtemps, on le considere arrete
 JOURNAUX = {"bot": lambda: bot.FICHIER_CONSOLE, "tours": lambda: tours.FICHIER_JOURNAL,
             "forteresses": lambda: forteresses.FICHIER_JOURNAL}
@@ -574,12 +574,23 @@ def normaliser_berimond(data, ancienne=None):
     if cfg["attaque"]["actif"]:
         a, s = cfg["attaque"], src["attaque"]
         g = s.get("engins") if isinstance(s.get("engins"), dict) else {}
-        a.update(commandants=_commandants(s.get("commandants", ""), erreurs), voie=s.get("voie"), cheval=s.get("cheval"),
+        cotes = combat.normaliser_cotes(s.get("cotes", "LMR"))
+        if cotes is None:
+            erreurs.append("Attaques : choisis au moins un côté (flanc gauche, centre, flanc droit).")
+
+        def engins(genre, nom, choisi):                  # un côté pas choisi ne bloque pas l'enregistrement
+            e = []
+            liste = _engins_berimond(g.get(genre), nom, genre, e)
+            if choisi:
+                erreurs.extend(e)
+            return liste if choisi or not e else []
+
+        a.update(commandants=_commandants(s.get("commandants", ""), erreurs), voie=s.get("voie"), cheval=s.get("cheval"), cotes=cotes,
                  soldats=_soldats_berimond(s.get("soldats"), "Attaques", tours.IDS_UNITES_TOURS + berimond.SOLDATS_CAMP, erreurs),
                  vagues=_entier(s.get("vagues"), "Attaques : nombre de vagues", 1, berimond.VAGUES_MAX, erreurs),
                  vagues_engins=_entier(s.get("vagues_engins"), "Attaques : vagues avec engins", 0, berimond.VAGUES_MAX, erreurs),
-                 engins={"flanc": _engins_berimond(g.get("flanc"), "Engins, chaque flanc", "flanc", erreurs),
-                         "centre": _engins_berimond(g.get("centre"), "Engins, centre", "centre", erreurs)})
+                 engins={"flanc": engins("flanc", "Engins, chaque flanc" if set("LR") <= set(cotes or "LR") else "Engins, flanc", set(cotes or "LMR") & set("LR")),
+                         "centre": engins("centre", "Engins, centre", "M" in (cotes or "LMR"))})
         if a["voie"] not in berimond.VOIES:
             erreurs.append("Attaques : choisis les tours du milieu, du haut ou du bas.")
         if a["cheval"] not in berimond.CHEVAUX:
