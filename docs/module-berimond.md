@@ -25,9 +25,10 @@ Deux façons de dire au bot quoi construire (`camp.mode` dans `config.json`) : *
   le retire, `Ctrl + Z` annule, `Échap` lâche. La molette zoome, glisser le fond déplace la vue.
 - On pose à la case près, à cheval sur les grands carrés si on veut. « Coller aux voisins » (coché au départ) colle le bâtiment au
   voisin ou au bord quand il en est tout près ; décoché, il va exactement sous la souris.
-- **« Ranger au mieux »** : cherche (5 s au plus) où mettre tous les bâtiments du dessin pour garder le plus de carrés de 5 × 5 libres,
-  donc la place pour le plus de tentes, en bougeant le moins de bâtiments possible. Rien n'est ajouté ni retiré, l'ordre et les
-  niveaux restent. « Annuler le dernier geste » remet le dessin d'avant.
+- **« Ranger au mieux »** : emboîte tous les bâtiments du dessin, décorations comprises (6 s au plus), pour que la place libre forme un
+  seul bloc qui sert à n'importe quel bâtiment. Le message dit combien de tentes (5 × 5), ou de cuisines (4 × 5), ou de drapeaux (3 × 3)
+  tiennent encore. Rien n'est ajouté ni retiré, l'ordre et les niveaux restent. Ce qui est en premier dans le dessin va d'abord sur les
+  terrains déjà achetés. « Annuler le dernier geste » remet le dessin d'avant.
 - Chaque bâtiment a son niveau. « Ce niveau pour les N » le donne à tous ceux du même genre.
 - « Agrandir le terrain » montre les mêmes emplacements que le jeu. Les terrains déjà achetés ne s'enlèvent pas.
 - On peut aussi poser la grande tente, les réserves, le marché, les postes de garde et les 4 décorations payées en bois, pierre ou rubis.
@@ -37,8 +38,10 @@ Deux façons de dire au bot quoi construire (`camp.mode` dans `config.json`) : *
   il passe au suivant.
 - Il prépare toute la suite de déplacements avant de commencer (`plan_deplacements`) : quand des bâtiments se gênent, il en met un ou
   plusieurs de côté le temps de l'échange. 15 déplacements au plus d'affilée, puis les autres modules passent. Si le camp a changé, la
-  suite est recalculée. Un bâtiment refusé par le jeu reste où il est pendant 10 min. Dans un camp presque plein, il peut manquer de
-  place pour les échanges : il fait ce qu'il peut et le dit.
+  suite est recalculée. Un bâtiment refusé par le jeu reste où il est pendant 10 min. Il libère la place des 5 prochains bâtiments à
+  construire (`PLACES_VIDEES`), pas de tous d'un coup.
+- Dans les essais, il réorganise tout dès que 8 % du terrain construit est libre. En dessous, il peut manquer de place pour les
+  échanges : la fenêtre prévient, le bot fait ce qu'il peut et le dit.
 - Il ne démolit rien : un bâtiment qui n'est pas dans le dessin reste où il est, ou est mis de côté s'il gêne. Un niveau ne baisse jamais.
 - Tant que le module tourne avec un dessin, il remet à sa place un bâtiment déplacé à la main : c'est le dessin qu'il faut changer.
 - Le dessin est rangé dans `config.json` : `terrains` [x, y, couché], `batiments` [nom, niveau, x, y, sens], cases comptées depuis le
