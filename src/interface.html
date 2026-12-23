@@ -549,7 +549,13 @@ body.sans-defilement{overflow:hidden}
 .vide-msg{color:var(--dim);padding:30px;text-align:center;font-family:inherit}
 .bascule{all:unset;cursor:pointer;color:var(--muted);padding:6px;border-radius:calc(8px*var(--rk))}
 .bascule:hover{color:var(--text);background:var(--panel2)}
-@media (max-width:760px){.app{grid-template-columns:1fr}nav{display:none}.g2,.g3,.g4{grid-template-columns:1fr}.ligne{grid-template-columns:1fr}.part{grid-template-columns:1fr 110px}}
+@media (max-width:820px){.g2,.g3,.g4{grid-template-columns:1fr}.ligne{grid-template-columns:1fr}.part{grid-template-columns:1fr 110px}
+/* petite fenêtre (23/12) : le menu passe en haut (avant, il disparaissait) et la barre du titre tient sur deux lignes, dans tous les styles */
+:root:root:root .app{display:flex;flex-direction:column}main{flex:1}:root:root:root nav{flex:none;display:block;border:0;border-bottom:1px solid var(--line)}
+:root:root:root :is(.marque,nav .pied,.menu .titre,.menu button svg){display:none}:root:root:root .menu{flex-flow:row wrap;align-items:center;gap:3px;padding:6px 10px;overflow:visible}
+:root:root:root .menu button{width:auto;height:auto;gap:6px;padding:5px 10px;font-size:13px;border-radius:calc(10px*var(--rk))}
+:root:root:root .menu .pastille{position:static;margin:0;padding:0;width:8px;height:8px;font-size:0;background:var(--orange)}:root:root:root .menu .pastille.ok{background:var(--ok)}:root:root:root .menu .pastille.gris{background:var(--dim)}
+header{flex-wrap:wrap;gap:8px 12px;padding:12px 16px}header>div:first-child{flex:1;min-width:0}#puce-etat{order:1}header .espace{flex:0 0 100%;order:2;margin-bottom:-8px}header #lancer-module{order:3;margin-left:0}#b-savoir{order:4;margin-left:auto}}
 /* ---------- styles de l'interface (22/12) : choisis dans le tableau de bord, posés sur <html> (data-style, data-couleur) ; sans data-style = style de base.
    Un style ne change que les variables de :root et quelques formes : toute nouvelle couleur de la page doit passer par une variable */
 [data-style]:where(:not([data-style=base])){--accentbg:color-mix(in srgb,var(--accent) 14%,transparent);--bouton:var(--accent);--bouton-bord:var(--accent);--blason:var(--accent);--blason-ombre:none;--blason-trait:var(--sur);--barre:var(--panel2);--col-def:var(--panel2);
@@ -4105,6 +4111,7 @@ function pastilles(){
     const ok = configOk(nom), b = serveur.bot || {}, marche = b.etat === "en_marche" && (b.modules || []).includes(nom), coche = marche || choixModules.has(nom);
     p.textContent = sl ? "modifié" : marche ? "actif" : !ok ? "à régler" : coche ? "coché" : "prêt";
     p.className = "pastille" + (sl || !(ok || marche) ? "" : coche ? " ok" : " gris");
+    const bouton = p.parentElement; bouton.title = bouton.title.split(" : ")[0] + " : " + p.textContent;      // Glacier, petite fenêtre : l'état n'est qu'un point
   }
 }
 const choixModules = new Set();
