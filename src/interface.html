@@ -2428,7 +2428,7 @@ function dessinerRecrutement(){
     el("h2",{}, nomRc(k)),
     el("p",{class:"aide", style:"margin-bottom:6px"}, "Caserne : soldats recrutés à tour de rôle, toujours au plus haut niveau débloqué sur le compte."),
     grille(k, "soldats", true),
-    el("p",{class:"aide", style:"margin:14px 0 6px"}, "Atelier de siège : engins fabriqués à tour de rôle."),
+    el("p",{class:"aide", style:"margin:14px 0 6px"}, "Atelier de siège : engins fabriqués à tour de rôle, par emplacements complets de 80. Le bot vérifie les matériaux avant : un engin sans assez de matériaux attend, les autres continuent."),
     grille(k, "engins", false))));
   dessinerFete();
 }

@@ -22,6 +22,7 @@ Installation : py -m pip install websockets
 """
 import argparse
 import asyncio
+import base64
 import collections
 import json
 import math
@@ -39,6 +40,9 @@ CDP_HTTP = "http://127.0.0.1:9222"
 MOTIF_SOCKET = "-game.goodgamestudios.com"   # le WebSocket principal du jeu (tous serveurs)
 ZONE_PAR_DEFAUT = "EmpireEx_3"             # utilisee seulement si la zone ne peut pas etre detectee
 PAUSE_ENTRE_GAA = 0.4                  # secondes entre deux demandes de carte
+# 23/12 : messages gardes des la connexion (Jeu.noter_compte) : gbd = tout le compte (stock complet, niveaux debloques), puis
+# sce (monnaies, composants, passe-temps), gcu (pieces, rubis), gpc (unites debloquees par chateau), sie (abonnement)
+MESSAGES_COMPTE = ("gbd", "gdr", "sce", "gcu", "gpc", "sie")
 RE_MSG = re.compile(r"^%xt%([^%]+)%(-?\d+)%(-?\d+)(?:%(.*))?%$", re.S)   # sans donnees : "%xt%kgt%1%114%" (refus)
 
 
@@ -79,6 +83,49 @@ class Navigateur:
         self.fermee = None       # raison si la connexion a Chrome s'est fermee (plus aucune demande possible)
         self.pubs_bloquees = 0   # 18/12 : requetes de pub refusees (bloqueur de pub de l'onglet du jeu, Fetch.enable)
         self._refus = set()
+        self.trames = []         # 23/12 : messages du compte (MESSAGES_COMPTE) recus pendant la connexion au jeu
+        self.ecoute = False
+        self._reseau = set()     # sessions ou l'ecoute est active (Network.enable)
+        self._ecoutes = set()
+
+    async def ecouter_connexion(self):
+        """23/12 : lit les messages que le jeu recoit pendant la connexion, des le chargement de la page (comme outils/capture.py).
+        Le stock complet n'est donne qu'a ce moment-la, parfois avant que le bot ait trouve le socket. Jamais bloquant."""
+        self.ecoute = True
+        for sid in list(self.attaches.values()):
+            await self._ecouter_session(sid)
+
+    async def _ecouter_session(self, sid):
+        if not self.ecoute or sid in self._reseau:
+            return
+        self._reseau.add(sid)
+        try:
+            await self.call("Network.enable", {}, sid, timeout=DELAI_ONGLET)
+        except (ErreurCDP, asyncio.TimeoutError):
+            self._reseau.discard(sid)
+
+    async def finir_ecoute(self):
+        """Fin de l'ecoute de la connexion : Chrome n'envoie plus une copie de chaque message (inutile une fois connecte)."""
+        self.ecoute = False
+        for sid in list(self._reseau):
+            try:
+                await self.call("Network.disable", {}, sid, timeout=DELAI_ONGLET)
+            except (ErreurCDP, asyncio.TimeoutError):
+                pass
+        self._reseau.clear()
+        self.trames = []
+
+    def _garder_trame(self, p):
+        r = p.get("response") if isinstance(p, dict) else None
+        if not self.ecoute or not isinstance(r, dict):
+            return
+        try:
+            brut = r.get("payloadData") or ""
+            texte = brut if r.get("opcode") == 1 else base64.b64decode(brut).decode("utf-8", "replace")
+        except (ValueError, TypeError):
+            return
+        if texte.startswith("%xt%") and texte[4:7] in MESSAGES_COMPTE:
+            self.trames.append(texte)
 
     async def demarrer(self):
         self.tache = asyncio.create_task(self._lire())
@@ -92,6 +139,10 @@ class Navigateur:
                     ti = p.get("targetInfo", {})
                     self.attaches.setdefault(ti.get("targetId", p["sessionId"]), p["sessionId"])
                     self.infos[p["sessionId"]] = (ti.get("type"), str(ti.get("url", "")).split("?")[0][:90])
+                    if self.ecoute:                  # jamais attendu ici : le lecteur ne doit pas se bloquer
+                        t = asyncio.get_running_loop().create_task(self._ecouter_session(p["sessionId"]))
+                        self._ecoutes.add(t)
+                        t.add_done_callback(self._ecoutes.discard)
                 meth = m.get("method")
                 if meth == "Runtime.executionContextCreated":
                     c = m["params"]["context"]
@@ -104,6 +155,8 @@ class Navigateur:
                     self.contextes[m.get("sessionId", "")] = {}
                 elif meth == "Fetch.requestPaused":
                     self._refuser_pub(m)
+                elif meth == "Network.webSocketFrameReceived":
+                    self._garder_trame(m.get("params"))
                 if "id" in m:
                     f = self.attente.pop(m["id"], None)
                     if f and not f.done():
@@ -397,8 +450,46 @@ class Jeu:
                                      # soutiens : idem + "genre": "soutien", "mid", "twd" ; rappels : {"genre": "rappel", "mid", "lid", "tt"}
         self._cra_client = []        # (heure, lid, kid, x, y, commande, mid) : demandes cra / cds / mcm du jeu pas encore rapprochees d'une reponse
         self.refus_jeu = []          # 04/12 : demandes faites dans la page du jeu refusees par le serveur {"c","code","d"} (journal)
+        # 23/12 : ce que le jeu dit du compte, garde ici pour tous les modules (meme si un module vide les messages recus)
+        self.monnaies = {}           # {"C1": pieces, "C2": rubis, "CO1": composant 1, "MS3": passe-temps...} : dernier stock
+        self.compte_lu = False       # stock COMPLET recu a la connexion (gbd) : une monnaie absente vaut alors 0
+        self.debloques = {}          # {chateau: set(unites debloquees)}
+        self.abonnements = None      # {type d'abonnement: heure de fin} ; None = pas donne par le jeu
+        self._trames_lues = 0
         self.nb_jca = 0              # change a chaque chateau ouvert par le bot ou rouvert pour le joueur : un module qui croit
                                      # "son" chateau encore ouvert (achats) le rouvre si ce nombre a change
+
+    def monnaie(self, cle):
+        """Stock d'une monnaie du compte ; None = le jeu ne l'a pas encore donne."""
+        v = self.monnaies.get(cle)
+        return (0 if self.compte_lu else None) if v is None else v
+
+    def noter_compte(self, msg):
+        """23/12 : stock, unites debloquees et abonnement, tenus a jour a chaque message du jeu."""
+        cmd, code, payload = msg
+        if code != 0 or (cmd not in MESSAGES_COMPTE and '"gcu"' not in payload):
+            return
+        d = json_ou_none(payload)
+        nombre = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)      # noqa: E731
+        stock = d if cmd == "sce" else d.get("sce") if isinstance(d, dict) and cmd in ("gbd", "gdr") else None
+        if cmd == "gbd" and isinstance(stock, list):
+            self.monnaies, self.compte_lu = {}, True
+        for e in stock if isinstance(stock, list) else []:
+            if isinstance(e, list) and len(e) == 2 and isinstance(e[0], str) and nombre(e[1]):
+                self.monnaies[e[0]] = int(e[1])
+        if not isinstance(d, dict):
+            return
+        g = d if cmd == "gcu" else d.get("gcu")
+        for cle in ("C1", "C2"):
+            if isinstance(g, dict) and nombre(g.get(cle)):
+                self.monnaies[cle] = int(g[cle])
+        g = d if cmd == "gpc" else d.get("gpc") if cmd == "gbd" else None
+        for a in (g.get("A") if isinstance(g, dict) else None) or []:
+            if isinstance(a, dict) and isinstance(a.get("AID"), int) and isinstance(a.get("U"), dict):
+                self.debloques[a["AID"]] = {w for w in a["U"].get("U") or [] if isinstance(w, int)}
+        if cmd == "sie":
+            self.abonnements = {p["STID"]: time.time() + p["RSGP"] for p in d.get("SP") or []
+                                if isinstance(p, dict) and isinstance(p.get("STID"), int) and nombre(p.get("RSGP"))}
 
     async def _eval(self, expression):
         p = {"expression": expression, "returnByValue": True}
@@ -498,10 +589,17 @@ class Jeu:
                                                  c.get("mid")))
         else:
             textes = v or []                          # (ancien format : liste des messages seulement)
+        trames = getattr(self.nav, "trames", None) or []
+        for texte in trames[self._trames_lues:]:      # 23/12 : messages de la connexion, recus avant que le bot trouve le socket
+            m = RE_MSG.match(texte)
+            if m:
+                self.noter_compte((m.group(1), int(m.group(3)), m.group(4) or ""))
+        self._trames_lues = len(trames)
         for texte in textes:
             m = RE_MSG.match(texte)
             if m:
                 msg = (m.group(1), int(m.group(3)), m.group(4) or "")
+                self.noter_compte(msg)
                 if msg[0] == "bie" and msg[1] == 0:    # 03/12 : garde meme si un module vide les messages (connexion, achat a la main...)
                     d = json_ou_none(msg[2])
                     if isinstance(d, dict) and isinstance(d.get("GE"), list):

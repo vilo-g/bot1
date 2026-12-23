@@ -2187,12 +2187,18 @@ class ModuleBerimond:
     async def _passe_envoi(self, code, restant):
         rep = await self._demander("msk", {"MST": code, "KID": str(KID), "TT": "1"})
         d = self._json(rep)
+        if rep and rep[1] == tours.CODE_PLUS_DE_PASSE:
+            tours.noter_passe_vide(self.jeu, self.stock_passes, code)
         return None if d is None else self._noter_envoi(d)
 
     async def _accelerer(self, restant, passes, utiliser, gratuit=0):
         """Passe-temps choisis, le moins de temps gache, jusqu'a `gratuit` secondes restantes. utiliser(code, restant) -> nouveau
         temps restant, ou None (refuse : ce passe-temps est laisse pour cette fois). -> secondes restantes."""
+        tours.stock_passes(self.jeu, self.stock_passes, passes)
         dispo = {c: PASSES[c] for c in passes if self.stock_passes.get(c, 1) > 0}
+        if passes and restant > gratuit:
+            self._dire("passes", None if dispo else "aucun des passe-temps choisis en stock (%s) : rien n'est essaye, repris quand tu "
+                                                    "en auras." % ", ".join(NOMS_PASSES[c] for c in passes))
         for _ in range(transferts.MAX_PASSES_PAR_ENVOI * 2):
             plan = transferts.combinaison(restant - gratuit, dispo)
             if not plan:
@@ -2244,6 +2250,8 @@ class ModuleBerimond:
 
         async def passe(code, reste):
             rep = await self._demander("msb", {"OID": b["oid"], "MST": code})
+            if rep and rep[1] == tours.CODE_PLUS_DE_PASSE:
+                tours.noter_passe_vide(self.jeu, self.stock_passes, code)
             return max(0, reste - PASSES[code]) if rep and rep[1] == 0 else None
         for _ in range(len(GRATUITS) + 1):
             if restant > self.gratuit:

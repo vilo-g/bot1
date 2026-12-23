@@ -290,6 +290,28 @@ Console : `CANTO PROGRAMME : chateau (x,y) au vert, avant-poste (x,y) au vert ->
 transferts continuent).`, `SOLDATS A L'ABRI : ... (trajet ..., canto jusqu'a 20:00)`, puis `FIN DU CANTO sur ... : soldats
 rappeles (retour dans ...)` et `REPRISE des modules au vert : canto fini, soldats rentres.`
 
+## Recrutement : tout est vérifié avant de lancer (23/12)
+
+Avant, le bot essayait puis regardait la réponse du jeu : un engin sans assez de composants était redemandé toutes les
+15 min, refusé, et il bloquait les autres engins de la liste. Maintenant, **rien n'est demandé au jeu sans avoir vérifié** :
+- **Stock** : le jeu donne tout le stock du compte à la connexion, puis chaque changement. Le bot l'écoute dès l'ouverture de
+  la page et ne lance que s'il y a de quoi remplir l'emplacement **en entier**. Stock pas connu : il attend et le dit.
+- **Nombre par emplacement** : caserne = capacité du bâtiment + objets du chantier posés dans le château + abonnement ;
+  atelier de siège = 80 (nombre fixe du jeu). Relu à chaque passage : un objet posé, retiré ou expiré est pris en compte.
+- **Coût** : prix de base moins la réduction des objets du chantier posés dans ce château, arrondi comme le jeu.
+- **Niveau** : le plus haut débloqué, si le bâtiment du château le permet ; un bâtiment en construction ne reçoit rien.
+- **Pas assez pour un engin** : il attend, les autres engins choisis continuent. Quand son stock revient, il reprend son tour.
+  Un seul engin choisi : le bot attend. Pendant l'attente il ne demande rien au jeu (stock suivi avec les messages reçus, regardé
+  chaque minute) et repart dès qu'il y a assez.
+- **Partage** : les composants sont communs à tous les châteaux. Un emplacement chacun, dans l'ordre **vert, glacier, sables,
+  feu**, puis les avant-postes, et on recommence au vert tant qu'il y a du stock et de la place.
+- **Refus quand même** (ne devrait pas arriver) : la console donne le code et sa raison, sans essai en boucle.
+
+Console : `feu, atelier de siege : en attente, rien n'est demande au jeu : Mortier de siege (Perceuse 12/80, Vis 40/160).`
+
+**Passe-temps** (Transferts, Tours lev max, Événements, Bérimond) : un passe-temps à 0 n'est plus essayé, dès la connexion ; il est
+repris quand le jeu en annonce de nouveaux.
+
 ## Recrutement : la fête (09/12)
 
 Page Recrutement, carte « Fête (accélération du recrutement) » : interrupteur « Acheter la fête dès que possible » et fête
@@ -367,6 +389,10 @@ Un fichier `src/<nom>.py` qui fournit :
 Puis l'ajouter à la liste `MODULES` en haut de `src/bot.py` : il apparaît dans la question « modules à lancer ».
 
 ## À valider sur le vrai jeu
+
+- Recrutement vérifié avant de lancer (23/12) : calculs contrôlés sur de vraies captures (190 soldats, 80 engins, réductions) et
+  sur un faux jeu. Le contenu du message de connexion (`gbd` : `sce`, `gpc`) est lu dans le code du jeu, jamais vu dans une capture :
+  si le stock n'arrive pas, la console le dit au démarrage (`stock du compte pas recu a la connexion`).
 
 - Limite d'attaques par jour : l'arrêt à la limite, et l'heure où le jeu remet son compteur à zéro (minuit supposé).
 

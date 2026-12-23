@@ -89,6 +89,7 @@ class SessionBot:
             # ralentit et le jeu charge mal. Tu peux changer d'onglet une fois le bot pret.
             if await C.premier_plan(self.nav, self.page, self.id_onglet):
                 self.sortie("   onglet du jeu mis au premier plan pour qu'il charge bien (tu pourras changer d'onglet une fois le bot pret).")
+            await self.nav.ecouter_connexion()          # 23/12 : stock complet du compte, donne une seule fois, a la connexion
             if "goodgamestudios" not in self.nav.infos.get(self.page, ("", ""))[1] and self.url == C.URL_JEU:
                 await self.nav.call("Page.navigate", {"url": self.url}, self.page)
                 await asyncio.sleep(3)
@@ -115,6 +116,7 @@ class SessionBot:
             self.sortie("[3/4] Connecte. Detection du serveur...")
             await self._taille_normale()
             z = await self.jeu.detecter_zone()
+            await self._fin_ecoute()
             self.sortie("[4/4] PRET : serveur %s, pret en %d s. Ctrl+C = arret + deconnexion du compte."
                         % (z or "EmpireEx_3 (par defaut)", time.time() - t0))
         except asyncio.TimeoutError:
@@ -127,6 +129,20 @@ class SessionBot:
         finally:
             self._mdp = None            # le mot de passe ne reste pas en memoire une fois connecte
         return self.jeu
+
+    async def _fin_ecoute(self, attente=8):
+        """23/12 : le stock complet du compte est arrive (il suit la connexion) ? Quelques secondes au plus, jamais bloquant."""
+        try:
+            fin = time.time() + attente
+            await self.jeu.relever()
+            while not self.jeu.compte_lu and time.time() < fin:
+                await asyncio.sleep(0.5)
+                await self.jeu.relever()
+            await self.nav.finir_ecoute()
+        except (asyncio.TimeoutError, T.ErreurCDP):
+            pass
+        if not self.jeu.compte_lu:
+            self.sortie("   stock du compte pas recu a la connexion : le bot ne lance que ce dont il connait le stock.")
 
     async def _taille_normale(self):
         """Une fois connecte : la page reprend la taille de la fenetre Chrome (la taille imposee 1920x880 ne sert qu'a la

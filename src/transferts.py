@@ -310,9 +310,10 @@ class ModuleTransferts:
     async def _accelerer(self, dst, restant=None):
         """Passe-temps sur l'envoi en cours vers dst, combines pour gacher le moins de temps. -> True si l'envoi est arrive.
         Un passe-temps refuse est mis de cote pour CET envoi seulement (on complete avec les autres) et reessaye a l'envoi
-        suivant : un refus passager ne le fait pas abandonner. Seul un stock a 0 vu dans le jeu (message sce) le fait sauter
-        sans essai, jusqu'a ce que le jeu en annonce de nouveau (14/11)."""
+        suivant : un refus passager ne le fait pas abandonner. Seul un stock a 0 vu dans le jeu (a la connexion, message sce ou
+        code 335) le fait sauter sans essai, jusqu'a ce que le jeu en annonce de nouveau (14/11, 23/12)."""
         choisis = [c for c in self.cfg.get("passes", PASSES_DEFAUT) if c in PASSES]
+        tours.stock_passes(self.jeu, self.stock, choisis)
         dispo = {c: PASSES[c] for c in choisis if self.stock.get(c, 1) > 0}
         utilises = []
         if restant is None:
@@ -328,6 +329,8 @@ class ModuleTransferts:
             if not self._ecouteur:
                 for m in list(getattr(self.jeu, "recus", None) or []):
                     self._lire_sce(m)                      # sans ecouteur (tests) : le stock est lu ici
+            if rep and rep[1] == tours.CODE_PLUS_DE_PASSE:
+                tours.noter_passe_vide(self.jeu, self.stock, code)
             dispo = {c: v for c, v in dispo.items() if self.stock.get(c, 1) > 0}   # dernier utilise (stock 0) : on passe aux autres
             if not rep or rep[1] != 0:
                 dispo.pop(code, None)                      # pour cet envoi : on complete avec les autres
