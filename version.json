@@ -1,12 +1,13 @@
 {
-  "version": 28,
-  "date": "22/12/2026",
+  "version": 29,
+  "date": "23/12/2026",
   "nouveautes": [
-    "Tableau de bord, bouton « Style » : cinq styles d'interface au choix (style de base, Clair et net, Bois et or, Glacier, Braise), avec trois couleurs pour chacun des quatre nouveaux. Le changement est immédiat et ton navigateur garde ton choix.",
-    "Bérimond, attaques : tu choisis un cheval en pièces ou en plumes, plus d'attaque sans cheval. En pièces, le bot prend celui de l'écurie de ton camp, jamais un cheval en rubis. Si tu avais choisi « Sans cheval », c'est maintenant « Pièces ». Pas encore essayé sur le vrai jeu : regarde la première attaque.",
-    "Bérimond, engins : chaque engin a son image, et le bonus de points est affiché en %.",
-    "Bérimond, camp fictif : tu poses les bâtiments à la case près, et ils se collent aux voisins. Le nouveau bouton « Ranger au mieux » emboîte tous les bâtiments et les décorations pour regrouper la place libre.",
-    "Bérimond : le bot prépare tous ses déplacements avant de commencer, il ne tourne plus en rond dans un camp presque plein.",
-    "Page Recrutement : les drapeaux des royaumes s'affichent."
+    "Bérimond : le bot entre tout seul dans l'événement, avec le camp de départ choisi. Il envoie tous les engins de Bérimond avec les premiers soldats, puis rachète en pièces les échelles, les béliers et les mantelets 5 % quand il n'y en a plus.",
+    "Bérimond, début : le bot attaque les tours du haut ou du bas avec les soldats présents, puis passe au milieu quand le camp a assez de soldats.",
+    "Bérimond, soldats pain : le camp n'a pas d'hydromel au départ. Si tu envoies des soldats à l'hydromel, une fenêtre te demande à l'enregistrement quels soldats pain envoyer en attendant. Tant que ce n'est pas choisi, Bérimond est « à régler » et ne se lance pas.",
+    "Bérimond, attaques : tu peux utiliser tes présélections du jeu, ou régler l'attaque vague par vague, avec chaque flanc séparé.",
+    "Bérimond, objectif : rubis d'abord, puis points, avec une armée pour chacun.",
+    "Bérimond, camp fictif : le bot monte d'abord les bâtiments déjà posés au niveau de ton dessin, tentes en premier. Il achète ensuite tous les agrandissements, et déplace les bâtiments seulement après.",
+    "Ces nouveautés de Bérimond ne sont pas toutes essayées sur le vrai jeu : regarde les premières attaques et le journal."
   ]
 }
