@@ -34,6 +34,7 @@ import urllib.request
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 import combat  # noqa: E402  (calcul du remplissage automatique)
+from vente import lire_places  # noqa: E402
 
 # ----------------------------------------------------------------------------- reglages
 CDP_HTTP = "http://127.0.0.1:9222"
@@ -42,7 +43,8 @@ ZONE_PAR_DEFAUT = "EmpireEx_3"             # utilisee seulement si la zone ne pe
 PAUSE_ENTRE_GAA = 0.4                  # secondes entre deux demandes de carte
 # 23/12 : messages gardes des la connexion (Jeu.noter_compte) : gbd = tout le compte (stock complet, niveaux debloques), puis
 # sce (monnaies, composants, passe-temps), gcu (pieces, rubis), gpc (unites debloquees par chateau), sie (abonnement)
-MESSAGES_COMPTE = ("gbd", "gdr", "sce", "gcu", "gpc", "sie")
+# esl (24/12 : places libres pour l'equipement et les gemmes, envoye par le jeu a chaque butin)
+MESSAGES_COMPTE = ("gbd", "gdr", "sce", "gcu", "gpc", "sie", "esl")
 RE_MSG = re.compile(r"^%xt%([^%]+)%(-?\d+)%(-?\d+)(?:%(.*))?%$", re.S)   # sans donnees : "%xt%kgt%1%114%" (refus)
 RE_ENVOI = re.compile(r"^%xt%([^%]{1,40})%([a-z_]{2,12})%")               # debut d'un message envoye par le jeu : zone, commande
 
@@ -562,6 +564,7 @@ class Jeu:
         self.compte_lu = False       # stock COMPLET recu a la connexion (gbd) : une monnaie absente vaut alors 0
         self.debloques = {}          # {chateau: set(unites debloquees)}
         self.abonnements = None      # {type d'abonnement: heure de fin} ; None = pas donne par le jeu
+        self.places = None           # {"equipement": (libres, total), "gemmes": (libres, total)} ; None = pas donne par le jeu
         self._trames_lues = 0
         self.nb_jca = 0              # change a chaque chateau ouvert par le bot ou rouvert pour le joueur : un module qui croit
                                      # "son" chateau encore ouvert (achats) le rouvre si ce nombre a change
@@ -574,7 +577,7 @@ class Jeu:
     def noter_compte(self, msg):
         """23/12 : stock, unites debloquees et abonnement, tenus a jour a chaque message du jeu."""
         cmd, code, payload = msg
-        if code != 0 or (cmd not in MESSAGES_COMPTE and '"gcu"' not in payload):
+        if code != 0 or (cmd not in MESSAGES_COMPTE and '"gcu"' not in payload and '"esl"' not in payload):
             return
         d = json_ou_none(payload)
         nombre = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)      # noqa: E731
@@ -590,6 +593,7 @@ class Jeu:
         for cle in ("C1", "C2"):
             if isinstance(g, dict) and nombre(g.get(cle)):
                 self.monnaies[cle] = int(g[cle])
+        self.places = lire_places(d if cmd == "esl" else d.get("esl")) or self.places
         g = d if cmd == "gpc" else d.get("gpc") if cmd == "gbd" else None
         for a in (g.get("A") if isinstance(g, dict) else None) or []:
             if isinstance(a, dict) and isinstance(a.get("AID"), int) and isinstance(a.get("U"), dict):

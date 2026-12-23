@@ -250,11 +250,24 @@ input.faux{border-color:var(--err)}
 .raretes{display:flex;flex-wrap:wrap;gap:8px}
 .rarete{display:flex;align-items:center;gap:8px;cursor:pointer;padding:7px 12px 7px 9px;border:1px solid var(--line2);border-radius:calc(10px*var(--rk));background:var(--panel2);user-select:none;transition:border-color .15s,background .15s}
 .rarete:hover{border-color:var(--c)}
-.rarete input{appearance:none;-webkit-appearance:none;margin:0;width:20px;height:20px;border-radius:calc(5px*var(--rk));border:2px solid var(--c);background:transparent;display:grid;place-content:center;cursor:pointer}
-.rarete input:checked{background:var(--c)}
-.rarete input:checked::after{content:"";width:10px;height:5px;border:solid #111;border-width:0 0 2.5px 2.5px;transform:translateY(-1px) rotate(-45deg)}
+button.rarete{font:inherit;color:inherit;text-align:left}button.rarete:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.rarete small{color:var(--muted);font-size:12px}
+.rarete :is(input,.case){appearance:none;-webkit-appearance:none;margin:0;width:20px;height:20px;border-radius:calc(5px*var(--rk));border:2px solid var(--c);background:transparent;display:grid;place-content:center;cursor:pointer}
+.rarete .case{box-sizing:border-box;flex:none}
+.rarete input:checked,.rarete.on .case{background:var(--c)}
+.rarete input:checked::after,.rarete.on .case::after{content:"";width:10px;height:5px;border:solid #111;border-width:0 0 2.5px 2.5px;transform:translateY(-1px) rotate(-45deg)}
 .rarete input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .rarete.on{border-color:var(--c);background:color-mix(in srgb,var(--c) 14%,var(--panel2))}
+/* 24/12 : bonus à garder dans une rareté vendue */
+.modal.modal-bonus{max-width:900px;display:grid;grid-template-rows:auto minmax(0,1fr) auto;padding:0;overflow:hidden}
+.modal-bonus .tete-modal{padding:18px 20px 14px;margin:0;border-bottom:1px solid var(--line2)}
+.modal-bonus .corps-bonus{overflow:auto;padding:4px 20px 18px}
+.modal-bonus h3{margin:16px 0 8px;font-size:14px}
+.modal-bonus .liste-bonus{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:8px}
+.modal-bonus .rarete input{flex:none}
+.modal-bonus .pied{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:14px 20px;border-top:1px solid var(--line2)}
+.modal-bonus .pied p{margin:0;flex:1 1 220px}.modal-bonus .pied p.attention{color:var(--errtx)}
+.modal-bonus .fermer:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .vague .num{grid-row:span 2;width:26px;height:26px;border-radius:calc(8px*var(--rk));display:grid;place-items:center;background:var(--panel3);color:var(--muted);font-weight:700;font-size:13px}
 .vague b{font-size:13px;font-weight:600}.vague small{color:var(--dim);font-size:11.5px}
 .vague.pleine{border-color:color-mix(in srgb,var(--accent) 70%,transparent);background:linear-gradient(180deg,var(--accentbg),var(--panel2))}
@@ -776,7 +789,7 @@ header{flex-wrap:wrap;gap:8px 12px;padding:12px 16px}header>div:first-child{flex
         </div>
         <div class="carte">
           <h2>Vendre l'équipement et les gemmes</h2>
-          <p class="aide" style="margin:0">Ce que tu coches est vendu toutes les 10 minutes. <b>C'est définitif, même pour tes favoris</b> : le bot ne voit pas l'étoile du jeu.</p>
+          <p class="aide" style="margin:0">Clique sur une rareté pour la vendre et choisir les bonus à garder. Vendu quand il reste moins de 10 % de place. <b>C'est définitif, même pour tes favoris</b> : le bot ne voit pas l'étoile du jeu.</p>
           <h3 class="sous-titre">Équipement</h3>
           <p class="aide">Jamais les objets portés, améliorés ou avec une gemme.</p>
           <div class="raretes" id="t-vente"></div>
@@ -1104,7 +1117,7 @@ function choixCotes(valeur, choisir){
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
 const nomCheval = c => (CHEVAL.find(x => x[0] === c) || ["", "?"])[1].toLowerCase();
-const VERSION = "2026-12-23-version1";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2026-12-24-bonus1";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
 const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null, berimond:null};      // formulaires en cours
 const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false, berimond:false};
@@ -1161,6 +1174,7 @@ function chargerFormulaires(){
   const ct = serveur.config.tours || {}, cf = serveur.config.forteresses || {};
   etat.tours = {commandants: cmdTexte(ct.commandants), royaumes:[...(ct.royaumes||[])], reglages:{}, achat_echelles: !!ct.achat_echelles, deplacement_accelere: !!ct.deplacement_accelere, remplir_cour: !!ct.remplir_cour,
                 vente_equipement: [...(ct.vente_equipement || [])], vente_heros: ct.vente_heros !== false,
+                vente_garder: copie(ct.vente_garder || {}), vente_gemmes_garder: copie(ct.vente_gemmes_garder || {}),
                 vente_gemmes: [...(ct.vente_gemmes || [])], vente_gemmes_niveaux: [...(ct.vente_gemmes_niveaux || [])], chateaux: {...(ct.chateaux || {})}};
   for(const k of [0,1,2,3]) etat.tours.reglages[k] = reglTours((ct.reglages||{})[k]);
   etat.forteresses = {commandants: cmdTexte(cf.commandants), royaumes:[...(cf.royaumes||[])], reglages:{},
@@ -1248,9 +1262,57 @@ function casesVente(zone, cle, choix){
     return boite;
   }));
 }
+// 24/12 : cliquer sur une rareté ouvre la fenêtre des bonus à garder
+const VENTES = {vente_equipement:{zone:"#t-vente", garder:"vente_garder", liste:"equipement", titre:r => "Équipement " + r, tout:r => "Tout l'équipement " + r + " sera vendu."},
+                vente_gemmes:{zone:"#t-gemmes", garder:"vente_gemmes_garder", liste:"gemmes", titre:r => "Gemmes " + r + "s", tout:r => "Toutes les gemmes " + r + "s seront vendues."}};
+const nbBonus = n => n + " bonus";
+function bonusGardes(cle, r){ const g = (etat.tours[VENTES[cle].garder] || {})[r]; return Array.isArray(g) ? g : []; }
+function raretesVente(cle, choix){
+  const s = etat.tours, v = VENTES[cle]; if(!Array.isArray(s[cle])) s[cle] = [];
+  $(v.zone).replaceChildren(...choix.map(([r, nom, c]) => {
+    const on = s[cle].includes(r), n = bonusGardes(cle, r).length;
+    return el("button",{type:"button", class:"rarete" + (on ? " on" : ""), style:"--c:" + c, "data-rarete":r, "aria-haspopup":"dialog",
+        "aria-label":nom + (on ? ", vendu" + (n ? " sauf " + nbBonus(n) : "") : ", gardé") + ", changer", onclick:() => ouvrirBonus(cle, r)},
+      el("span",{class:"case"}), el("span",{}, nom), on && n ? el("small",{}, "sauf " + nbBonus(n)) : null);
+  }));
+}
+function ouvrirBonus(cle, r){
+  const s = etat.tours, v = VENTES[cle], [, nom, couleur] = RARETES.find(x => x[0] === r), regles = serveur.vente;
+  const possibles = regles[v.liste][r], coches = new Set(bonusGardes(cle, r)), vendu = s[cle].includes(r);
+  const fermer = () => { fond.remove(); document.removeEventListener("keydown", clavier); const b = $(v.zone + ' [data-rarete="' + r + '"]'); if(b) b.focus({preventScroll:true}); };
+  const clavier = e => {
+    if(e.key === "Escape"){ fermer(); return; }
+    if(e.key !== "Tab") return;                          // Tab reste dans la fenêtre
+    const l = [...fond.querySelectorAll("button,input")], bout = e.shiftKey ? l[0] : l[l.length - 1];
+    if(document.activeElement === bout || !fond.contains(document.activeElement)){ e.preventDefault(); (e.shiftKey ? l[l.length - 1] : l[0]).focus(); }
+  };
+  const ecrire = vendre => {
+    s[cle] = s[cle].filter(x => x !== r).concat(vendre ? [r] : []);
+    s[v.garder] = Object.assign({}, s[v.garder], {[r]: regles.bonus.map(b => b[0]).filter(b => coches.has(b))});
+    changer("tours", false); fermer(); dessinerVente(); const b = $(v.zone + ' [data-rarete="' + r + '"]'); if(b) b.focus({preventScroll:true});
+  };
+  const etatVente = el("p",{class:"aide", role:"status"});
+  const dire = () => { etatVente.classList.toggle("attention", !coches.size);
+    etatVente.textContent = coches.size ? "Vendu : seulement ce qui n'a aucun de ces " + nbBonus(coches.size) + "." : "Aucun bonus coché. " + v.tout(nom.toLowerCase()); };
+  const groupes = regles.groupes.map(([g, titre]) => {
+    const cases = regles.bonus.filter(b => b[1] === g && (possibles.includes(b[0]) || coches.has(b[0]))).map(([b, , texte]) => {
+      const boite = el("label",{class:"rarete" + (coches.has(b) ? " on" : ""), style:"--c:" + couleur, "data-bonus":b},
+        el("input",{type:"checkbox", checked:coches.has(b), onchange:e => { e.target.checked ? coches.add(b) : coches.delete(b); boite.classList.toggle("on", e.target.checked); dire(); }}), el("span",{}, texte));
+      return boite; });
+    return cases.length ? [el("h3",{}, titre), el("div",{class:"liste-bonus"}, cases)] : [];
+  }).flat();
+  const fond = el("div",{class:"fond-modal", onclick:e => { if(e.target === fond) fermer(); }},
+    el("div",{class:"modal modal-bonus", role:"dialog", "aria-modal":"true", "aria-label":v.titre(nom.toLowerCase())},
+      el("div",{class:"tete-modal"}, el("div",{}, el("h2",{}, v.titre(nom.toLowerCase())), el("p",{class:"aide", style:"margin:2px 0 0"}, "Coche les bonus à garder : un seul suffit pour que " + (cle === "vente_gemmes" ? "la gemme" : "l'objet") + " ne soit pas vendu" + (cle === "vente_gemmes" ? "e." : "."))),
+        el("button",{type:"button", class:"fermer", title:"Fermer sans rien changer", "aria-label":"Fermer sans rien changer", onclick:fermer}, "×")),
+      el("div",{class:"corps-bonus"}, groupes),
+      el("div",{class:"pied"}, etatVente, vendu ? el("button",{type:"button", class:"bouton", onclick:() => ecrire(false)}, "Ne plus vendre") : el("button",{type:"button", class:"bouton", onclick:fermer}, "Annuler"),
+        el("button",{type:"button", class:"bouton principal", onclick:() => ecrire(true)}, vendu ? "Valider" : "Vendre"))));
+  dire(); document.body.append(fond); document.addEventListener("keydown", clavier); fond.querySelector("input").focus();
+}
 function dessinerVente(){
-  casesVente("#t-vente", "vente_equipement", RARETES);
-  casesVente("#t-gemmes", "vente_gemmes", RARETES_GEMMES);
+  raretesVente("vente_equipement", RARETES);
+  raretesVente("vente_gemmes", RARETES_GEMMES);
   casesVente("#t-gemmes-niveaux", "vente_gemmes_niveaux", NIVEAUX_GEMMES.map(n => [n, String(n), "#f9bb23"]));
   textesVente();
 }
@@ -1264,12 +1326,13 @@ function textesVente(){
   if(typeof s.vente_heros !== "boolean") s.vente_heros = true;
   $("#t-vente-heros").checked = s.vente_heros;
   $("#t-vente-heros").disabled = !s.vente_equipement.length;
-  const ch = RARETES.filter(r => s.vente_equipement.includes(r[0])).map(r => r[1].toLowerCase());
+  const sauf = (cle, r) => { const n = bonusGardes(cle, r).length; return n ? " (sauf " + nbBonus(n) + ")" : ""; };
+  const ch = RARETES.filter(r => s.vente_equipement.includes(r[0])).map(r => r[1].toLowerCase() + sauf("vente_equipement", r[0]));
   const garde = RARETES.filter(r => !s.vente_equipement.includes(r[0])).map(r => r[1].toLowerCase());
   $("#t-vente-aide").textContent = !ch.length ? "Rien n'est vendu."
-    : "Vendu : " + ch.join(", ") + (s.vente_heros ? " (pièces et héros)" : " (pièces seulement, héros gardés)")
+    : "Vendu : " + ch.join(", ") + (s.vente_heros ? "" : ", sans les héros")
       + (garde.length ? ". Gardé : " + garde.join(", ") + "." : ". Attention : toutes les raretés sont cochées.");
-  const gemmes = coche => [...RARETES_GEMMES.filter(r => s.vente_gemmes.includes(r[0]) === coche).map(r => r[1].toLowerCase() + "s"),
+  const gemmes = coche => [...RARETES_GEMMES.filter(r => s.vente_gemmes.includes(r[0]) === coche).map(r => r[1].toLowerCase() + "s" + (coche ? sauf("vente_gemmes", r[0]) : "")),
     ...[plages(NIVEAUX_GEMMES.filter(n => s.vente_gemmes_niveaux.includes(n) === coche))].filter(Boolean).map(t => "normales de niveau " + t)].join(" ; ");
   $("#t-gemmes-aide").textContent = !gemmes(true) ? "Aucune gemme n'est vendue."
     : "Vendu : " + gemmes(true) + (gemmes(false) ? ". Gardé : " + gemmes(false) + "." : ". Attention : toutes les gemmes sont cochées.");
@@ -1462,6 +1525,7 @@ const BON_A_SAVOIR = [
     ["", "Un nouveau bâtiment n'apparaît pas dans le jeu ? Change de château, puis reviens."]]],
   ["Vente d'équipement et de gemmes", false, [
     ["", "Elle est définitive. Un favori est vendu aussi si sa case est cochée : le bot ne voit pas l'étoile du jeu."],
+    ["", "Elle commence quand il reste moins de 10 % de place. Un objet qui a un des bonus que tu gardes n'est jamais vendu."],
     ["", "Jamais vendu : ce qui est porté, amélioré ou avec une gemme."]]],
   ["En cas de problème", false, [
     ["Coupure internet : ", "le bot se relance tout seul si l'option est cochée."],
@@ -2205,7 +2269,8 @@ function versServeur(mod){
     d.vente_equipement = RARETES.map(r => r[0]).filter(r => (s.vente_equipement || []).includes(r));
     d.vente_heros = s.vente_heros !== false; d.chateaux = {0: s.chateaux[0] ?? null};
     d.vente_gemmes = RARETES_GEMMES.map(r => r[0]).filter(r => (s.vente_gemmes || []).includes(r));
-    d.vente_gemmes_niveaux = NIVEAUX_GEMMES.filter(n => (s.vente_gemmes_niveaux || []).includes(n)); }
+    d.vente_gemmes_niveaux = NIVEAUX_GEMMES.filter(n => (s.vente_gemmes_niveaux || []).includes(n));
+    d.vente_garder = s.vente_garder || {}; d.vente_gemmes_garder = s.vente_gemmes_garder || {}; }
   return d;
 }
 document.querySelectorAll("[data-enregistrer]").forEach(b => b.addEventListener("click", async () => {
@@ -2232,6 +2297,7 @@ document.querySelectorAll("[data-annuler]").forEach(b => b.addEventListener("cli
   if(mod === "forteresses") s.reserve = Object.assign({secondes:0, max:1}, c.reserve || {});
   if(mod === "tours"){ s.achat_echelles = !!c.achat_echelles; s.deplacement_accelere = !!c.deplacement_accelere; s.remplir_cour = !!c.remplir_cour;
     s.vente_equipement = [...(c.vente_equipement || [])]; s.vente_heros = c.vente_heros !== false; s.chateaux = {...(c.chateaux || {})};
+    s.vente_garder = copie(c.vente_garder || {}); s.vente_gemmes_garder = copie(c.vente_gemmes_garder || {});
     s.vente_gemmes = [...(c.vente_gemmes || [])]; s.vente_gemmes_niveaux = [...(c.vente_gemmes_niveaux || [])]; }
   sale[mod] = false; mod === "tours" ? dessinerTours() : dessinerFort(); marquer(mod); (mod === "tours" ? $("#t-erreurs") : $("#f-erreurs")).replaceChildren();
 }));

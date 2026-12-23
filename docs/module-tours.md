@@ -176,30 +176,38 @@ Option `deplacement_accelere` (interface, module tours) : le bot achète le dép
 ## Vente automatique de l'équipement (09/12, option)
 
 Page Tours, carte « Vendre l'équipement et les gemmes » : 6 cases, dans l'ordre et les couleurs du filtre du jeu
-(relique bleu, unique rouge, légendaire orange, épique violet, rare vert, commun gris). Toutes les 10 minutes (après les
-attaques), le bot lit l'inventaire (`gei`) et vend un par un les objets des raretés cochées (`seq` avec `EID`, `LID: -1`,
+(relique bleu, unique rouge, légendaire orange, épique violet, rare vert, commun gris). Quand l'inventaire est presque plein (voir
+« Quand le bot vend »), il le lit (`gei`) et vend un par un les objets des raretés cochées (`seq` avec `EID`, `LID: -1`,
 `LFID: -1`, comme le bouton de vente du jeu), 0,5 s entre deux ventes.
+- **Bonus à garder** (24/12) : cliquer sur une rareté ouvre une fenêtre avec les bonus qui existent dans cette rareté. Un objet qui a
+  **au moins un** des bonus cochés n'est pas vendu, quelle que soit sa valeur et sa cible (joueurs ou jeu : une seule case). Rien de
+  coché = toute la rareté est vendue. Table des bonus et règles : `src/vente.py`. Par prudence, un bonus inconnu (nouveauté du jeu)
+  garde l'objet, et une rareté avec des bonus cochés n'est pas vendue si `items.json` est illisible. Un malus (ex. « mur ennemi
+  renforcé ») ne compte pas comme un bonus. Les bonus de panoplie ne sont pas regardés ;
 - **Héros** (11/12) : case « Vendre aussi les héros de ces raretés » (commandants et baillis ; cochée par défaut) : les héros
   de commandant et de bailli des raretés cochées sont vendus aussi, comme les pièces (même commande `seq`). Décochée : seules
   les pièces (casque, armure, arme, artefact...) sont vendues ;
 - Jamais : les objets portés par les commandants et baillis (ils ne sont pas dans l'inventaire), les objets avec une
-  **gemme** sertie, les objets **améliorés** ;
+  **gemme** sertie, les objets **améliorés**. La gemme relique d'une relique est dans `objet[12][3]`, pas dans `objet[10]` : avant le
+  24/12 le bot ne la voyait pas (56 reliques sur 269 dans la capture seraient parties avec leur gemme) ;
 - rareté comme le jeu : 1 commun, 2 rare, 3 épique, 4 légendaire, 5 relique (aussi le type 3 = relique), le reste unique ;
   héros : 11 commun, 12 rare, 13 épique, 14 légendaire, 15 relique, 10 unique ;
 - jamais avant une attaque de forteresse (elle passe d'abord) ; rien en simulation ; seulement le module tours ;
 - console : `EQUIPEMENT VENDU : 7 objet(s) (epique 2, rare 2, commun 3 ; dont 2 heros) ; pieces : 1 010 500.` ; un refus du jeu arrête
   la vente jusqu'au passage suivant (`vente d'equipement refusee par le jeu (code ...)`).
 - Réglage : `"vente_equipement": ["epique", "rare", "commun"]` (absent ou vide = rien n'est vendu) ; `"vente_heros": false`
-  pour garder les héros (absent = vendus).
+  pour garder les héros (absent = vendus) ; `"vente_garder": {"relique": ["force_cour", "soutien_cour"]}` (bonus à garder).
 - Le bot ne voit pas les favoris (étoile du jeu) : le jeu les garde sur un site à part, pas dans ses messages. Un favori d'une
   case cochée est vendu aussi (c'est écrit dans l'interface). Pareil pour les gemmes.
 
 ## Vente automatique des gemmes (20/12, option)
 
 Même carte de la page Tours, sous l'équipement : cases **Relique** et **Unique**, puis une case par **niveau** (1 à 13) pour les
-gemmes normales, qui n'ont pas de rareté. Toutes les 10 minutes (après les attaques et la vente d'équipement), le bot lit les
-gemmes de l'inventaire (`ggm`) et vend une par une celles des cases cochées (`sge` avec `GID`, `RGEM` : 1 pour une relique,
-`LFID: -1`, comme le bouton de vente du jeu).
+gemmes normales, qui n'ont pas de rareté. Quand la place des gemmes est presque pleine, le bot lit les gemmes de l'inventaire
+(`ggm`) et vend une par une celles des cases cochées (`sge` avec `GID`, `RGEM` : 1 pour une relique, `LFID: -1`, comme le bouton
+de vente du jeu).
+- **Bonus à garder** (24/12) pour Relique et Unique : même fenêtre et mêmes règles que l'équipement. Attention, les bonus d'une gemme
+  de `items.json` sont des `effectID` directs, pas des `equipmentEffectID`.
 - Réponse `ggm` : `GEM` = `[[numéro, quantité], ...]` (uniques et normales), `RGEM` = `[[id, type, catégorie, puissance, bonus,
   amélioration], ...]` (reliques). Niveau d'une gemme `GEM` : `items.json`, rubrique `gems`, `gemLevelID` (0 = unique).
 - Jamais : les gemmes posées sur un objet (elles ne sont pas dans l'inventaire), les reliques **améliorées**, une gemme trop
@@ -210,7 +218,19 @@ gemmes de l'inventaire (`ggm`) et vend une par une celles des cases cochées (`s
 - Les attaques ne donnent que des gemmes de niveau 1 à 5 ; les plus hautes viennent des fusions, des récompenses et des offres.
 - Console : `GEMMES VENDUES : 15 (niveau 3 : 12, niveau 4 : 3) ; pieces : 1 010 500 ; encore 40 a vendre.` Si le jeu refuse une
   gemme, le bot attend 10 minutes puis passe aux autres (celle-là n'est plus essayée jusqu'au prochain lancement).
-- Réglage : `"vente_gemmes": ["unique"]`, `"vente_gemmes_niveaux": [1, 2, 3]` (absents ou vides = rien n'est vendu).
+- Réglage : `"vente_gemmes": ["unique"]`, `"vente_gemmes_niveaux": [1, 2, 3]` (absents ou vides = rien n'est vendu),
+  `"vente_gemmes_garder": {"unique": ["force_cour"]}`.
+
+## Quand le bot vend (24/12)
+
+Avant : inventaire lu et vidé toutes les 10 minutes. Maintenant : seulement quand il reste **moins de 10 % de place**, l'équipement et
+les gemmes comptés à part.
+- Le jeu annonce la place tout seul à chaque butin : `esl` = `{"E": places libres pour l'équipement, "G": pour les gemmes, "TE" et
+  "TG": places en tout}`. Le bot ne la demande (`esl {}`) qu'au lancement et une fois par heure, au cas où une annonce se perd.
+- La vente commencée va jusqu'au bout de ce qui est coché, par lots de 15 toutes les 30 s : les attaques passent entre deux.
+- Presque plein mais rien à vendre : dit une fois dans le journal (`INVENTAIRE PRESQUE PLEIN`), nouvel essai toutes les 10 min.
+- Le jeu ne répond pas à `esl` : comme avant, un passage toutes les 10 min.
+- Durée mesurée : environ 0,8 s par vente. Vendre plus tard ne fait pas gagner de temps, mais laisse le temps de trier ses favoris.
 
 ## Boucle
 

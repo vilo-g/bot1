@@ -53,7 +53,7 @@ DOSSIER_IMAGES = os.path.join(ICI, "images")
 NOMS_UNITES = {215: "Vierge à bouclier", 2069: "Guerrier à arc court relique", 2029: "Guerrier à hache relique",
                6: "Frondeur vétéran", 35: "Lanceur de kunai renégat",
                10: "Horreur mortelle vétéran", 9: "Horreur démoniaque vétéran"}     # noms avec accents pour la page
-VERSION = "2026-12-23-version1"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
+VERSION = "2026-12-24-bonus1"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
 ETAT_PERIME = 30            # secondes : sans nouvelle du bot depuis plus longtemps, on le considere arrete
 JOURNAUX = {"bot": lambda: bot.FICHIER_CONSOLE, "tours": lambda: tours.FICHIER_JOURNAL,
             "forteresses": lambda: forteresses.FICHIER_JOURNAL}
@@ -254,6 +254,13 @@ def normaliser_tours(data, ancienne=None):
     else:
         cfg["vente_gemmes"] = [r for r in tours.RARETES_GEMMES if r in (gemmes or [])]
         cfg["vente_gemmes_niveaux"] = sorted(niveaux or [])
+    # 24/12 : bonus a garder, par rarete ; une rarete sans bonus coche n'est pas ecrite
+    for cle, permises, quoi in (("vente_garder", tours.RARETES_EQUIPEMENT, "l'équipement"), ("vente_gemmes_garder", tours.RARETES_GEMMES, "les gemmes")):
+        garder = data.get(cle, ancienne.get(cle))
+        if not tours.vente.garder_valide(garder, permises):
+            erreurs.append("Vente, bonus à garder pour %s : choix inconnu." % quoi)
+        else:
+            cfg[cle] = {r: [c for c in tours.vente.CLES if c in garder[r]] for r in permises if (garder or {}).get(r)}
     # 20/12 : chateau de depart du vert (avant : demande dans la console au premier lancement) ; rien = chateau principal.
     # 21/12 : celui des tours seulement, les autres modules ont le leur (voir _depart)
     ch = dict(ancienne["chateaux"]) if isinstance(ancienne.get("chateaux"), dict) else {}
@@ -1493,6 +1500,7 @@ def tout_etat():
                        "materiaux": tout.get(materiaux.RUBRIQUE), "montee": tout.get(montee.RUBRIQUE),
                        "evenements": _config_evenements_page(tout.get(evenements.RUBRIQUE)), "berimond": tout.get(berimond.RUBRIQUE)},
             "berimond": page_berimond(tout.get(berimond.RUBRIQUE)),
+            "vente": tours.vente.pour_la_page(tours.FICHIER_ITEMS),
             "evenements": {"engins": [[w, NOMS_ENGINS_NOMADES[w], evenements.ENGINS[w][1], _image("engins", w), famille]
                                       for famille, ids in evenements.FAMILLES_ENGINS.items() for w in ids],
                            "logo_nomades": _image("evenements", "nomades"), "logo_khan": _image("evenements", "khan"),
