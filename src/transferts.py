@@ -5,11 +5,15 @@ Regles completes et mesures : docs/module-transferts.md.
 
 Ce que le jeu impose (verifie dans son code, 23/12) :
   - un seul envoi a la fois vers un meme royaume : tant qu'il roule, le jeu n'en accepte pas d'autre ;
-  - deux familles : bois et pierre d'un cote ; charbon, huile, verre et fer de l'autre (miel et hydromel : pas geres). Un envoi ne
+  - trois familles : bois, pierre et nourriture ; charbon, huile, verre et fer ; miel et hydromel (boeuf : pas gere). Un envoi ne
     contient qu'une famille (code 2 sinon), mais toutes ses ressources partent ensemble, limitees par la place a l'arrivee ;
+  - il arrive toujours dans le chateau principal du royaume, jamais dans un avant-poste ;
   - une taxe au depart (25 % vers le vert, moins avec les recherches), lue sur le premier envoi vers chaque royaume ;
   - 1 h 36 a 2 h de trajet ; un passe-temps le raccourcit.
 Ce qui part (demandes du 08/11 et du 23/12) :
+  - d'abord les penuries de nourriture, de miel et d'hydromel : un royaume qui en perd et tombe a `penurie` % de sa place (0 =
+    jamais) est rempli par le chateau qui peut tout envoyer d'un coup et qui en produit le plus. Si tous en perdent, celui qui
+    peut tenir le plus longtemps partage, pour que tous les royaumes tiennent le plus longtemps possible ;
   - chaque royaume a sa ressource speciale : vert = fer, glacier = charbon, sables = huile, pics de feu = verre. Elle arrive
     dans son royaume (tours, fiefs) ; le bot l'envoie dans les autres royaumes qui en manquent ;
   - bois et pierre : depuis les royaumes ou le module tours tourne (il les remplit), des que l'un des deux y est plein, vers les
@@ -17,9 +21,9 @@ Ce qui part (demandes du 08/11 et du 23/12) :
   - ce que le module materiaux consomme : s'il en reste pour moins de 6 h dans son chateau, tout royaume qui en a peut l'envoyer,
     et elle n'est plus envoyee ailleurs. La plus pressee part d'abord ; bois et pierre voyagent ensemble ;
   - ce qu'il faut au module materiaux au vert (de quoi remplir 2 fois ses 6 emplacements par batiment) n'en sort jamais (13/11).
-Passe-temps (23/12) : seulement si un batiment du module materiaux allait s'arreter avant l'arrivee, juste assez pour qu'il
-continue, et si les autres royaumes ont de quoi tenir ensuite (sinon il s'arreterait quand meme). Option "toujours" : chaque envoi
-est accelere jusqu'au bout, comme avant. Ils sont combines pour en gacher le moins possible.
+Passe-temps (23/12) : seulement si une reserve de vivres allait etre vide avant l'arrivee, ou si un batiment du module materiaux
+allait s'arreter alors que les autres royaumes ont de quoi tenir ensuite. Juste assez pour l'eviter, combines pour en gacher le
+moins possible. Option "toujours" : chaque envoi est accelere jusqu'au bout, comme avant.
 Messages du jeu (capture du 08/11) : dcl (ressources et capacites de tous les chateaux, tous royaumes), kpi (royaumes
 debloques, envois en cours RT), kgt (envoi : chateau source, royaume source, royaume cible, liste [ressource, quantite]),
 msk (passe-temps MS5 = 1 h sur l'envoi en cours vers un royaume).
@@ -38,12 +42,17 @@ RUBRIQUE = "transferts"
 SPECIALE = {0: "I", 2: "C", 1: "O", 3: "G"}         # vert fer, glacier charbon, sables huile, feu verre
 ORDRE = (0, 2, 1, 3)                               # vert, glacier, sables, pics de feu
 BASE = ("W", "S")
-FAMILLES = (BASE, ("C", "O", "G", "I"))            # ce que le jeu accepte dans un meme envoi
-NOMS_RES = {"W": "bois", "S": "pierre", "I": "fer", "C": "charbon", "O": "huile", "G": "verre"}
+FAMILLES = (("W", "S", "F"), ("C", "O", "G", "I"), ("HONEY", "MEAD"))      # ce que le jeu accepte dans un meme envoi
+FAMILLE = {r: f for f in FAMILLES for r in f}
+NOMS_RES = {"W": "bois", "S": "pierre", "I": "fer", "C": "charbon", "O": "huile", "G": "verre", "F": "nourriture", "HONEY": "miel",
+            "MEAD": "hydromel"}
+# ce qui se perd a chaque heure : champs du jeu (dcl, gpa) production, consommation des troupes et % de cette consommation, x 10
+VIVRES = {"F": ("DF", "DFC", "FCR"), "HONEY": ("DHONEY",), "MEAD": ("DMEAD", "DMEADC", "MEADCR")}
 PLEIN = 0.98                                       # bois/pierre "pleins" a partir de 98 % de la capacite
 MIN_ENVOI = 10000
 PAUSE = 300                                        # verification toutes les 5 min
-PAUSE_REFUS = 3600                                 # envoi refuse par le jeu : pas de nouvel essai entre ces deux royaumes avant 1 h
+PAUSE_REFUS = 3600                                 # envoi refuse par le jeu : nouvel essai entre ces deux royaumes apres 1 h,
+PAUSE_REFUS_MAX = 6 * 3600                         # puis 2 h, 4 h, 6 h s'il refuse encore
 PASSES = {"MS1": 60, "MS2": 300, "MS3": 600, "MS4": 1800, "MS5": 3600}   # capture du 12/11 (msk MST)
 NOMS_PASSES = {"MS1": "1 min", "MS2": "5 min", "MS3": "10 min", "MS4": "30 min", "MS5": "1 h"}
 PASSES_DEFAUT = ["MS5"]
@@ -54,6 +63,12 @@ AVANCE = 6 * 3600               # moins de 6 h d'avance : tout royaume qui a la 
 TENIR = 1.5                     # passe-temps seulement si cet envoi et les autres royaumes couvrent 1,5 trajet de consommation
 HORIZON = 48 * 3600             # previsions du module materiaux
 ENVOIS_PAR_PASSAGE = 12
+PENURIE = 30                    # % de la place : un royaume qui perd des vivres et tombe la est rempli par un autre (0 = jamais)
+MARGE_PENURIE = 300             # l'envoi d'urgence arrive au moins 5 min avant que la reserve soit vide
+PLUS_LONGTEMPS = 1.5            # un chateau qui en perd aussi ne donne que s'il tient 1,5 fois plus longtemps (pas d'allers-retours)
+GARDE = 10                      # % de sa place que garde le chateau qui envoie (moins si le seuil est plus bas)
+ANTICIPER = 60                  # reserve au seuil dans moins de 1 min : l'envoi part maintenant
+REDIRE = 24 * 3600              # une penurie est annoncee une fois par jour, a moins de 24 h de l'envoi d'urgence
 REMPLISSAGES_GARDES = 2         # module materiaux : de quoi remplir 2 fois les 6 emplacements de chaque batiment, garde au vert
 
 
@@ -77,6 +92,10 @@ def reserve_materiaux(cfg_mat, recettes):
     return total
 
 
+def de(r):
+    return ("d'" if NOMS_RES[r][0] in "aeiouh" else "de ") + NOMS_RES[r]
+
+
 def nom_monde(kid):
     return ROYAUMES.get(kid, "royaume %s" % kid)
 
@@ -89,8 +108,10 @@ def config_valide(cfg):
     try:
         m = cfg.get("min_envoi", MIN_ENVOI)
         p = cfg.get("passes", PASSES_DEFAUT)
+        s = cfg.get("penurie", PENURIE)
         return (isinstance(m, int) and not isinstance(m, bool) and 1 <= m <= 100000000 and isinstance(cfg.get("accelerer", False), bool)
                 and isinstance(cfg.get("toujours", False), bool)
+                and isinstance(s, int) and not isinstance(s, bool) and 0 <= s <= 90
                 and isinstance(p, list) and all(x in PASSES for x in p) and (p or not cfg.get("accelerer")))
     except AttributeError:
         return False
@@ -98,18 +119,30 @@ def config_valide(cfg):
 
 def resume_config(cfg):
     passes = ", ".join(NOMS_PASSES[x] for x in sorted(cfg.get("passes", PASSES_DEFAUT), key=PASSES.get, reverse=True))
-    return ["ressource speciale de chaque royaume (vert fer, glacier charbon, sables huile, feu verre) envoyee dans les royaumes "
+    return ["penurie de nourriture, miel ou hydromel : " + ("envoi d'urgence quand il en reste %d %%, avant tous les autres"
+                                                            % cfg.get("penurie", PENURIE) if cfg.get("penurie", PENURIE)
+                                                            else "pas d'envoi d'urgence"),
+            "ce que le module materiaux consomme, depuis tout royaume qui en a assez",
+            "ressource speciale de chaque royaume (vert fer, glacier charbon, sables huile, feu verre) envoyee dans les royaumes "
             "qui en manquent",
             "bois et pierre : depuis les royaumes des tours quand ils y sont pleins, vers les royaumes sans tours",
-            "d'abord ce que le module materiaux consomme, depuis tout royaume qui en a assez",
             "envois de %s au moins, toutes les ressources possibles ensemble ; %s" % (fmt(cfg.get("min_envoi", MIN_ENVOI)),
             "jamais acceleres (1 h 36 a 2 h de trajet)" if not cfg.get("accelerer")
             else "chaque envoi accelere avec les passe-temps %s" % passes if cfg.get("toujours")
-            else "passe-temps (%s) seulement si le module materiaux allait s'arreter" % passes)]
+            else "passe-temps (%s) seulement si le module materiaux allait s'arreter ou une reserve etre vide" % passes)]
+
+
+def production_nette(g, r):
+    """Nourriture, miel ou hydromel gagne (ou perdu) par heure, comme le jeu l'affiche ; ce que prend l'hydromellerie est deja
+    retire. Verifie le 23/12 sur 73 min : -15 496/h calcule, -15 495/h vu. None si le jeu ne le donne pas."""
+    v = [g.get(k) for k in VIVRES[r]]
+    if not all(isinstance(x, (int, float)) for x in v):
+        return None
+    return v[0] / 10 - (v[1] / 10 * v[2] / 100 if len(v) > 1 else 0)
 
 
 def lire_stocks(payload):
-    """Reponse dcl -> {royaume: [{"id", "res": {W,S,F,C,O,G,I}, "max": {...}}]}."""
+    """Reponse dcl -> {royaume: [{"id", "res": {ressource: stock}, "max": {ressource: place}, "net": {vivres: gain par heure}}]}."""
     d = T.json_ou_none(payload)
     out = {}
     for k in (d or {}).get("C") or [] if isinstance(d, dict) else []:
@@ -121,7 +154,8 @@ def lire_stocks(payload):
             g = a.get("gpa") or {}
             res = {r: int(a.get(r) or 0) for r in NOMS_RES}
             mx = {r: int(g.get("MR" + r) or 0) for r in NOMS_RES}
-            out.setdefault(k["KID"], []).append({"id": a["AID"], "res": res, "max": mx})
+            net = {r: production_nette(g, r) for r in VIVRES}
+            out.setdefault(k["KID"], []).append({"id": a["AID"], "res": res, "max": mx, "net": net})
     return out
 
 
@@ -168,6 +202,62 @@ def principal(chateaux):
     return max(chateaux, key=lambda c: (sum(c["max"].values()), c["id"]))
 
 
+# ------------------------------------------------------------------ penuries de nourriture, miel et hydromel (demande du 23/12)
+def vide_dans(c, r):
+    """Secondes avant que le chateau n'ait plus de cette ressource ; None s'il n'en perd pas."""
+    n = c["net"].get(r)
+    return c["res"][r] * 3600 / -n if n is not None and n < 0 else None
+
+
+def avant_urgence(c, r, seuil):
+    """Secondes avant que la reserve tombe a `seuil` % de la place ; None si le chateau n'en perd pas ou si l'option est coupee."""
+    n = c["net"].get(r)
+    return (c["res"][r] - c["max"][r] * seuil / 100) * 3600 / -n if seuil and n is not None and n < 0 else None
+
+
+def en_urgence(c, r, seuil):
+    avant = avant_urgence(c, r, seuil)
+    return avant is not None and avant <= ANTICIPER
+
+
+def peut_donner(c, p, r, seuil, taux):
+    """Ce que le chateau c peut envoyer au chateau p qui en perd. S'il n'en perd pas lui-meme : tout, sauf GARDE % de sa place. S'il
+    en perd aussi : de quoi tenir ensuite tous les deux aussi longtemps (rien s'il ne tient pas deja bien plus longtemps que p)."""
+    n = c["net"].get(r)
+    if n is None:
+        return 0
+    if n >= 0:
+        return max(0, int(c["res"][r] - c["max"][r] * min(seuil, GARDE) / 100))
+    ici, la_bas = vide_dans(c, r), vide_dans(p, r)
+    return int((ici - la_bas) / 3600 / (1 / -n + taux / -p["net"][r])) if ici >= PLUS_LONGTEMPS * la_bas and ici else 0
+
+
+def vaut_un_passe(p, r, q):
+    """Un passe-temps pour cet envoi sert-il a quelque chose ? Pas si le royaume vide en moins de 10 min un envoi a moitie rempli."""
+    return q >= p["max"][r] / 2 or q * 3600 >= -p["net"][r] * 600
+
+
+def secours(stocks, royaumes, dst, r, seuil, taux=1, trajet=TRAJET, refuses=()):
+    """Qui remplit le royaume dst, qui perd cette ressource ? -> (quantite, chateau, royaume) ou None. Dans l'ordre : un chateau qui
+    n'en perd pas et peut tout remplir (celui qui en produit le plus) ; un chateau qui en perd mais peut tout remplir (celui qui
+    tiendra le plus longtemps apres) ; sinon le plus gros envoi possible."""
+    p = principal(stocks[dst])
+    place = max(0, p["max"][r] - p["res"][r])
+    besoin = int(place / taux)
+    # moins que ce que dst perd pendant un trajet (ou qu'un dixieme de sa place) : l'envoi occuperait la voie pour rien
+    utile = max(1000, min(place / 10, -p["net"][r] * trajet / 3600)) / taux
+    choix = [(q, c, src) for src in royaumes if src != dst and (src, dst, FAMILLE[r]) not in refuses for c in stocks[src]
+             for q in [min(besoin, peut_donner(c, p, r, seuil, taux))] if q >= utile]
+
+    def rang(x):
+        q, c, _ = x
+        n = c["net"][r]
+        if q < 0.9 * besoin:
+            return 0, q, n
+        return (2, n, q) if n >= 0 else (1, (c["res"][r] - q) / -n, q)
+    return max(choix, key=rang) if choix else None
+
+
 # ------------------------------------------------------------------ ce que le module materiaux va consommer (23/12)
 def manques_a_venir(chantiers, stock, horizon=HORIZON):
     """Si rien n'arrive, quand un batiment voudra-t-il lancer une fabrication choisie sans avoir de quoi ? -> {ressource: secondes}.
@@ -208,13 +298,15 @@ AUCUN = {"dates": {}, "apres": {}, "conso": {}, "vitales": {}}
 
 
 def plan_transferts(stocks, ouverts, en_route, royaumes_tours, bloques=(), min_envoi=MIN_ENVOI, reserves=None, besoins=None,
-                    arrive=None, occupes=(), trajet=TRAJET, refuses=()):
+                    arrive=None, occupes=(), trajet=TRAJET, refuses=(), seuil=0, passes=True):
     """Prochain envoi vers chaque royaume libre -> [(chateau source, royaume source, royaume cible, [[ressource, quantite], ...])],
-    la ressource la plus pressee en tete de liste.
+    les envois d'urgence (penurie) d'abord, la ressource la plus pressee en tete de liste.
     reserves : {royaume: {ressource: quantite}} gardee dans le chateau principal du royaume (jamais envoyee).
     besoins : {royaume: analyser(...)} du module materiaux ; arrive : {royaume: part qui arrive, taxe deduite} ;
-    occupes : royaumes vers lesquels un envoi roule deja ; trajet : secondes ; refuses : (source, cible) refuses par le jeu."""
+    occupes : royaumes vers lesquels un envoi roule deja ; trajet : secondes ; refuses : (source, cible, famille) refuses par le
+    jeu ; seuil : % de la place qui declenche l'envoi d'urgence (0 = jamais) ; passes : des passe-temps sont permis."""
     besoins, arrive = besoins or {}, arrive or {}
+    stocks = {k: [dict(c, res=dict(c["res"])) for c in cs] for k, cs in stocks.items()}      # copie : tenue a jour dans le plan
     dispo = {k: {c["id"]: dict(c["res"]) for c in cs} for k, cs in stocks.items()}
     for k, res in (reserves or {}).items():
         if k in stocks:
@@ -242,24 +334,62 @@ def plan_transferts(stocks, ouverts, en_route, royaumes_tours, bloques=(), min_e
         ecart = c["res"][r] / c["max"][r] - p["res"][r] / p["max"][r]
         return max(0, int(ecart / (1 / c["max"][r] + taux / p["max"][r])))
 
-    plan = []
+    def en_plus(c, p, famille, manque, taux):
+        """Vivres que l'envoi emporte en plus : le voyage a lieu, et ce royaume en perd."""
+        g = {r: min(int(manque[r] / taux), peut_donner(c, p, r, seuil, taux)) for r in famille
+             if seuil and r in VIVRES and vide_dans(p, r) is not None}
+        return {r: q for r, q in g.items() if q >= petit}
+
+    def place(dst, p):
+        return {r: max(0, p["max"][r] - p["res"][r] - (en_route.get(dst) or {}).get(r, 0)) for r in NOMS_RES}
+
+    plan, servis = [], set(occupes)
+    # 1. les penuries : d'abord le royaume dont la reserve sera vide la premiere
+    for _, dst, r in sorted((vide_dans(principal(stocks[k]), r), k, r) for k in actifs for r in VIVRES
+                            if en_urgence(principal(stocks[k]), r, seuil)):
+        taux = arrive.get(dst, 1)
+        envoi = secours(stocks, actifs, dst, r, seuil, taux, trajet, refuses) if dst not in servis else None
+        if not envoi:
+            continue
+        q, c, src = envoi
+        p, res = principal(stocks[dst]), dispo[src][c["id"]]
+        manque = place(dst, p)
+        g = {x: min(res[x], int(manque[x] / taux)) for x in FAMILLE[r] if x not in VIVRES and peut_partir(x, src, dst)}
+        g = dict({x: n for x, n in g.items() if n >= petit}, **en_plus(c, p, FAMILLE[r], manque, taux))
+        g[r] = q
+        for x, n in g.items():
+            c["res"][x] -= n
+            res[x] -= n
+        plan.append((c["id"], src, dst, [[x, n] for x, n in sorted(g.items(), key=lambda x: (x[0] != r, -x[1]))]))
+        servis.add(dst)
+
+    # 2. les envois ordinaires
     for dst in sorted(actifs, key=lambda k: k not in besoins):          # le chateau du module materiaux d'abord
-        if dst in occupes:
+        if dst in servis:
             continue
         p, b, taux = principal(stocks[dst]), besoins.get(dst, AUCUN), arrive.get(dst, 1)
-        manque = {r: max(0, p["max"][r] - p["res"][r] - (en_route.get(dst) or {}).get(r, 0)) for r in NOMS_RES}
+        manque = place(dst, p)
+        # il faudra secourir ce royaume pendant le trajet : la voie reste libre, sinon il faudrait des passe-temps en plus (sauf si
+        # le module materiaux allait s'arreter avant qu'un envoi parti juste apres ce secours n'arrive)
+        gardes = {r for r in VIVRES if avant_urgence(p, r, seuil) is not None and avant_urgence(p, r, seuil) < trajet
+                  and vide_dans(p, r) < 2 * trajet + MARGE_PENURIE and secours(stocks, actifs, dst, r, seuil, taux, trajet, refuses)}
+        if gardes and passes and any(b["apres"].get(r, HORIZON) < max(vide_dans(p, x) for x in gardes) + trajet + MARGE
+                                     for r in b["vitales"]):
+            gardes = set()
         choix = []
         for src in actifs:
-            for famille in FAMILLES if src != dst and (src, dst) not in refuses else ():
-                sortes = [r for r in famille if peut_partir(r, src, dst)]
+            for famille in FAMILLES if src != dst else ():
+                sortes = [r for r in famille if peut_partir(r, src, dst)] if (src, dst, famille) not in refuses else []
                 for c in stocks[src]:
                     res = dispo[src][c["id"]]
                     g = {r: min(res[r], int(manque[r] / taux)) for r in sortes}
                     if sum(q for q in g.values() if q >= petit) < min_envoi:
                         continue
-                    if famille == BASE:                 # le voyage a lieu : l'autre en profite si elle manque plus la-bas qu'ici
+                    if "W" in famille:                  # le voyage a lieu : l'autre en profite si elle manque plus la-bas qu'ici
                         g.update({r: min(res[r], int(manque[r] / taux), equilibre(r, c, p, taux)) for r in BASE if r not in g})
-                    choix.append((c["id"], src, {r: q for r, q in g.items() if q >= petit}))
+                    g = dict({r: q for r, q in g.items() if q >= petit}, **en_plus(c, p, famille, manque, taux))
+                    if not gardes - set(g):
+                        choix.append((c["id"], src, g))
         if not choix:
             continue
         # ce qui manquera le premier au module materiaux, si un royaume en a assez pour que l'envoi en vaille la peine (la moitie de
@@ -271,10 +401,10 @@ def plan_transferts(stocks, ouverts, en_route, royaumes_tours, bloques=(), min_e
             presse = min(pressees)[1]
             mieux = max(g.get(presse, 0) for _, _, g in choix)
             choix = [c for c in choix if 2 * c[2].get(presse, 0) >= mieux]
-        cid, src, g = max(choix, key=lambda c: sum(q if r in dates or not dates else q / 4 for r, q in c[2].items()))
+        cid, src, g = max(choix, key=lambda c: sum(q if r in dates or not dates else q / 4 for r, q in c[2].items() if r not in VIVRES))
         for r, q in g.items():
             dispo[src][cid][r] -= q
-        plan.append((cid, src, dst, [[r, q] for r, q in sorted(g.items(), key=lambda x: (x[0] != presse, -x[1]))]))
+        plan.append((cid, src, dst, [[r, q] for r, q in sorted(g.items(), key=lambda x: (x[0] != presse, x[0] in VIVRES, -x[1]))]))
     return plan
 
 
@@ -289,20 +419,21 @@ class ModuleTransferts:
         self.nb_transferts = 0
         self.plus_de_passes = False
         self.stock = {}             # passe-temps -> stock vu dans le jeu (message sce apres chaque utilisation, 14/11)
-        self.refuses = set()        # passe-temps refuses au dernier essai (pour ne pas repeter le message) ; reessayes a l'envoi suivant
+        self.refuses = set()        # passe-temps refuses au dernier essai (message pas repete) ; reessayes a l'envoi suivant
         self._ecouteur = isinstance(getattr(jeu, "ecouteurs", None), list)
         if self._ecouteur:
             jeu.ecouteurs.append(self._lire_sce)
         self.reserve_vert = None    # module materiaux : ressources gardees au vert (calcule au premier passage)
         # ce que le bot sait a ce passage, tenu a jour apres chaque envoi et chaque passe-temps
         self.stocks, self.ouverts, self.en_route, self.restant = {}, set(), {}, {}
-        self.envois_refuses = {}    # (source, cible) -> pas de nouvel essai avant
-        self.une_seule = set()      # familles que le jeu n'accepte qu'une ressource a la fois (refusee a plusieurs, acceptee seule)
+        self.envois_refuses = {}    # (source, cible, famille) -> (pas de nouvel essai avant, pause)
+        self.seules = set()         # ressources que le jeu n'accepte pas avec d'autres (refusees ensemble, acceptees seules)
         self.passes_refuses = {}    # royaume -> le jeu refuse les passe-temps sur l'envoi en route : plus rien avant son arrivee
         self.chantiers = []         # ce que le module materiaux va consommer (voir materiaux.besoins)
         self.arrive = {}            # royaume -> part des ressources qui arrive (taxe du jeu, lue sur le premier envoi)
         self.trajet = TRAJET        # duree d'un envoi, lue au dernier depart
         self.dits = set()
+        self.penuries_dites = {}    # (royaume, ressource, sans secours) -> pas redit avant
 
     def _tours(self):
         if self.royaumes_tours is not None:
@@ -345,7 +476,7 @@ class ModuleTransferts:
         return await self.jeu.attendre(cmd, delai)
 
     # ------------------------------------------------------------------ passage
-    async def cycle(self):
+    async def cycle(self, relire=True):
         rep = await self._demander("dcl", {"CD": 1}, 15)
         self.stocks = lire_stocks(rep[2]) if rep and rep[1] == 0 else {}
         if not self.stocks:
@@ -356,25 +487,76 @@ class ModuleTransferts:
             self.sortie("envois en cours pas recus : nouvel essai dans 1 min.")
             return 60
         ouverts, self.en_route, restant = lire_kpi(T.json_ou_none(rep[2]))
+        if relire and any(rs < 3 for rs in restant.values()):      # un envoi arrive a cette seconde : stocks relus juste apres
+            await asyncio.sleep(4)
+            return await self.cycle(relire=False)
         self.restant = {k: rs for k, rs in restant.items() if rs > 0}
         self.ouverts = ouverts or set(self.stocks)
         await self._lire_chantiers()
-        if not self.cfg.get("toujours") and not self.partage.urgence_prioritaire(self.NOM_MODULE):
-            for dst in list(self.restant):
-                await self._presser(dst)                   # deja en route : le module materiaux peut-il l'attendre ?
+        self._dire_penuries()
+        for dst in list(self.restant):
+            if not self.partage.en_pause(self.NOM_MODULE):
+                await self._presser(dst)                   # deja en route : peut-on l'attendre ?
         for _ in range(ENVOIS_PAR_PASSAGE):
-            if self.partage.urgence_prioritaire(self.NOM_MODULE):
-                self._annoncer()
-                return 5                                   # attaque ou forteresse d'abord : la suite au passage suivant
             plan = plan_transferts(self.stocks, self.ouverts, self.en_route, self._tours(), tours.royaumes_attaques(self.partage),
                                    self.cfg.get("min_envoi", MIN_ENVOI), reserves={0: self._reserve_vert()},
                                    besoins=self._besoins(), arrive=self.arrive, occupes=set(self.restant), trajet=self.trajet,
-                                   refuses={x for x, fin in self.envois_refuses.items() if fin > self.horloge()})
+                                   refuses=self._refuses(), seuil=self._seuil(), passes=self._passes_permis())
             if not plan:
                 break
+            urgent = plan[0][3][0][0] in VIVRES
+            if self.partage.en_pause(self.NOM_MODULE) or (not urgent and self.partage.urgence_prioritaire(self.NOM_MODULE)):
+                self._annoncer()
+                return 5                                   # attaque ou forteresse d'abord (sauf penurie) : la suite au passage suivant
             await self._envoyer(*plan[0])
         self._annoncer()
-        return max(30, min([PAUSE] + [rs + 5 for rs in self.restant.values()]))   # la voie libre sert tout de suite
+        return self._prochain()
+
+    def _prochain(self):
+        """Secondes avant le prochain passage : des qu'une voie se libere ou qu'une reserve arrive au seuil."""
+        delais = [PAUSE] + [rs + 5 for rs in self.restant.values()]
+        for k in self._actifs():
+            for r in VIVRES:
+                avant = avant_urgence(principal(self.stocks[k]), r, self._seuil())
+                if avant is not None and avant > ANTICIPER:
+                    delais.append(avant - ANTICIPER / 2)
+        return max(30, min(delais))
+
+    # ------------------------------------------------------------------ penuries
+    def _seuil(self):
+        return self.cfg.get("penurie", PENURIE)
+
+    def _actifs(self):
+        bloques = tours.royaumes_attaques(self.partage)
+        return [k for k in ORDRE if k in self.stocks and k in self.ouverts and k not in bloques]
+
+    def _refuses(self):
+        return {x for x, (fin, _) in self.envois_refuses.items() if fin > self.horloge()}
+
+    def _passes_permis(self):
+        return bool(self.cfg.get("accelerer") and self._passes_en_stock())
+
+    def _secours(self, dst, r):
+        return secours(self.stocks, self._actifs(), dst, r, self._seuil(), self.arrive.get(dst, 1), self.trajet, self._refuses())
+
+    def _dire_penuries(self):
+        """Dans le journal : les royaumes qui perdent des vivres, et ceux que personne ne peut remplir."""
+        maintenant, seuil = self.horloge(), self._seuil()
+        for k in self._actifs():
+            p = principal(self.stocks[k])
+            for r in VIVRES:
+                avant = avant_urgence(p, r, seuil)
+                if avant is None or avant > 24 * 3600 or not p["max"][r]:
+                    continue
+                seul = avant <= ANTICIPER and k not in self.restant and not self._secours(k, r)
+                if (avant <= ANTICIPER and not seul) or self.penuries_dites.get((k, r, seul), 0) > maintenant:
+                    continue
+                self.penuries_dites[(k, r, seul)] = maintenant + REDIRE
+                self.sortie("PENURIE %s : %s %s par heure, %s ; %s." % (
+                    nom_monde(k), fmt(p["net"][r]), NOMS_RES[r],
+                    "encore %s (%d %%), vide dans %s" % (fmt(p["res"][r]), 100 * p["res"][r] / p["max"][r], duree(vide_dans(p, r)))
+                    if p["res"][r] else "reserve vide", "aucun autre royaume n'en a assez" if seul
+                    else "envoi d'urgence a %d %%, dans %s" % (seuil, duree(avant))))
 
     async def _lire_chantiers(self):
         lire = self.partage.besoins.get("MATERIAUX")
@@ -400,19 +582,32 @@ class ModuleTransferts:
         return quantite >= b["conso"][r] * self.trajet * TENIR
 
     def _a_gagner(self, dst):
-        """Secondes a gagner sur l'envoi en route vers dst pour qu'aucun batiment ne s'arrete -> (secondes, raison) ; 0 = aucun
-        passe-temps (raison : ce qui manque partout, "" s'il arrive a temps). Ce qu'il n'apporte pas compte aussi : l'envoi suivant
-        ne peut partir qu'apres lui."""
+        """Secondes a gagner sur l'envoi en route vers dst pour qu'aucun batiment ne s'arrete et qu'aucune reserve ne soit vide ->
+        (secondes, raison) ; 0 = aucun passe-temps (raison : ce qui manque partout, "" s'il arrive a temps). Ce qu'il n'apporte pas
+        compte aussi : l'envoi suivant ne peut partir qu'apres lui."""
         restant, pire = self.restant.get(dst, 0), (0, "")
+        p = principal(self.stocks[dst]) if dst in self._actifs() else None
+        for r in VIVRES if p and self._seuil() else ():
+            vide = vide_dans(p, r)
+            if vide is None:
+                continue
+            tenir, q = max(0, vide - MARGE_PENURIE), (self.en_route.get(dst) or {}).get(r, 0)
+            besoin = restant - tenir
+            if not q and en_urgence(p, r, self._seuil()):                        # l'envoi d'urgence attend que celui-ci arrive
+                envoi = self._secours(dst, r)
+                q = envoi[0] * self.arrive.get(dst, 1) if envoi else 0
+                besoin = min(restant, restant + self.trajet - tenir)
+            if q and besoin > 0 and vaut_un_passe(p, r, q):
+                pire = max(pire, (besoin, "%s bientot a court %s" % (nom_monde(dst), de(r))))
         b = self._besoins().get(dst, AUCUN)
         for r, nom in b["vitales"].items():
             quand = b["dates"].get(r)
             if quand is None or restant <= quand - MARGE:
                 continue
             if self._suffit(b, r, (self.en_route.get(dst) or {}).get(r, 0) + self._ailleurs(r, dst)):
-                pire = max(pire, (restant - max(0, quand - MARGE), "%s bientot a court de %s" % (nom, NOMS_RES[r])))
+                pire = max(pire, (restant - max(0, quand - MARGE), "%s bientot a court %s" % (nom, de(r))))
             elif not pire[0]:
-                pire = (0, NOMS_RES[r])
+                pire = (0, de(r))
         return pire
 
     def _annoncer(self):
@@ -440,17 +635,19 @@ class ModuleTransferts:
             self.sortie("[SIMULATION] envoi %s -> %s : %s." % (nom_monde(src), nom_monde(dst), texte()))
             self.restant[dst] = self.trajet
             return
-        famille = next(f for f in FAMILLES if g[0][0] in f)
-        if famille in self.une_seule:
-            g = g[:1]
-        ensemble = g
+        famille, r0 = FAMILLE[g[0][0]], g[0][0]
+        g = g[:1] if r0 in self.seules else [x for x in g if x[0] not in self.seules]
+        p, ensemble, raison = principal(self.stocks[dst]), g, ""
+        if r0 in VIVRES:
+            raison = " ; urgence : il en reste %s la-bas, vide dans %s" % (fmt(p["res"][r0]), duree(vide_dans(p, r0) or 0))
         for essai in range(3):
             rep = await self._demander("kgt", {"SCID": cid, "SKID": src, "TKID": dst,
                                                "G": sorted(g, key=lambda x: famille.index(x[0]))})     # l'ordre du jeu
             if rep and rep[1] == 0:
-                if g != ensemble and g == ensemble[:1] and famille != BASE:      # bois et pierre partent bien ensemble (vu en jeu)
-                    self.une_seule.add(famille)
-                await self._parti(cid, src, dst, g, rep, texte())
+                if g != ensemble and g == ensemble[:1] and any(r not in BASE for r, _ in ensemble):   # bois + pierre : vu en jeu
+                    self.seules.update(r for r in famille if r not in BASE)
+                self.envois_refuses.pop((src, dst, famille), None)
+                await self._parti(cid, src, dst, g, rep, texte(), raison)
                 return
             # refus : un envoi vers ce royaume encore en route (le jeu n'en accepte qu'un a la fois par royaume) -> on attend
             rep_kpi = await self._demander("kpi", {})
@@ -469,12 +666,13 @@ class ModuleTransferts:
                 g = [[r, q // 2] for r, q in g]            # refuse : peut-etre trop d'un coup -> moitie
             else:
                 break
-        pause = PAUSE_REFUS if rep else PAUSE
-        self.envois_refuses[(src, dst)] = self.horloge() + pause
+        _, derniere = self.envois_refuses.get((src, dst, famille), (0, 0))
+        pause = min(PAUSE_REFUS_MAX, max(PAUSE_REFUS, 2 * derniere)) if rep else PAUSE
+        self.envois_refuses[(src, dst, famille)] = (self.horloge() + pause, pause if rep else derniere)
         self.sortie("   transfert %s -> %s refuse par le jeu (%s : %s) ; nouvel essai dans %s." % (
             nom_monde(src), nom_monde(dst), "code %s" % rep[1] if rep else "pas de reponse", texte(), duree(pause)))
 
-    async def _parti(self, cid, src, dst, g, rep, texte):
+    async def _parti(self, cid, src, dst, g, rep, texte, raison=""):
         """Envoi accepte : ce que le bot sait des stocks et des trajets est tenu a jour, puis passe-temps si besoin."""
         self.nb_transferts += 1
         _, en_route, restant = lire_kpi(T.json_ou_none(rep[2]))
@@ -487,8 +685,9 @@ class ModuleTransferts:
             if c["id"] == cid:
                 for r, q in g:
                     c["res"][r] = max(0, c["res"][r] - q)
-        self.sortie("TRANSFERT %s -> %s : %s (arrivee dans %s)." % (nom_monde(src), nom_monde(dst), texte, duree(self.trajet)))
-        await self._presser(dst)
+        self.sortie("TRANSFERT %s -> %s : %s (arrivee dans %s)%s." % (
+            nom_monde(src), nom_monde(dst), texte, duree(self.trajet), raison))
+        await self._presser(dst, depart=True)
 
     # ------------------------------------------------------------------ passe-temps
     def _passes_en_stock(self):
@@ -496,19 +695,20 @@ class ModuleTransferts:
         tours.stock_passes(self.jeu, self.stock, choisis)
         return {c: PASSES[c] for c in choisis if self.stock.get(c, 1) > 0}
 
-    async def _presser(self, dst):
-        """Passe-temps sur l'envoi en route vers dst : jusqu'au bout avec l'option "toujours", sinon juste ce qu'il faut pour que le
-        module materiaux ne s'arrete pas."""
+    async def _presser(self, dst, depart=False):
+        """Passe-temps sur l'envoi en route vers dst : au depart avec l'option "toujours", jusqu'au bout ; sinon juste ce qu'il faut
+        pour que le module materiaux ne s'arrete pas et qu'aucune reserve de vivres ne soit vide."""
         if (not self.cfg.get("accelerer") or dst in tours.royaumes_attaques(self.partage)
                 or self.passes_refuses.get(dst, 0) > self.horloge()):
             return
-        gagner, raison = (None, "") if self.cfg.get("toujours") else self._a_gagner(dst)
+        toujours = self.cfg.get("toujours")
+        gagner, raison = (None, "") if toujours and depart else self._a_gagner(dst)
         if gagner == 0:
-            if raison not in self.dits:
+            if raison not in self.dits and not toujours:
                 self.dits.add(raison)
                 self.sortie("   pas de passe-temps : %s." % (
-                    "pas assez de %s dans les autres royaumes pour continuer ensuite" % raison if raison
-                    else "rien ne presse (le bot en utilise si le module materiaux allait s'arreter)"))
+                    "pas assez %s dans les autres royaumes pour continuer ensuite" % raison if raison
+                    else "rien ne presse (le bot en utilise si le module materiaux allait s'arreter ou une reserve etre vide)"))
             return
         if await self._accelerer(dst, self.restant.get(dst), gagner, raison):
             for r, q in (self.en_route.pop(dst, None) or {}).items():      # arrive tout de suite : le royaume peut en recevoir un autre
@@ -568,13 +768,15 @@ class ModuleTransferts:
             if restant <= 0:
                 self.sortie("   envoi accelere : arrive (%s)%s." % (detail, " ; " + raison if raison else ""))
             else:
-                self.sortie("   envoi accelere (%s) : encore %s de trajet%s." % (detail, duree(restant), " ; " + raison if raison else ""))
+                self.sortie("   envoi accelere (%s) : encore %s de trajet%s." % (
+                    detail, duree(restant), " ; " + raison if raison else ""))
         if restant > but and not dispo:
             self.passes_refuses[dst] = self.horloge() + restant
         if not utilises and restant > 0 and not dispo and not self.plus_de_passes:
             self.plus_de_passes = True
             if choisis and all(self.stock.get(c, 1) <= 0 for c in choisis):
-                self.sortie("   plus aucun des passe-temps choisis en stock : envois pas acceleres (repris si le jeu en annonce de nouveaux).")
+                self.sortie("   plus aucun des passe-temps choisis en stock : envois pas acceleres (repris si le jeu en annonce de "
+                            "nouveaux).")
             else:
                 self.sortie("   aucun passe-temps accepte pour cet envoi : pas accelere, nouvel essai au prochain envoi.")
         return restant <= 0
@@ -592,6 +794,7 @@ def lanceur_config(args, lire=None, sortie=print):
     cfg.setdefault("min_envoi", MIN_ENVOI)
     cfg.setdefault("accelerer", False)
     cfg.setdefault("toujours", False)
+    cfg.setdefault("penurie", PENURIE)
     cfg.setdefault("passes", list(PASSES_DEFAUT))
     if not config_valide(cfg):
         raise ArretModule("Module transferts : reglages invalides. Regle-le dans l'interface (page Transferts), puis relance.")

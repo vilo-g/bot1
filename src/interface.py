@@ -961,12 +961,15 @@ def normaliser_transferts(data, ancienne=None):
     """Reglages du module transferts -> rubrique "transferts", ou ErreurSaisie."""
     erreurs = []
     cfg = {k: v for k, v in (ancienne if isinstance(ancienne, dict) else {}).items()
-           if k not in ("min_envoi", "accelerer", "toujours", "passes")}
+           if k not in ("min_envoi", "accelerer", "toujours", "passes", "penurie")}
     m = _entier(data.get("min_envoi", transferts.MIN_ENVOI), "Quantité minimum par envoi", 1, 100000000, erreurs)
     if m is not None:
         cfg["min_envoi"] = m
     cfg["accelerer"] = bool(data.get("accelerer"))
-    cfg["toujours"] = data.get("toujours") is True      # a chaque envoi ; sinon seulement si le module materiaux allait s'arreter (23/12)
+    cfg["toujours"] = data.get("toujours") is True      # a chaque envoi ; sinon seulement si besoin (23/12)
+    s = _entier(data.get("penurie", transferts.PENURIE), "Pénurie (%)", 0, 90, erreurs)      # 0 = jamais d'envoi d'urgence
+    if s is not None:
+        cfg["penurie"] = s
     passes = data.get("passes", transferts.PASSES_DEFAUT)
     if not isinstance(passes, list) or not all(isinstance(x, str) and x in transferts.PASSES for x in passes):
         erreurs.append("Passe-temps inconnus.")
