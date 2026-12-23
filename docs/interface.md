@@ -8,7 +8,7 @@ coupe pas le bot.
 
 | Page | Contenu |
 |------|---------|
-| Tableau de bord | bouton **Style** (fenêtre du choix du style, voir plus bas) ; état du bot (arrêté / connexion / en marche / **en pause : tu joues**, depuis quand, attaques par module), choix des modules (cases compactes : nom, « prioritaire », point vert = réglages OK, « à régler », « pas avec … » quand un module coché l'empêche, comme le Khan avec Tours ; ce que fait le module s'affiche au survol ; 04/12), durée, écran allumé, relance après une coupure, **pause quand je joue dans la fenêtre du jeu** et **reprise après mon dernier clic** (secondes, 10 au moins ; 04/12, voir `docs/lanceur.md`), **Démarrer** / **Arrêter proprement**. Le nombre d'attaques maximum et la simulation ne sont plus dans l'interface (04/12 ; toujours possibles en console : `--max-attaques`, `--simulation`) |
+| Tableau de bord | bouton **Style** (fenêtre du choix du style, voir plus bas) ; état du bot (arrêté / connexion / en marche / **en pause : tu joues**, depuis quand, attaques par module), choix des modules (cases compactes : nom, « prioritaire », « prêt », « à régler », « pas avec … » quand un module coché l'empêche, comme le Khan avec Tours ; ce que fait le module s'affiche au survol), **durée**, **attaques par jour, au plus**, quatre interrupteurs (garder l'écran allumé, relancer après une coupure internet, bloquer les pubs du jeu, **pause quand je joue** avec « reprise après … s », 10 au moins ; l'explication de chacun s'affiche au survol, voir `docs/lanceur.md`), **Démarrer** / **Arrêter**, toujours visibles en bas de l'écran (23/12). Le nombre d'attaques maximum et la simulation ne sont plus dans l'interface (04/12 ; toujours possibles en console : `--max-attaques`, `--simulation`) |
 | Compte | nom du compte et mot de passe (enregistrés sur ce PC, mot de passe chiffré par Windows), bouton pour effacer le mot de passe |
 | Tours | commandants, royaumes (vert, sables, glacier, feu) et pour chacun : mode, côtés ou présélections, échelles, cheval, **soldats** (images, fenêtre de choix, ordre modifiable), distance maximale (multiples de 10) ; au vert, **château de départ** (20/12) : un bouton ouvre une fenêtre (château principal ou avant-poste 1 à 3), ouverte toute seule la première fois que le vert est coché ; depuis le 21/12 chaque module a le sien (Tours lev max, Nomades, Samouraïs, Corbeaux de sang, Khan, Achats), dans sa page ; **vente automatique** de l'équipement (raretés) et des gemmes (relique, unique, niveaux 1 à 13, 20/12) |
 | Forteresses | commandants, réservation des commandants communs (secondes, maximum), royaumes (sables, glacier, feu) et pour chacun : mode, côtés ou présélections, cheval, vagues à remplir, distance maximale, ou **distance par direction** (02/12 : 4 quarts autour du château, arcs à faire glisser sur un dessin avec les forteresses déjà lues, taux de réussite par quart) |
@@ -18,6 +18,22 @@ coupe pas le bot.
 Le journal (attaques en or, erreurs en rouge, réservation / priorité en bleu ; étiquettes `TOURS` / `FORT`) est dans la
 page **Journal**. En haut à droite : l'état du bot (**Arrêté**, **Connexion**, **Travaille**, **Pause** quand tu joues dans
 la fenêtre du jeu : heure de reprise prévue, le délai choisi après ton dernier clic).
+
+## Des textes courts (23/12)
+
+Les pages se lisent sans effort : environ trois fois moins de texte d'aide qu'avant. À garder pour toute nouvelle option :
+
+- **une phrase courte par carte**, qui dit ce que fait le bot ; rien sur ce qui se voit déjà à l'écran, rien de répété d'une carte à
+  l'autre. Une précision utile une fois va dans l'info-bulle (`title`), une règle de jeu dans la fenêtre « Bon à savoir » ;
+- un réglage qui manque s'écrit en orange sous sa case (« Choisis combien de portes par jour. ») ;
+- les nombres passent par `pl(n, "attaque envoyée")` : « 1 attaque envoyée », « 12 attaques envoyées », jamais « attaque(s) ».
+
+**« Lancer ce module »**, à côté du titre de chaque page de module : c'est la même case que dans le tableau de bord. « Pas avec
+Tours » (grisé) quand un module coché l'empêche ; « Au prochain démarrage » quand le bot tourne déjà. Le choix est gardé dans le
+navigateur (`localStorage`, clé `gge-modules`) jusqu'au démarrage réussi, qui l'écrit dans `config.json`.
+
+Le menu dit où en est chaque module : **coché**, **prêt** (réglé, pas coché), **à régler**, **modifié** (pas enregistré), **actif** (le bot
+s'en occupe en ce moment). Page Événements : l'événement choisi affiche tout de suite ses réglages, sans volet à ouvrir.
 
 ## Styles de l'interface (22/12)
 
@@ -36,7 +52,7 @@ jamais dans `config.json`, jamais publiée. Avec une image, les cartes sont un p
 doit avoir son propre fond, sinon il serait illisible sur le paysage.
 
 **Paysages animés** : une scène par module (14 en tout), dans les couleurs du style choisi. Elle change avec la page ; pour Événements,
-elle suit l'événement activé ; tableau de bord, compte et journal montrent le château, « Khan en direct » montre le Khan. La case
+elle suit l'événement choisi ; tableau de bord, compte et journal montrent le château, « Khan en direct » montre le Khan. La case
 **Animer le paysage** arrête tout mouvement. Les animations s'arrêtent aussi quand une fenêtre est ouverte par-dessus (sauf celle des
 styles) et si Windows demande moins d'animations. Mesuré le 23/12 : environ 3 % du processeur (16 cœurs), 0 % sans animation.
 
@@ -47,8 +63,8 @@ le reste est caché par les cartes. `sceneDe(page)` choisit la scène, `majFond(
 
 ## Fenêtre « Bon à savoir » (18/12)
 
-Bouton **Bon à savoir** en haut à droite, sur toutes les pages : une fenêtre de rubriques repliables (jouer pendant que le
-bot tourne, ce que tu envoies à la main, défense, canto, Bérimond, équipement, gemmes et fête, problèmes). « Ce que tu envoies à la main » est
+Bouton **Bon à savoir** en haut à droite, sur toutes les pages : une fenêtre de six rubriques repliables (jouer pendant que
+le bot tourne, ce que tu envoies à la main, défense et canto, Bérimond, vente d'équipement et de gemmes, problèmes). « Ce que tu envoies à la main » est
 ouverte au départ. Fermer : ×, Échap ou clic à côté. Le texte est dans `BON_A_SAVOIR` (`src/interface.html`) : à mettre à
 jour quand une de ces règles change.
 
@@ -66,7 +82,7 @@ avec une explication, rien n'est enregistré. Les autres réglages (châteaux ch
 - **Démarrer** : vérifie que les modules choisis sont réglés, puis ouvre une fenêtre noire pour le bot (même programme que
   `lancer_bot.bat`, avec `--config-ok` : la configuration n'est pas redemandée). Dans cette fenêtre : mot de passe
   seulement si la session a expiré ; ensuite les modules attaquent tout seuls, sans confirmation.
-- **Arrêter proprement** : crée `captures/arret_demande` ; le bot le voit en 2 s au plus, s'arrête et déconnecte le compte.
+- **Arrêter** : crée `captures/arret_demande` ; le bot le voit en 2 s au plus, s'arrête et déconnecte le compte.
   Ctrl+C dans la fenêtre du bot marche toujours.
 - Le bot lancé par `lancer_bot.bat` apparaît aussi dans l'interface (fichier `captures/bot_etat.json`, mis à jour toutes
   les 3 s ; sans nouvelle depuis 30 s, il est considéré arrêté).

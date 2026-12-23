@@ -35,7 +35,7 @@ Tourne en local sur le PC de chaque joueur. Les identifiants ne quittent jamais 
 - `outils\lancer_bot_forteresses.bat` : module forteresses (forteresses lues sur la carte du jeu, voir
   `docs/module-forteresses.md`). Mêmes options.
 
-Pubs : tant que le bot tourne, il bloque les pubs dans l'onglet du jeu (le jeu charge plus vite) ; case « Bloquer les pubs »
+Pubs : tant que le bot tourne, il bloque les pubs dans l'onglet du jeu (le jeu charge plus vite) ; case « Bloquer les pubs du jeu »
 dans le tableau de bord de l'interface pour les laisser (argument `--sans-bloqueur-pub`).
 
 Où mettre le dossier du bot : de préférence **hors de Documents et de OneDrive** (par exemple `C:\bot`). Si la protection
