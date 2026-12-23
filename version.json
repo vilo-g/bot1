@@ -1,15 +1,14 @@
 {
-  "version": 31,
-  "nom": "1.3",
+  "version": 32,
+  "nom": "1.4",
   "date": "23/12/2026",
   "nouveautes": [
-    "Connexion au compte plus rapide. Si elle échoue, le bot dit pourquoi : mauvais mot de passe, compte banni ou trop d'essais.",
-    "Démarrage plus rapide : les tours attaquent sans attendre que toutes les forteresses soient relues. Toujours 4 s au moins entre deux attaques.",
-    "Un module qui s'arrête tout seul ne bloque plus les autres.",
-    "Interface : trois fois moins de texte, une phrase courte par carte. Démarrer et Arrêter restent toujours visibles.",
-    "« Lancer ce module » : un interrupteur en haut de chaque page de module, le même que dans le tableau de bord.",
-    "Petite fenêtre : le menu passe en haut de la page au lieu de disparaître.",
-    "Paysages animés : un fond différent pour chaque module. Pour arrêter les animations : Tableau de bord, Style, « Animer le paysage ».",
-    "La connexion et le démarrage ont été testés sur un faux jeu, pas encore sur le vrai : regarde le journal au premier lancement."
+    "Transferts : un royaume qui va manquer de nourriture, de miel ou d'hydromel est rempli par un autre. Le % qui déclenche l'envoi se règle dans la page Transferts (30 au départ, 0 = jamais).",
+    "Si tous les royaumes en perdent, le bot partage pour que chacun tienne le plus longtemps possible.",
+    "Transferts : plusieurs ressources partent dans le même envoi, surtout ce que Matériaux utilise.",
+    "Passe-temps : seulement quand il en faut un, pour éviter une réserve vide ou un bâtiment à l'arrêt. L'ancien réglage reste : « À chaque envoi ».",
+    "Matériaux : le bâtiment garde la place si la ressource qui manque est déjà en route.",
+    "Fonds : une armée sort de la tour avec des rubis (Tours), une route relie deux châteaux (Transferts).",
+    "Les envois de nourriture, de miel et d'hydromel ont été testés sur un faux jeu, pas encore sur le vrai : regarde le journal au premier envoi."
   ]
 }
