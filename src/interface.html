@@ -1168,7 +1168,7 @@ function choixCotes(valeur, choisir){
   return el("div",{style:"display:flex;gap:10px;align-items:center;flex-wrap:wrap"}, boite, aide);
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
-const VERSION = "2026-12-23-limite1";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2026-12-23-version1";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
 const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null, berimond:null};      // formulaires en cours
 const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false, berimond:false};
@@ -4259,12 +4259,12 @@ $("#j-rafraichir").addEventListener("click", async () => {
 let infoMaj = null;
 function dessinerMaj(){
   const d = infoMaj; if(!d) return;
-  const loc = d.locale ? "version " + d.locale.version : "version inconnue";
+  const loc = d.locale ? "version " + d.locale.nom : "version inconnue";
   const notes = $("#maj-notes"); notes.innerHTML = "";
   let texte;
   if(d.erreur) texte = "Installée : " + loc + ". " + d.erreur.replace("Impossible de joindre GitHub", "Impossible de vérifier les mises à jour") + " (vérifié à " + d.verifie_a + ")";
   else if(d.a_faire){
-    texte = "Installée : " + loc + ". Nouvelle version " + d.distante.version + (d.distante.date ? " du " + d.distante.date : "") + " disponible.";
+    texte = "Installée : " + loc + ". Nouvelle version " + d.distante.nom + (d.distante.date ? " du " + d.distante.date : "") + " disponible.";
     (d.distante.nouveautes || []).forEach(n => notes.append(el("li", {}, n)));
   } else texte = "Installée : " + loc + " : c'est la dernière (vérifié à " + d.verifie_a + ").";
   $("#maj-texte").textContent = texte;
@@ -4272,7 +4272,7 @@ function dessinerMaj(){
   const ancien = $("#bandeau-maj"); if(ancien) ancien.remove();
   if(d.a_faire){
     document.querySelector(".contenu").prepend(el("div", {class:"bandeau-maj", id:"bandeau-maj"},
-      el("span", {}, el("b", {}, "Mise à jour disponible : "), "version " + d.distante.version + " (tu as la " + (d.locale ? d.locale.version : "?") + ")."),
+      el("span", {}, el("b", {}, "Mise à jour disponible : "), "version " + d.distante.nom + " (tu as la " + (d.locale ? d.locale.nom : "?") + ")."),
       el("div", {class:"espace"}),
       el("button", {class:"bouton principal", onclick: installerMaj}, "Mettre à jour"),
       el("button", {class:"bouton", onclick: () => { aller("accueil"); $("#carte-maj").scrollIntoView({behavior:"smooth"}); }}, "Voir les nouveautés")));
@@ -4291,8 +4291,8 @@ async function installerMaj(){
   $("#maj-msg").textContent = "Téléchargement et installation… (ne ferme rien)";
   try{
     const r = await api("/api/maj/installer", {});
-    const fin = r.deja ? "Déjà à jour (version " + r.version + ")." :
-      "Version " + r.version + " installée (ancienne version gardée dans captures\\sauvegardes). " +
+    const fin = r.deja ? "Déjà à jour (version " + r.nom + ")." :
+      "Version " + r.nom + " installée (ancienne version gardée dans captures\\sauvegardes). " +
       "Ferme la fenêtre noire de l'interface, puis relance outils\\lancer_interface.bat.";
     $("#maj-msg").textContent = fin;
     const b = $("#bandeau-maj"); if(b){ b.innerHTML = ""; b.append(el("span", {}, el("b", {}, "Mise à jour installée. "), r.deja ? fin :
