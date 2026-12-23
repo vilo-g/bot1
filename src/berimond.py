@@ -40,6 +40,7 @@ Messages du jeu (capture du 22/12 + code du jeu) :
 import asyncio
 import copy
 import heapq
+import itertools
 import json
 import math
 import os
@@ -167,6 +168,7 @@ TAILLES.update({"FactionMaintent": (6, 6), "FactionStorage": (4, 6), "FactionMar
                 "FactionArmory": (3, 3), "FactionFieldkitchen": (4, 5), "FactionFlag": (3, 3), "FactionTrainingground": (4, 5)})
 TAILLES_AUTRES = {499: (3, 3), 500: (3, 3), 3211: (5, 5)}
 NOMBRE_MAX = dict({n: 1 for n in AUTRES}, FactionMaintent=1, FactionMarket=1, FactionStorage=10)     # au plus dans un camp (items.json)
+DECORATIONS = {"FactionTrainingground": 6, "FactionFlag": 3}     # moral donne ; payees en bois et en pierre (l'armurerie et la cuisine : en rubis, jamais posees seules)
 COFFRES = range(514, 530)      # coffres des nouveaux terrains (4 x 4) : a ramasser, ils prennent de la place
 TAILLE_INCONNUE = (10, 10)     # batiment jamais vu : on lui laisse beaucoup de place plutot que de construire dessus
 SOL_DEPART, SOL_EXTENSION = 200, 201
@@ -289,7 +291,7 @@ def camp_valide(c, cat=None):
     autres = c.get("batiments")
     if not isinstance(autres, dict) or not all(n in AUTRES and entier(v) is not None and 1 <= v <= len(b[n]) for n, v in autres.items()):
         return False
-    return (isinstance(c.get("agrandir"), bool) and _passes_valides(c.get("passes")) and c.get("depart", 0) in CAMPS_DEPART
+    return (isinstance(c.get("agrandir"), bool) and isinstance(c.get("decorations", False), bool) and _passes_valides(c.get("passes")) and c.get("depart", 0) in CAMPS_DEPART
             and entier(c.get("rubis_max")) is not None and c["rubis_max"] >= 0 and isinstance(c.get("id"), (int, float)))
 
 
@@ -505,8 +507,9 @@ def resume_config(cfg):
         o = ["%d %s(s) au niveau %d" % (c[k]["nb"], NOMS_BATIMENTS[n], c[k]["niveau"])
              for k, n in (("tentes", TENTE), ("premium", PREMIUM)) if c[k]["nb"]]
         o += ["%s au niveau %d" % (NOMS_BATIMENTS[n], v) for n, v in c["batiments"].items()]
-        lignes.append("camp : %s ; %s" % (", ".join(o) or "rien a construire",
-                                          "agrandi avec du bois et de la pierre s'il manque de la place" if c["agrandir"] else "jamais agrandi"))
+        lignes.append("camp : %s ; %s%s" % (", ".join(o) or "rien a construire",
+                                            "agrandi avec du bois et de la pierre s'il manque de la place" if c["agrandir"] else "jamais agrandi",
+                                            " ; decorations dans la place libre ensuite" if c.get("decorations") else ""))
         lignes.append("rubis pour le camp : %s au plus ; passe-temps : %s" % (fmt(c["rubis_max"]), texte_passes(c["passes"])))
     else:
         lignes.append("camp : le bot n'y construit rien")
@@ -634,6 +637,33 @@ def place_libre(camp, nom, cat, refus=()):
             if (x, y, sens) not in refus and all((i, j) in libres for i in range(x, x + l) for j in range(y, y + m)):
                 return x, y, sens
     return None
+
+
+def decorations(camp, cat, refus=()):
+    """[(nom, (x, y, sens))] : les decorations qui donnent le plus de moral dans la place libre du camp. Plusieurs facons de remplir sont
+    essayees. Le calcul est refait apres chaque pose : chaque facon pose dans un ordre fixe, donc le total ne peut pas baisser."""
+    libres, mieux, total = cases_sol(camp) - cases_prises(camp, cat), [], 0
+    formes = {(n, s): (TAILLES[n][::-1] if s else TAILLES[n]) for n in DECORATIONS for s in ((0, 1) if TAILLES[n][0] != TAILLES[n][1] else (0,))}
+    grands, petits = [f for f in formes if f[0] != "FactionFlag"], [f for f in formes if f[0] == "FactionFlag"]
+    for coins in (sorted(libres), sorted(libres, key=lambda c: (c[1], c[0]))):
+        for ordre in (grands + petits, grands[::-1] + petits, petits + grands):
+            for passes in ([[f] for f in ordre], [ordre]):            # une forme apres l'autre, ou toutes a chaque case
+                reste, plan = set(libres), []
+                for groupe in passes:
+                    for x, y in coins:
+                        if (x, y) not in reste:
+                            continue
+                        for f in groupe:
+                            l, m = formes[f]
+                            cases = [(i, j) for i in range(x, x + l) for j in range(y, y + m)]
+                            if (x, y, f[1]) not in refus and all(p in reste for p in cases):
+                                reste.difference_update(cases)
+                                plan.append((f[0], (x, y, f[1])))
+                                break
+                moral = sum(DECORATIONS[n] for n, _ in plan)
+                if moral > total:
+                    mieux, total = plan, moral
+    return mieux
 
 
 def nb_extensions(camp):
@@ -1556,6 +1586,7 @@ class ModuleBerimond:
         self.suite, self.suite_vue = [], None      # deplacements deja prevus ; camp pour lequel ils ont ete calcules
         self.etape_camp, self._camp_vu = None, None        # dessin : etape annoncee (monter, agrandir, finir) ; dernier camp lu
         self.travaux, self.besoin, self.camp_lu, self.camp_pret = None, None, None, False
+        self.deco_dit = False                             # decorations dans la place libre : deja annonce
         self.ecurie = None                                # (niveau de l'ecurie du camp, heure de lecture) : cheval en pieces
         self.depense, self.rubis_bloques = 0, False
         self.stock_passes, self.passes_refuses = {}, set()
@@ -2216,7 +2247,8 @@ class ModuleBerimond:
             return max(0, reste - PASSES[code]) if rep and rep[1] == 0 else None
         for _ in range(len(GRATUITS) + 1):
             if restant > self.gratuit:
-                restant = await self._accelerer(restant, self.cfg["camp"]["passes"], passe, self.gratuit)
+                deco = (niveau_final(b, self.cat) or ("",))[0] in DECORATIONS and not self._camp_dessine()      # rien ne presse : pas de passe-temps
+                restant = await self._accelerer(restant, [] if deco else self.cfg["camp"]["passes"], passe, self.gratuit)
                 if restant > self.gratuit:
                     return max(3, restant - self.gratuit + 2)
             if restant <= 0:
@@ -2249,6 +2281,28 @@ class ModuleBerimond:
         return max(self.refus_camp.get((a["genre"], a["wod"]), 0), self.refus_camp.get(a.get("oid"), 0),
                    self.refus_camp.get(("ou",) + tuple(a["ou"]), 0) if a.get("fixe") else 0) > t
 
+    def _decorer(self, camp, liste, raisons):
+        """Suite de la liste, calculee quand tout le reste a ete regarde : une decoration pour la place libre. Rien tant qu'une tente ou un
+        batiment demande reste a poser (sauf s'il n'y a pas la place), attend du bois ou de la pierre, ou est en travaux."""
+        if self._dessin(camp) or not self.cfg["camp"].get("decorations"):
+            return
+        if any(r[0] == "ressources" or a["genre"] != "ameliorer" and r[0] != "place" for a, r in zip(liste, raisons)):
+            return
+        if any(b["etat"] in (EN_POSE, EN_AMELIORATION) and (niveau_final(b, self.cat) or ("",))[0] not in DECORATIONS for b in camp["batiments"]):
+            return
+        plan = decorations(camp, self.cat, self.refus_places)
+        if not plan:
+            return
+        self.camp_pret = False
+        if not self.deco_dit:
+            self.deco_dit = True
+            self._noter("CAMP : %s ; le bot remplit la place libre avec des decorations (bois et pierre)."
+                        % ("ce qui etait possible est construit" if liste else "tout ce que tu as demande est construit"))
+        for nom in dict.fromkeys(nom for nom, _ in plan):          # l'autre sorte si la premiere est refusee ou trop chere pour l'instant
+            wod, bois, pierre, rubis, duree = self.cat["batiments"][nom][0]
+            yield {"genre": "poser", "nom": nom, "niveau": 1, "ou": next(ou for x, ou in plan if x == nom), "wod": wod, "bois": bois, "pierre": pierre,
+                   "rubis": rubis, "duree": duree}
+
     def _choisir(self, camp):
         """Prochaine construction possible maintenant -> action, ou None (self.besoin : ce qu'on attend, ou None si tout est fait)."""
         c, t = self.cfg["camp"], self.horloge()
@@ -2264,12 +2318,12 @@ class ModuleBerimond:
         if self.temps == "debut":
             liste.sort(key=lambda a: a["niveau"] > DEBUT_BATIMENTS.get(a["nom"], 0) if a["genre"] != "agrandir" else True)
         self.camp_pret = not liste and not bloque and not any(b["etat"] in (EN_POSE, EN_AMELIORATION) for b in camp["batiments"])
-        for a in liste:
+        for a in itertools.chain(liste, self._decorer(camp, liste, raisons)):
             if self._refusee(a, t):
                 raisons.append(("refus", "%s : refuse par le jeu, reessaye plus tard"
                                 % ("agrandir le camp" if a["genre"] == "agrandir" else texte_action(a)), None))
                 continue
-            if a["genre"] == "poser" and not a.get("fixe"):
+            if a["genre"] == "poser" and not a.get("ou"):
                 place = place_libre(camp, a["nom"], self.cat, self.refus_places)
                 if place is None:
                     if not c["agrandir"]:
@@ -2356,13 +2410,16 @@ class ModuleBerimond:
             self.refus_camp[a["oid"]] = t + PAUSE_REFUS_CAMP     # ce batiment-la : un autre de la meme sorte d'abord
         self.nb_refus_camp[cle] = self.nb_refus_camp.get(cle, 0) + 1
         if self.nb_refus_camp[cle] % 3 == 0:                     # 3 essais (places ou batiments differents), puis une pause
-            self.refus_camp[cle] = t + PAUSE_REFUS_CAMP
+            self.refus_camp[cle] = t + PAUSE_REFUS_CAMP * (6 if a["nom"] in DECORATIONS and not self._camp_dessine() else 1)
         self._noter("   construction refusee par le jeu (%s) : %s." % (self._code(rep), quoi))
         return False
 
+    def _camp_dessine(self):
+        return self.cfg["camp"].get("mode") == "dessin"
+
     def _dessin(self, camp):
         """Le bot refait-il un dessin ? (et a-t-on de quoi : terrain de depart connu)"""
-        return self.cfg["camp"].get("mode") == "dessin" and origine(camp) is not None
+        return self._camp_dessine() and origine(camp) is not None
 
     async def _ranger(self, camp):
         """Dessin : met les batiments deja construits a leur place (gratuit et immediat). -> False s'il en reste pour le prochain passage."""

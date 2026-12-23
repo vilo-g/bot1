@@ -30,6 +30,12 @@ est posé sur `<html>` (`data-style`, `data-couleur`) avant l'affichage. Un styl
 (couleurs, `--rk` = arrondis, `--rond`) : **une nouvelle couleur de la page doit passer par une variable**, sinon elle sera
 illisible dans un des styles clairs.
 
+**Image de fond** (23/12), dans la même fenêtre : **Paysage du style** (choix de départ, un paysage dessiné par style), **Sans image**
+(la page unie d'avant) ou **Mon image** (JPG ou PNG du PC). Ton image est réduite à 1920 pixels et reste dans le navigateur
+(`localStorage`, clé `gge-fond`) : jamais dans `config.json`, jamais publiée. Les paysages sont dessinés par le code (`dessinerFond`,
+en SVG) : aucun fichier image à télécharger. Avec une image, les cartes sont un peu transparentes ; un texte posé **hors d'une carte**
+doit avoir son propre fond, sinon il serait illisible sur le paysage.
+
 ## Fenêtre « Bon à savoir » (18/12)
 
 Bouton **Bon à savoir** en haut à droite, sur toutes les pages : une fenêtre de rubriques repliables (jouer pendant que le

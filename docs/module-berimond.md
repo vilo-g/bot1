@@ -43,6 +43,13 @@ Deux façons de dire au bot quoi construire (`camp.mode` dans `config.json`) : *
   y toucher ».
 - Ordre : tentes normales, tentes premium, puis le reste. Le bot pose ce qui manque sur une place libre, puis améliore.
 - **Agrandir le camp** : seulement avec du bois et de la pierre, et seulement quand il n'y a plus de place.
+- **Décorations** (23/12, `decorations`, décoché au départ) : quand tout ce qui est demandé est construit et monté, le bot remplit la place
+  libre avec des terrains d'entraînement (4 × 5, 6 de moral, 1 566 bois et 1 605 pierre) et des drapeaux (3 × 3, 3 de moral, 788 bois et
+  875 pierre), rangés pour donner le plus de moral possible.
+  - Jamais l'armurerie ni la cuisine (payées en rubis), jamais de passe-temps, jamais d'agrandissement pour une décoration.
+  - Une tente ou un bâtiment qui attend du bois ou de la pierre passe toujours avant. S'il n'y a plus la place pour une tente demandée et
+    que le camp ne peut pas s'agrandir, les petits trous sont quand même décorés.
+  - Le bot n'enlève pas une décoration ensuite : si tu demandes plus de tentes après, il lui faudra agrandir le camp.
 
 ### Avec ton dessin : le camp fictif
 
@@ -203,7 +210,7 @@ bâtiments d'affilée, la caserne au niveau 2.
 
 - une attaque avec le cheval en pièces du camp ;
 - une amélioration payée en rubis (tente normale à partir du niveau 7...) : le bot s'attend à la même confirmation que pour une pose ;
-- la pose par le bot des bâtiments du camp fictif (réserve, marché...) ;
+- la pose par le bot des bâtiments du camp fictif (réserve, marché...) et des décorations dans la place libre ;
 - l'attente de l'événement quand le bot est lancé avant ;
 - le rachat d'engins pour Bérimond ;
 - le passage des soldats pain aux soldats à l'hydromel, et les trois étapes du dessin jusqu'au rangement ;
