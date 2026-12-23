@@ -311,7 +311,9 @@ que lorsqu'il y a **moins de tours libres que de commandants prêts**, jusqu'au 
 - Un commandant qui revient part tout de suite sur la tour libre la plus proche ; si les tours proches sont en attente de 3 h,
   la carte est élargie couronne par couronne jusqu'à une tour libre (quelques secondes), sans relire les zones déjà connues.
 - Avec plusieurs royaumes, la couronne la plus proche d'un château est lue en premier, quel que soit le royaume.
-- Une zone sans réponse du jeu est retentée une fois tout de suite.
+- Les zones d'une couronne sont demandées **par lots de 8**, sans attendre chaque réponse, comme le fait le jeu (23/12) : en
+  partie simulée, une couronne de 12 zones est lue en 1 à 2 s au lieu de 8. Une zone sans réponse dans son lot est redemandée
+  seule, deux fois au plus.
 
 - **Carte sans réponse** : si le jeu ne répond pas (ou répond par une erreur) quand le bot relit la zone d'une tour juste
   avant l'attaque, la tour est sautée 1 min avec la raison dans le journal ; après 3 échecs de suite, message « le jeu ne

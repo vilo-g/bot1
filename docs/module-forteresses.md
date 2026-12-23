@@ -69,27 +69,33 @@ jeu : 19 forteresses vues, minuteurs qui diminuent d'une lecture à l'autre).
 
 - **Première lecture** : seulement les zones qui touchent le **cercle** de rayon = distance maximale (les coins du carré
   ne peuvent contenir aucune forteresse à portée : environ 20 % de zones en moins, ex. 459 au lieu de 576 pour 150 cases),
-  **la plus proche du château d'abord**. Elle se fait **par petits morceaux de 4 zones** (environ 3 s) entre deux attaques :
+  **la plus proche du château d'abord**. Elle se fait **par petits morceaux de 16 zones** (environ 1 s) entre deux attaques :
   le démarrage ne l'attend plus, une forteresse trouvée est attaquée tout de suite, la lecture continue même quand tous les
   commandants sont partis, et les tours partent entre deux morceaux. Plusieurs royaumes avancent ensemble (zone la plus
   proche de son château d'abord). Durée totale : environ 0,75 s par zone (≈ 6 min pour 150 cases), mais sans attente au
   départ ; le bot affiche l'estimation, la progression (25 %, 50 %, 75 %) et « lecture de la carte terminee ». Les
   **positions** des forteresses ne changent jamais : elles sont mémorisées dans `captures/carte_forteresses.json`
-  (positions et niveau seulement ; pas de noms de joueurs), avec le château de départ et la distance lue.
+  (positions, niveau et fin des délais ; pas de noms de joueurs), avec le château de départ et la distance lue.
 - **Bilan du rayon** (02/12) : à la fin d'une lecture complète (et de la première relecture des minuteurs quand la carte
   est reprise du fichier), une ligne dans la console et le journal, par royaume :
   `royaume 3 (feu) : 300 forteresse(s) dans la distance maximale (350 cases) : 3 deja battue(s) par toi ces derniers jours
   (delai de plus de 24 h), 285 attaquable(s) maintenant`. Plus de 24 h de délai sur la carte = ton délai personnel après
   ta victoire (le délai laissé par la victoire d'un autre joueur ne dépasse pas 1 jour). Une forteresse battue par toi dont
   il reste moins de 24 h n'est pas comptée : rien de plus n'est gardé en mémoire.
-- **Ensuite** : seules les zones qui contiennent une forteresse connue sont relues, **par petits morceaux de 3 zones**
-  (environ 2 s, pour ne jamais bloquer les tours : un commandant qui revient repart tout de suite), au plus toutes les 5 minutes et seulement
+- **Ensuite** : seules les zones qui contiennent une forteresse connue sont relues, **par petits morceaux de 16 zones**
+  (environ 1 s, pour ne jamais bloquer les tours : un commandant qui revient repart tout de suite), au plus toutes les 5 minutes et seulement
   quand un commandant est libre (de l'ordre de 1 à 20 demandes au lieu de plusieurs centaines).
-- Au lancement suivant, le fichier est repris tel quel (quelques secondes). Il est relu en entier si : le château de départ
+- Au lancement suivant, le fichier est repris tel quel. Il est relu en entier si : le château de départ
   a changé, le fichier est abîmé, ou plus rien n'est trouvé aux positions mémorisées. Une distance plus petite réutilise le
   fichier.
+- **Relecture du démarrage** (23/12) : les minuteurs des forteresses du fichier sont relus une fois (2 à 3 min pour 840
+  forteresses), pendant que les tours attaquent (voir `docs/lanceur.md`). Le fichier garde la fin du délai de chaque
+  forteresse (`fins`, écrite à la fin de chaque relecture). Le bot relit donc d'abord les zones où une forteresse est
+  **peut-être libre** : délai fini, ou fini dans moins de 10 min, en commençant par ceux qui finissent le plus près de
+  maintenant (les autres joueurs ont eu moins de temps pour la prendre). Puis celles dont la fin n'est pas connue, puis
+  toutes les autres. Avec un fichier d'avant, sans `fins`, la première relecture garde l'ordre d'avant.
 - **Distance maximale agrandie** (30/11, ex. de 250 à 350 cases) : la carte déjà lue est gardée. Les minuteurs des
-  forteresses déjà connues sont relus d'abord (quelques secondes) : elles restent attaquables tout de suite. Ensuite seule la
+  forteresses déjà connues sont relus d'abord : elles restent attaquables tout de suite. Ensuite seule la
   **bande nouvelle** est lue (les zones qui dépassent l'ancien cercle, plus celles qui recouvrent une zone sans réponse de
   l'ancienne lecture) : environ la moitié des zones de 250 à 350 cases. Console : `Distance agrandie dans le royaume ... :
   lecture de la bande de 250 a 350 cases seulement : N zones au lieu de M`, puis `lecture de la bande ... terminee`.
@@ -181,7 +187,7 @@ puis reprise si la carte lui donne un minuteur à 0 et si `abi` dit `T <= 0`. Le
 les tours (message `cat` : libre à `arrivée + retour réel`).
 Quand rien n'est attaquable, le message donne le temps avant la prochaine forteresse (le plus petit minuteur lu) et le module
 se réveille à la seconde où la prochaine forteresse devient attaquable (au plus 60 s d'attente d'un coup), et relit les
-minuteurs toutes les 5 minutes, par morceaux de 3 zones.
+minuteurs toutes les 5 minutes, par morceaux de 16 zones.
 
 ## Combats gagnés (rubis), perdus, sans combat (tableau de bord, 01/12)
 
@@ -230,6 +236,8 @@ But : que le module tours n'envoie pas un commandant commun juste avant qu'une f
   les autres modules continuent avec leurs autres commandants. Pas pendant la relecture des minuteurs toutes les 5 minutes
   (quelques secondes, minuteurs connus : la réservation normale suffit). Console : `reservation : commandant(s) ... gardes
   pour les forteresses pendant la lecture de la carte`, puis `reservation levee (lecture de la carte terminee)`.
+- **Pendant la relecture du démarrage** (23/12) : les tours ne prennent aucun commandant de la liste des forteresses, même
+  sans réservation.
 - Le module forteresses part d'abord avec ses commandants **propres**, puis avec les communs s'il le faut.
 - Dès que la forteresse est attaquée (ou n'est plus proche), la réserve est levée. La console affiche
   `reservation : commandant(s) 5 gardes ...` et `reservation levee ...`, seulement quand ça change.

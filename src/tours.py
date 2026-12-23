@@ -129,6 +129,7 @@ RELIRE_TOURS = 60               # secondes : une zone deja lue est relue (si un 
 ZONES_RELUES_PAR_PASSAGE = 3    # zones relues au plus par passage (les plus proches du chateau d'abord) : jamais long
 VERIFS_MAX_PAR_PASSAGE = 10     # tours verifiees (relues) au plus par passage : au-dela, pause courte et message (jamais de boucle sans fin)
 LARGEUR_CRAN = 13              # cases : la carte est lue par couronnes de cette largeur autour du chateau (= une zone gaa)
+LOT_ZONES = 8                  # zones de carte demandees d'un coup, sans attendre chaque reponse (le jeu en demande 8 a 12 a la fois)
 SANS_INFO_PAUSES = (60, 300, 900, 1800)   # cible dont le jeu ne donne pas les infos : laissee de cote 1 min, 5, 15, puis 30 min
 # Deplacement accelere (option "deplacement_accelere" du module tours) : effet global +50 % de vitesse, 2500 rubis, une fois par
 # jour (il s'arrete a 8h30). usg -> {"SGE": [effets achetables]} ; achat agb {"GEID": 2} -> code 440 + prix (CC2T) -> confirmation
@@ -1479,8 +1480,12 @@ class Partage:
       routeur        : None, ou fonction(payload) qui donne chaque message de retour (cat) a tous les modules
       priorites      : nom du module -> priorite (plus petit = plus prioritaire ; forteresses avant tours)
       urgences       : nom du module -> fonction () -> True si ce module a une attaque a faire tout de suite
+      relectures     : nom du module -> fonction () -> True pendant qu'il relit ses cibles au demarrage (forteresses, 23/12) : les
+                       modules ALTERNENT attaquent entre deux morceaux de cette relecture au lieu d'attendre la fin
       pause_joueur   : fonction () -> True quand le joueur joue dans la fenetre du jeu (lanceur, 04/12) : les modules
                        s'arretent entre deux actions, sauf ceux de permis_en_pause (Khan)"""
+    ALTERNENT = ("TOURS",)
+
     def __init__(self):
         self.libre_a = {}
         self.dernier_envoi = float("-inf")
@@ -1491,6 +1496,7 @@ class Partage:
         self.routeur = None
         self.priorites = {}
         self.urgences = {}
+        self.relectures = {}
         self.royaumes_bloques = set()      # module defense : royaumes attaques (les autres modules y sont en pause)
         self.cibles_gardees = set()        # (royaume, x, y) : tour en montee (sous-module montee), le module tours n'y touche pas
         self.rubis = None                  # rubis du compte (gcu C2)
@@ -1517,20 +1523,39 @@ class Partage:
             return False
 
     def urgence_prioritaire(self, nom):
-        """True si un module PLUS prioritaire que `nom` a une attaque a faire tout de suite (nom doit alors s'interrompre)."""
+        """True si un module PLUS prioritaire que `nom` a une attaque a faire tout de suite (nom doit alors s'interrompre).
+        23/12 : un module ALTERNENT ne s'interrompt pas pour un module qui relit ses cibles au demarrage : il lui laisse la place
+        apres chaque attaque (voir a_laisser_passer). Avant, les tours attendaient la fin de la relecture (2 a 3 min)."""
         if self.en_pause(nom):
             return True                    # le joueur joue : on s'arrete ici, la suite au passage d'apres la pause
         p = self.priorites.get(nom)
         if p is None:
             return False
-        return any(self.priorites.get(autre, p) < p and f() for autre, f in list(self.urgences.items()) if autre != nom)
+        return any(self.priorites.get(autre, p) < p and f() for autre, f in list(self.urgences.items())
+                   if autre != nom and not (nom in self.ALTERNENT and self._relit(autre)))
+
+    def _relit(self, autre):
+        f = self.relectures.get(autre)
+        return f is not None and bool(f())
+
+    def a_laisser_passer(self, nom):
+        """True si un module plus prioritaire que `nom` relit encore ses cibles (demarrage) : `nom` lui laisse la place apres
+        chaque attaque. Le serveur veut 4 s entre deux attaques : un morceau de relecture tient dans cette attente."""
+        p = self.priorites.get(nom)
+        return p is not None and any(self.priorites.get(autre, p) < p and self._relit(autre) for autre in list(self.relectures)
+                                     if autre != nom)
 
     def gardes_par_les_autres(self, nom):
-        """Commandants gardes par les modules autres que `nom`."""
+        """Commandants gardes par les modules autres que `nom`. Un module qui relit ses cibles au demarrage (23/12) garde tous ses
+        commandants devant les modules ALTERNENT : une forteresse trouvee libre part tout de suite."""
         res = set()
         for autre, f in list(self.reservations.items()):
             if autre != nom:
                 res |= set(f())
+        if nom in self.ALTERNENT:
+            for autre in list(self.relectures):
+                if autre != nom and self._relit(autre):
+                    res |= set(self.commandants.get(autre, ()))
         return res
 
 
@@ -1581,6 +1606,9 @@ class ModuleTours:
         self._dernier_msg = ("", 0)
         self.cache = {}            # royaume -> {zone: (instant de lecture, {(x, y): entree})} : zones deja lues (les tours ne bougent pas)
         self.cran = {}             # royaume -> nombre de couronnes deja lues
+        self.raisons = {}          # zone -> pourquoi elle n'a pas ete lue (derniere lecture par lots)
+        self._place_laissee = False    # passage arrete apres une attaque pour un module qui relit ses cibles : la suite aussitot
+        self._suite = False            # ce passage est la suite du precedent (le nombre de tours libres a deja ete dit)
         self._crans = {}           # royaume -> [[zones de la couronne 0], [couronne 1], ...]
         self.refus_commandant = {}  # commandant -> cibles refusees de suite pour lui (2 = il n'est sans doute pas au chateau)
         self.deja_signale_pris = {}   # commandant -> deja signale "deja utilise" (code 256) : message une seule fois
@@ -1879,24 +1907,69 @@ class ModuleTours:
             self._crans[kid] = [[z for _, _, z in sorted(niveaux.get(k, []))] for k in range(max(niveaux) + 1)] if niveaux else []
         return self._crans[kid]
 
+    async def _demander_zones(self, kid, carres, delai=10):
+        """Plusieurs zones de 13x13 cases demandees d'un coup (LOT_ZONES a la fois, sans attendre chaque reponse, comme le jeu)
+        -> {zone: objets de la carte, ou None si pas lue (raison dans self.raisons[zone])}.
+        Chaque reponse est rattachee a sa zone par les positions des objets qu'elle contient (le jeu repond dans l'ordre et
+        seulement avec les objets de la zone ; une reponse a une demande du jeu lui-meme, pour une autre zone, est ignoree)."""
+        res = {}
+        for i in range(0, len(carres), LOT_ZONES):
+            lot = list(carres[i:i + LOT_ZONES])
+            await self._vider()
+            for c in lot:
+                await self.jeu.envoyer("gaa", {"KID": kid, "AX1": c[0], "AY1": c[1], "AX2": c[2], "AY2": c[3]})
+            attente, vides, mauvaise = list(lot), [], None
+            for _ in range(len(lot) + 6):
+                if not attente:
+                    break
+                rep = await self.jeu.attendre("gaa", delai)
+                if not rep:
+                    break
+                d = T.json_ou_none(rep[2])
+                if rep[1] != 0 or not isinstance(d, dict):
+                    c = attente.pop(0)                   # erreur : le jeu repond dans l'ordre des demandes
+                    res[c] = None
+                    self.raisons[c] = "le jeu repond par une erreur (code %s) : %s" % (rep[1], str(rep[2])[:70])
+                    continue
+                ai = d.get("AI", [])
+                if d.get("KID", kid) != kid or not isinstance(ai, list):
+                    mauvaise = "reponse pour un autre royaume ou sans liste d'objets (KID %s)" % d.get("KID")
+                    continue
+                pos = [(e[1], e[2]) for e in ai if isinstance(e, list) and len(e) >= 3 and isinstance(e[1], int) and isinstance(e[2], int)]
+                if pos:
+                    score, c = max((sum(1 for x, y in pos if z[0] <= x <= z[2] and z[1] <= y <= z[3]), -n, z)
+                                   for n, z in enumerate(attente))[0::2]
+                    if score == 0:
+                        continue                         # zone demandee par le jeu lui-meme (carte affichee) : pas a nous
+                else:
+                    c = attente[0]                       # zone vide : rien pour la reconnaitre, sauf l'ordre des reponses
+                    vides.append(c)
+                attente.remove(c)
+                res[c] = ai
+            if attente:                                  # une reponse s'est perdue : on ne sait plus a qui sont les reponses vides
+                attente += vides
+            for c in attente:
+                res[c] = None
+                self.raisons[c] = mauvaise or "pas de reponse en %d s" % delai
+            await self.dormir(T.PAUSE_ENTRE_GAA)
+        return res
+
+    def _garder_zone(self, kid, z, ai):
+        """Zone lue -> cache. Seulement les objets DE la zone : une tour gardee dans deux zones garderait une copie perimee (cause
+        du blocage du 03/11 : la copie la disait libre, la verification non)."""
+        self.cache.setdefault(kid, {})[z] = (self.horloge(), {(e[1], e[2]): e for e in ai
+                                                            if isinstance(e, list) and len(e) >= 3
+                                                            and isinstance(e[1], int) and isinstance(e[2], int)
+                                                            and z[0] <= e[1] <= z[2] and z[1] <= e[2] <= z[3]})
+
     async def _lire_zone(self, kid, z):
         """Lit une zone de la carte ; met a jour le cache. Renvoie True si le jeu a repondu (2 essais)."""
         for essai in range(2):
-            await self._vider()
-            await self.jeu.envoyer("gaa", {"KID": kid, "AX1": z[0], "AY1": z[1], "AX2": z[2], "AY2": z[3]})
-            rep = await self.jeu.attendre("gaa", 10 if essai == 0 else 6)
-            await self.dormir(T.PAUSE_ENTRE_GAA)
-            d = T.json_ou_none(rep[2]) if rep else None
-            if rep and rep[1] == 0 and isinstance(d, dict) and d.get("KID", kid) == kid:
-                # seulement les objets DE la zone : le jeu renvoie un peu plus large, et une tour gardee dans deux zones
-                # garderait une copie perimee (cause du blocage du 03/11 : la copie la disait libre, la verification non)
-                self.cache.setdefault(kid, {})[z] = (self.horloge(), {(e[1], e[2]): e for e in d.get("AI", [])
-                                                                    if isinstance(e, list) and len(e) >= 3
-                                                                    and isinstance(e[1], int) and isinstance(e[2], int)
-                                                                    and z[0] <= e[1] <= z[2] and z[1] <= e[2] <= z[3]})
+            ai = (await self._demander_zones(kid, [z], 10 if essai == 0 else 6))[z]
+            if ai is not None:
+                self._garder_zone(kid, z, ai)
                 return True
-            self.raison_zone = ("pas de reponse du jeu" if not rep else "le jeu repond par une erreur (code %s) : %s" % (rep[1], str(rep[2])[:60])
-                                if rep[1] != 0 else "reponse illisible ou pour un autre royaume")
+            self.raison_zone = self.raisons.get(z, "pas de reponse du jeu")
         return False
 
     async def _lire_cran(self, kid):
@@ -1905,8 +1978,11 @@ class ModuleTours:
         zones = self._couronnes(kid)[k]
         self.cran[kid] = k + 1
         debut, ratees = self.horloge(), 0
+        lues = await self._demander_zones(kid, zones)     # 23/12 : par lots de 8 (avant : une zone a la fois, 4 fois plus long)
         for z in zones:
-            if not await self._lire_zone(kid, z):
+            if lues.get(z) is not None:
+                self._garder_zone(kid, z, lues[z])
+            elif not await self._lire_zone(kid, z):       # pas de reponse dans le lot : redemandee seule
                 ratees += 1
         if k > 0:
             self.sortie("   carte du royaume %d (%s) elargie jusqu'a %d cases (%d zone(s)%s, %s)."
@@ -2650,7 +2726,10 @@ class ModuleTours:
 
     async def cycle(self):
         """Un passage : les attaques d'abord, puis (options) les achats et les ventes ; renvoie les secondes avant le suivant."""
+        self._suite, self._place_laissee = self._place_laissee, False
         attente = await self._cycle()
+        if self._place_laissee:                       # d'autres commandants attendent : les achats et les ventes viendront apres
+            return attente
         if not self.partage.limite_atteinte():        # plus d'attaque aujourd'hui : rien a acheter pour attaquer
             await self._deplacement_accelere()
             await self._acheter_echelles()
@@ -2726,7 +2805,7 @@ class ModuleTours:
             if self.partage.urgence_prioritaire(self.NOM_MODULE):
                 cede = True
                 break
-            if not partis:
+            if not partis and not self._suite:
                 par_royaume = ", ".join("%s %d" % (ROYAUMES[k], sum(1 for c in cands if c[1] == k)) for k in sorted({c[1] for c in cands}))
                 self._attente_msg("tours-libres-%s" % par_royaume, "%d tour(s) libre(s) (%s), %d commandant(s) pret(s)."
                                   % (len(cands), " ; ".join(self.texte_carte(k, sum(1 for c in cands if c[1] == k))
@@ -2741,6 +2820,9 @@ class ModuleTours:
                     restants.insert(0, pos)
             if self.max_attaques and self.nb_attaques >= self.max_attaques:
                 return 0
+            if restants and self.partage.a_laisser_passer(self.NOM_MODULE):
+                self._place_laissee = True                 # demarrage : un morceau de la relecture des forteresses, puis l'attaque suivante
+                return 0.1
         if cede:
             if not self.partage.en_pause(self.NOM_MODULE):       # (pause du joueur : le lanceur l'a deja dit)
                 self._attente_msg("pause-prioritaire", "   pause : un module prioritaire (forteresses, defense ou combat de Tours lev max) "

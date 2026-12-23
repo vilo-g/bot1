@@ -49,8 +49,9 @@ FICHIER_CARTE = os.path.join(tours.DOSSIER_CAPTURES, "carte_forteresses.json")
 CARTES_GARDEES = 24                    # cartes memorisees (une par chateau de depart : plusieurs comptes, plusieurs royaumes)
 ROYAUMES_FORTERESSES = (1, 2, 3)      # le royaume vert (0) n'a pas de forteresse
 REFRAICHIR = 300                      # secondes entre deux relectures des minuteurs sur la carte
+BIENTOT_LIBRE = 600                   # relecture du demarrage : une forteresse dont le delai garde finit dans moins de 10 min est relue d'abord
 ZONES_PAR_PASSAGE = 16                # relecture des minuteurs par petits morceaux (2 lots, environ 1 s) : les autres modules ne sont pas bloques
-PAR_LOT = 8                           # zones de carte demandees d'un coup, sans attendre chaque reponse (le jeu en demande 8 a 10 a la fois)
+PAR_LOT = tours.LOT_ZONES             # zones de carte demandees d'un coup, sans attendre chaque reponse (8, comme le jeu)
 ZONES_LECTURE_PAR_PASSAGE = 16        # 1re lecture de la carte par morceaux de 16 zones (2 lots, environ 1 s) entre deux attaques
 LECTURE_PAR_MORCEAUX = True           # False : la 1re lecture est faite en entier au demarrage, avant toute attaque (ancien mode)
 PAUSE_LECTURE = 0.3                   # pause entre deux morceaux : les autres modules (tours) passent entre deux
@@ -584,8 +585,8 @@ class ModuleForteresses(tours.ModuleTours):
         self.fort = {}               # (royaume, x, y) -> {"niveau": n, "dispo": instant ou elle est attaquable}
         self.releve_t = None         # instant de la derniere lecture des minuteurs
         self._a_relire = []          # [(royaume, zone)] : relecture des minuteurs en cours, quelques zones par passage
-        self._releve_initiale = False  # minuteurs des positions memorisees relus au demarrage (prioritaire, quelques secondes)
-        self.raisons = {}            # zone -> pourquoi elle n'a pas ete lue (derniere lecture)
+        self._releve_initiale = False  # minuteurs des positions memorisees en cours de relecture (demarrage)
+        self._pressees = set()       # 23/12 : zones de cette relecture ou une forteresse est peut-etre libre (relues d'abord)
         self._lecture = {}           # royaume -> 1re lecture de la carte EN COURS (par morceaux, entre deux attaques)
 
     # ---------------------------------------------------------------- construction (soldat le plus rapide, zone forteresse)
@@ -660,6 +661,10 @@ class ModuleForteresses(tours.ModuleTours):
                     self.carte[kid] = {(int(x), int(y)): int(n) for x, y, n in b["forteresses"]}
                     self.lu_jusqua[kid] = lue
                     self.manquantes[kid] = {tuple(int(v) for v in z): 0 for z in b.get("manquantes", []) if len(z) == 4}
+                    # 23/12 : fins de delai deja lues (ancien fichier : seulement les longs delais) : elles disent quelles
+                    # forteresses relire d'abord (_ranger_relecture) ; la relecture les remplace
+                    self.fins[kid] = {(int(x), int(y)): int(f) for x, y, f in b.get("fins") or b.get("longues") or []
+                                      if (int(x), int(y)) in self.carte[kid]}
             except (KeyError, TypeError, ValueError, AttributeError):
                 continue
 
@@ -687,7 +692,7 @@ class ModuleForteresses(tours.ModuleTours):
             d[self.cle_carte(kid, src)] = {"chateau": [src["x"], src["y"]], "rayon": min(lue), "portee": list(lue), "maj": int(time.time()),
                                            "forteresses": [[x, y, n] for (x, y), n in sorted(self.carte.get(kid, {}).items())],
                                            "manquantes": [list(z) for z in sorted(self.manquantes.get(kid, {}))],
-                                           "longues": longues}
+                                           "longues": longues, "fins": self._fins_fichier(kid)}
         if len(d) > CARTES_GARDEES:                         # on garde les cartes les plus recentes
             for k in sorted(d, key=lambda k: (d[k].get("maj", 0) if isinstance(d[k], dict) else 0))[:len(d) - CARTES_GARDEES]:
                 del d[k]
@@ -706,16 +711,21 @@ class ModuleForteresses(tours.ModuleTours):
         t = self.horloge()
         return [[x, y, int(f)] for (x, y), f in sorted(self.fins.get(kid, {}).items()) if f - t > DELAI_AUTRES_JOUEURS + MARGE_DELAI]
 
-    def _sauver_delais(self):
+    def _fins_fichier(self, kid):
+        """[[x, y, heure de fin du delai], ...] de toutes les forteresses lues du royaume (23/12)."""
+        return [[x, y, int(f)] for (x, y), f in sorted(self.fins.get(kid, {}).items())]
+
+    def _sauver_delais(self, tout=False):
         """Apres une relecture des zones : met a jour la liste des longs delais dans le fichier de la carte (seulement si elle
-        a change ; les positions et le reste du fichier ne bougent pas)."""
+        a change ; les positions et le reste du fichier ne bougent pas). tout : relecture finie, toutes les fins de delai sont
+        ecrites (toutes les 5 min) : au prochain demarrage, le bot sait lesquelles sont peut-etre libres."""
         if not self.fichier_carte:
             return
         nouvelles = {kid: self._longues(kid) for kid in self.lu_jusqua}
 
         def pareil(a, b):                                # (fin relue a la seconde pres : pas une vraie difference)
             return a is not None and len(a) == len(b) and all(x[:2] == y[:2] and abs(x[2] - y[2]) <= 60 for x, y in zip(a, b))
-        if all(pareil(self._longues_ecrites.get(kid), v) for kid, v in nouvelles.items()):
+        if not tout and all(pareil(self._longues_ecrites.get(kid), v) for kid, v in nouvelles.items()):
             return
         try:
             with open(self.fichier_carte, encoding="utf-8") as f:
@@ -729,6 +739,7 @@ class ModuleForteresses(tours.ModuleTours):
             b = d.get(self.cle_carte(kid, self.sources[kid]))
             if isinstance(b, dict):
                 b["longues"] = longues
+                b["fins"] = self._fins_fichier(kid)
                 b["delais_maj"] = int(time.time())
                 change = True
             self._longues_ecrites[kid] = longues
@@ -743,47 +754,10 @@ class ModuleForteresses(tours.ModuleTours):
 
     # ---------------------------------------------------------------- lecture de la carte (gaa)
     async def _lire_carres(self, kid, carres, delai=10):
-        """Plusieurs zones de 13x13 cases demandees d'un coup (PAR_LOT a la fois, sans attendre chaque reponse, comme le jeu)
-        -> {zone: forteresses libres [(x, y, niveau, minuteur)] ou None si pas lue (raison dans self.raisons[zone])}.
-        Chaque reponse est rattachee a sa zone par les positions des objets qu'elle contient (le jeu repond dans l'ordre ;
-        une reponse a une demande du jeu lui-meme, pour une autre zone, est ignoree)."""
-        res = {}
-        for i in range(0, len(carres), PAR_LOT):
-            lot = list(carres[i:i + PAR_LOT])
-            await self._vider()
-            for c in lot:
-                await self.jeu.envoyer("gaa", {"KID": kid, "AX1": c[0], "AY1": c[1], "AX2": c[2], "AY2": c[3]})
-            attente, mauvaise = list(lot), None
-            for _ in range(len(lot) + 6):
-                if not attente:
-                    break
-                rep = await self.jeu.attendre("gaa", delai)
-                if not rep:
-                    break
-                d = T.json_ou_none(rep[2])
-                if rep[1] != 0 or not isinstance(d, dict):
-                    c = attente.pop(0)                   # erreur : le jeu repond dans l'ordre des demandes
-                    res[c] = None
-                    self.raisons[c] = "le jeu repond par une erreur (code %s) : %s" % (rep[1], str(rep[2])[:70])
-                    continue
-                ai = d.get("AI", [])
-                if d.get("KID", kid) != kid or not isinstance(ai, list):
-                    mauvaise = "reponse pour un autre royaume ou sans liste d'objets (KID %s)" % d.get("KID")
-                    continue
-                pos = [(e[1], e[2]) for e in ai if isinstance(e, list) and len(e) >= 3 and isinstance(e[1], int) and isinstance(e[2], int)]
-                if pos:
-                    score, c = max((sum(1 for x, y in pos if dans_carre(z, x, y)), -n, z) for n, z in enumerate(attente))[0::2]
-                    if score == 0:
-                        continue                         # zone demandee par le jeu lui-meme (carte affichee) : pas a nous
-                else:
-                    c = attente[0]
-                attente.remove(c)
-                res[c] = [f for f in (forteresse_libre(e) for e in ai) if f]
-            for c in attente:
-                res[c] = None
-                self.raisons[c] = mauvaise or "pas de reponse en %d s" % delai
-            await self.dormir(T.PAUSE_ENTRE_GAA)
-        return res
+        """Plusieurs zones demandees par lots (voir _demander_zones dans tours.py) -> {zone: forteresses libres
+        [(x, y, niveau, minuteur)] ou None si pas lue (raison dans self.raisons[zone])}."""
+        return {c: None if ai is None else [f for f in (forteresse_libre(e) for e in ai) if f]
+                for c, ai in (await self._demander_zones(kid, carres, delai)).items()}
 
     async def _lire_carre(self, kid, carre, delai=10):
         """Une seule zone -> forteresses libres, ou None (raison dans self.raison)."""
@@ -909,8 +883,51 @@ class ModuleForteresses(tours.ModuleTours):
             if k not in self.fort:
                 self.fort[k] = anciens[k]
         self.releve_t = self.horloge()
+        if self._releve_initiale and self._a_relire:
+            self._ranger_relecture()
         if not LECTURE_PAR_MORCEAUX:
             await self.finir_lecture()               # ancien mode : la 1re lecture d'un coup
+
+    def _ranger_relecture(self):
+        """Ordre de la relecture du demarrage (23/12), d'apres les fins de delai gardees dans le fichier de la carte. D'abord les
+        zones (self._pressees) ou une forteresse est peut-etre libre : celles dont le delai finit le plus pres de maintenant
+        (liberee depuis peu = le plus de chances qu'aucun joueur ne l'ait deja prise), puis celles dont la fin n'est pas connue.
+        Ensuite toutes les autres : leur delai court encore, les autres modules n'ont pas a attendre leur relecture."""
+        t = self.horloge()
+        contenu = {}                                     # (royaume, zone) -> fins de delai de ses forteresses (None : pas connue)
+        coins = {}                                       # royaume -> {coin de la zone: zone} (zones de 13x13 posees en grille)
+        for kid, c in self._a_relire:
+            coins.setdefault(kid, {})[(c[0], c[1])] = c
+        for kid, grille in coins.items():
+            fins, decalages = self.fins.get(kid, {}), {(a % 13, b % 13) for a, b in grille}
+            for x, y in self.carte.get(kid, {}):
+                for dx, dy in decalages:
+                    z = grille.get((x - (x - dx) % 13, y - (y - dy) % 13))
+                    if z is not None:
+                        contenu.setdefault((kid, z), []).append(fins.get((x, y)))
+        files, autres = {}, []
+        for rang, (kid, c) in enumerate(self._a_relire):
+            fins = contenu.get((kid, c), [])
+            libres = [abs(t - f) for f in fins if f is not None and f <= t + BIENTOT_LIBRE]
+            if libres:
+                files.setdefault(kid, []).append((0, min(libres), rang, c))
+            elif None in fins:
+                files.setdefault(kid, []).append((1, 0, rang, c))
+            else:
+                autres.append((kid, c))
+        res = []
+        for f in files.values():
+            f.sort()
+        while any(files.values()):                       # par lots d'un meme royaume (une demande = un royaume)
+            kid = min((k for k in files if files[k]), key=lambda k: files[k][0])
+            res += [(kid, c) for _, _, _, c in files[kid][:PAR_LOT]]
+            del files[kid][:PAR_LOT]
+        self._pressees = set(res)
+        self._a_relire = res + autres
+
+    def relecture_demarrage(self):
+        """True pendant la relecture du demarrage : les tours attaquent entre deux morceaux (Partage.a_laisser_passer, 23/12)."""
+        return bool(self._releve_initiale and self._a_relire) and not self.partage.limite_atteinte()
 
     # ---------------------------------------------------------------- reservation des commandants communs
     def _reglage_reserve(self):
@@ -1173,7 +1190,7 @@ class ModuleForteresses(tours.ModuleTours):
             await self._lire_morceau()
 
     async def _rafraichir(self):
-        """Relecture des minuteurs PAR MORCEAUX : au plus ZONES_PAR_PASSAGE zones par passage (environ 2 s), pour ne jamais
+        """Relecture des minuteurs PAR MORCEAUX : au plus ZONES_PAR_PASSAGE zones par passage (environ 1 s), pour ne jamais
         bloquer les autres modules du lanceur (un commandant de retour repart tout de suite). Toutes les REFRAICHIR secondes,
         la liste des zones a relire est refaite : zones qui contiennent une forteresse connue + zones deja ratees."""
         t = self.horloge()
@@ -1201,7 +1218,7 @@ class ModuleForteresses(tours.ModuleTours):
             for c, fs in (await self._lire_carres(kid, lot, delai=6)).items():
                 self._zone_relue(kid, c, fs)
         if faites:
-            self._sauver_delais()                        # 04/12 : la carte de l'interface montre les delais de plus de 24 h
+            self._sauver_delais(tout=not self._a_relire)   # 04/12 : la carte de l'interface montre les delais de plus de 24 h
         if not self._a_relire and self._releve_initiale:
             self._releve_initiale = False
             for kid in self._royaumes_carte():
@@ -1304,8 +1321,8 @@ class ModuleForteresses(tours.ModuleTours):
         reservation compris) : le lanceur fait alors passer ce module tout de suite, les autres s'interrompent."""
         if self.partage.limite_atteinte():
             return False                                 # 23/12 : plus d'attaque aujourd'hui, les autres modules passent
-        if self._releve_initiale and self._a_relire:
-            return True                                  # demarrage : minuteurs relus d'abord (quelques secondes)
+        if self._releve_initiale and self._a_relire and self._a_relire[0] in self._pressees:
+            return True                                  # demarrage : d'abord les forteresses peut-etre libres
         if not self._libres():
             return False
         t = self.horloge()
@@ -1343,9 +1360,11 @@ class ModuleForteresses(tours.ModuleTours):
             if any(k == kid for k, _ in self._a_relire):
                 n = sum(1 for (x, y) in self.carte.get(kid, {}) if dans_portee(portee, src["x"], src["y"], x, y))
                 nz = sum(1 for k, _ in self._a_relire if k == kid)
+                np = sum(1 for k, _ in self._pressees if k == kid)
                 self.sortie("  - royaume %d (%s) : %d forteresse(s) connue(s) dans la distance maximale (%s cases) ; minuteurs relus "
-                            "a cote (%d zones, environ %s), les autres modules demarrent tout de suite."
-                            % (kid, ROYAUMES[kid], n, tp, nz, duree(math.ceil(nz / PAR_LOT) * (T.PAUSE_ENTRE_GAA + 0.35))))
+                            "a cote (%d zones, environ %s ; d'abord les %d ou une forteresse est peut-etre libre), les autres modules "
+                            "demarrent tout de suite."
+                            % (kid, ROYAUMES[kid], n, tp, nz, duree(math.ceil(nz / PAR_LOT) * (T.PAUSE_ENTRE_GAA + 0.35)), np))
                 continue
             n = sum(1 for k, f in self.fort.items() if k[0] == kid)
             dispo = sum(1 for k, f in self.fort.items() if k[0] == kid and f["dispo"] <= self.horloge() + 1)
@@ -1430,7 +1449,7 @@ class ModuleForteresses(tours.ModuleTours):
             if self.max_attaques and self.nb_attaques >= self.max_attaques:
                 return 0
         self._verifier_stock()
-        return PAUSE_LECTURE if self._lecture_en_cours() else 5
+        return PAUSE_LECTURE if self._lecture_en_cours() or self.relecture_demarrage() else 5
 
 
 # ============================================================================== lancement
