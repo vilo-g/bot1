@@ -8,7 +8,10 @@ materiaux.py : module MATERIAUX - fabrique les materiaux des engins speciaux.
     bois/de la pierre raffines et des ressources des royaumes ;
   - butin du dragon : tuiles d'ecailles de dragon, amulettes metamorphes.
 Pour chaque partie, le joueur remplit 6 cases (materiau + manuel court 1 h ou long 5 h) ; le bot lance ces fabrications a tour
-de role dans les emplacements libres, au plus haut niveau de manuel debloque, seulement si le stock le permet.
+de role dans les emplacements libres, au plus haut niveau de manuel debloque.
+23/12 : les ressources sont verifiees AVANT chaque lancement, rien n'est essaye (aucune demande refusee). Une case sans assez de
+ressources est sautee, les autres continuent. Si AUCUNE case n'a ses ressources, le bot choisit un autre materiau du meme batiment
+(raffinerie, outilleur) dont toutes les ressources sont la : celui dont le compte a le moins, avec le manuel des cases.
 
 Messages du jeu (captures du 08/11 et 13/11) :
   crin {} -> {"CAI": [{"CBI": [{"KID","AID","OID": batiment,"CQID": 1 raffinerie / 2 outilleur / 3 butin du dragon,
@@ -18,7 +21,10 @@ Messages du jeu (captures du 08/11 et 13/11) :
   crst {"KID","AID","OID","PWR":0,"CRID": recette} -> meme bloc que crin pour ce batiment ; code 63 = file pleine
   crun {"KID","AID","OID","S":[n],"ST":"production"|"queue"} : achat de l'emplacement payant n (production : 1 ; attente : 1 a 3),
        7 jours (capture du 13/11) -> meme bloc ; un emplacement expire disparait de la liste RUT
-  sce -> [["RL", 7070], ["CO3", 6155]] : stocks (bois raffine, composants, tuiles...) apres chaque changement
+  sce -> [["RL", 7070], ["CO3", 6155]] : stocks (bois raffine, composants, tuiles...) apres chaque changement (Jeu.monnaie)
+  grc -> {"AID": chateau, "W": bois, "S": pierre, "C","O","G","I"...} : ressources du chateau apres chaque depense ; sce et grc
+         arrivent AVANT la reponse crst. Cout reel = cout de base de la recette (captures : aucune reduction)
+  "S" (bloc crin) : etat du batiment ; en construction ou en demolition, le jeu ne permet ni fabrication ni achat
 items.json : craftingRecipes (groupe, niveau, Short/Long, couts), craftingQueues (prix des emplacements payants)
 """
 import json
@@ -54,8 +60,12 @@ NOMS_STOCK = {"W": "bois", "S": "pierre", "C": "charbon", "O": "huile", "G": "ve
 RESSOURCES_CHATEAU = ("W", "S", "C", "O", "G", "I")
 EFFET_RECETTES = 616            # enableCraftingRecipes
 CODE_PLEIN = 63
+PAS_FONCTIONNEL = (0, 1, 2, 5, 6)       # etats d'un batiment en construction ou en demolition (IsoBuildingStateEnum)
+# materiaux choisis par le bot quand les cases du joueur n'ont pas leurs ressources (23/12) ; pas le butin du dragon : il se paie en
+# jetons et materiaux legendaires, que le joueur garde peut-etre pour autre chose
+AUTOMATIQUES = ("raffinerie", "outilleur")
 PAUSE = 300
-PAUSE_REFUS = 900
+PAUSE_REFUS = 3600                      # refus du jeu malgre les verifications (ne devrait pas arriver)
 
 
 def nom_mat(g):
@@ -153,7 +163,10 @@ def resume_config(cfg):
         if cases:
             lignes.append("%s : %s%s" % (NOMS_PARTIES[p], ", ".join("%s (%s)" % (nom_mat(c["groupe"]), c["manuel"]) for c in cases),
                                          " ; emplacements payants achetes automatiquement (s'ils manquent ou ont expire)" if bloc.get("acheter") else ""))
-    lignes.append("plus haut manuel debloque ; une fabrication n'est lancee que si le stock le permet")
+    lignes.append("plus haut manuel debloque ; ressources verifiees avant chaque fabrication")
+    autos = [NOMS_PARTIES[p] for p in AUTOMATIQUES if any((cfg.get(p) or {}).get("cases") or [])]
+    if autos:
+        lignes.append("%s : si aucune case n'a ses ressources, le bot choisit un autre materiau possible" % " et ".join(autos))
     return lignes
 
 
@@ -164,11 +177,13 @@ class ModuleMateriaux:
         self.jeu, self.cfg, self.recettes, self.prix = jeu, cfg, recettes, prix or {}
         self.sortie, self.horloge, self.simulation = sortie, horloge, simulation
         self.partage = partage or tours.Partage()
-        self.stock = {}                         # monnaies du compte (sce, gcu) : RL, RS, CO1..8, LT, LM, STP, C1...
+        self.ressources = {}                    # chateau -> ressources (dcl a chaque passage, puis grc)
+        self.simules = {}                       # simulation : ce qui aurait ete depense a ce passage
+        self.faits = []
         self.debloquees = set()
         self.tour = {}                          # partie -> rang de la prochaine case
-        self.bloquees = {}                      # (partie, recette) -> stock vu au refus (pas de nouvel essai avant qu'il change)
-        self.refus = {}                         # partie -> pas de nouvel essai avant
+        self.bloquees = {}                      # recette refusee par le jeu -> pas de nouvel essai avant
+        self.refus = {}                         # partie ou le jeu refuse plusieurs recettes -> pas de nouvel essai avant
         self.achat_refuse = {}                  # partie -> pas de nouvel achat avant
         self.dits = {}
         self.nb_attaques = 0
@@ -177,27 +192,23 @@ class ModuleMateriaux:
             jeu.ecouteurs.append(self._ecouter)
 
     # ------------------------------------------------------------------ outils
-    def _dire_une_fois(self, cle, texte):
-        if self.dits.get(cle) != texte:
-            self.dits[cle] = texte
+    def _dire_une_fois(self, cle, texte, sujet=None):
+        """sujet : ce qui doit changer pour que la ligne soit reecrite (defaut : le texte lui-meme)."""
+        if self.dits.get(cle) != (sujet or texte):
+            self.dits[cle] = sujet or texte
             self.sortie(texte)
 
     def _ecouter(self, msg):
+        """Ressources du chateau, envoyees par le jeu apres chaque depense (grc). Les monnaies du compte : Jeu.monnaie."""
         try:
-            cmd, code, payload = msg[0], msg[1], msg[2]
+            if msg[0] != "grc" or msg[1] != 0:
+                return
         except (TypeError, IndexError):
             return
-        if code != 0:
-            return
-        d = T.json_ou_none(payload) if isinstance(payload, str) and (cmd in ("sce", "gcu") or '"gcu"' in payload) else None
-        if cmd == "sce" and isinstance(d, list):
-            for e in d:
-                if isinstance(e, list) and len(e) == 2 and isinstance(e[0], str) and isinstance(e[1], (int, float)):
-                    self.stock[e[0]] = int(e[1])
-        elif isinstance(d, dict):
-            g = d if cmd == "gcu" else d.get("gcu")
-            if isinstance(g, dict) and isinstance(g.get("C1"), (int, float)):
-                self.stock["C1"] = int(g["C1"])
+        d = T.json_ou_none(msg[2])
+        if isinstance(d, dict) and d.get("AID") in self.ressources:
+            vues = {r: int(d[r]) for r in RESSOURCES_CHATEAU if isinstance(d.get(r), (int, float)) and not isinstance(d.get(r), bool)}
+            self.ressources[d["AID"]].update(vues)
 
     async def _demander(self, cmd, donnees, attendu=None, delai=10):
         await self.jeu.vider()
@@ -211,16 +222,75 @@ class ModuleMateriaux:
               if r["groupe"] == groupe and r["type"] == typ and rid in self.debloquees]
         return max(ok)[1] if ok else None
 
-    def manque(self, rid, ressources):
-        """Ce qui manque pour la recette : [] si tout y est ; None dans la liste = stock pas encore connu."""
-        res = []
+    # ------------------------------------------------------------------ verifications (23/12 : tout est verifie AVANT de lancer)
+    def _stock(self, cle, aid):
+        """Stock du moment ; None = pas donne par le jeu. En simulation : moins ce qui aurait deja ete depense."""
+        if cle in RESSOURCES_CHATEAU:
+            v = (self.ressources.get(aid) or {}).get(cle)
+        else:
+            v = self.jeu.monnaie(cle)
+            if v is None and cle == "C1":
+                v = self.partage.pieces
+        return None if v is None else v - self.simules.get((aid, cle), 0)
+
+    def _depenser(self, couts, aid, avant):
+        """Apres un lancement accepte : le jeu a normalement deja envoye les nouveaux stocks ; sinon ils sont calcules ici."""
+        for k, q in couts.items():
+            if self.simulation:
+                self.simules[(aid, k)] = self.simules.get((aid, k), 0) + q
+            elif self._stock(k, aid) == avant.get(k) and avant.get(k) is not None:
+                if k in RESSOURCES_CHATEAU:
+                    self.ressources[aid][k] -= q
+                elif k in self.jeu.monnaies:
+                    self.jeu.monnaies[k] = max(0, self.jeu.monnaies[k] - q)
+
+    def manque(self, rid, aid):
+        """{ressource: (stock ou None, il en faut)} : ce qui manque pour la recette ; vide = tout y est."""
+        res = {}
         for k, q in self.recettes[rid]["couts"].items():
-            dispo = ressources.get(k) if k in RESSOURCES_CHATEAU else self.stock.get(k)
-            if dispo is None:
-                res.append(None)
-            elif dispo < q:
-                res.append("%s %s/%s" % (NOMS_STOCK.get(k, k), fmt(dispo), fmt(q)))
+            dispo = self._stock(k, aid)
+            if dispo is None or dispo < q:
+                res[k] = (dispo, q)
         return res
+
+    def _bloquee(self, rid):
+        return self.bloquees.get(rid, 0) > self.horloge()
+
+    def _choisir(self, p, cases, b):
+        """Prochaine fabrication possible TOUT DE SUITE : les cases du joueur a tour de role ; si aucune n'a ses ressources, un autre
+        materiau du meme batiment. -> ((recette, nom, rang de la case ou None), {nom de la case: ce qui manque})."""
+        sans, aid = {}, b.get("AID")
+        for i in range(len(cases)):
+            rang = (self.tour.get(p, 0) + i) % len(cases)
+            case = cases[rang]
+            rid, nom = self.recette(case["groupe"], case["manuel"]), "%s (%s)" % (nom_mat(case["groupe"]), case["manuel"])
+            if rid is None:
+                self._dire_une_fois((p, case["groupe"], case["manuel"]), "   %s : %s pas debloque sur le compte, case ignoree."
+                                    % (NOMS_PARTIES[p], nom))
+                continue
+            if self._bloquee(rid):
+                sans.setdefault(nom, {})
+                continue
+            manque = self.manque(rid, aid)
+            if not manque:
+                return (rid, nom, rang), sans
+            sans[nom] = manque
+        if sans and p in AUTOMATIQUES:
+            for manuel in dict.fromkeys(c["manuel"] for c in cases):      # avec les manuels choisis par le joueur
+                bons = []
+                for g, (partie, cle, _) in MATERIAUX.items():
+                    rid = self.recette(g, manuel) if partie == p else None
+                    if rid is not None and not self._bloquee(rid) and not self.manque(rid, aid):
+                        bons.append(((self.jeu.monnaie(cle) or 0) + self._en_cours(g, b), g, rid))
+                if bons:                                    # celui dont le compte a le moins (fabrications en cours comptees)
+                    _, g, rid = min(bons)
+                    return (rid, "%s (%s)" % (nom_mat(g), manuel), None), sans
+        return None, sans
+
+    def _en_cours(self, groupe, b):
+        """Quantite de ce materiau deja en fabrication ou en attente dans le batiment."""
+        crids = [x for f in ("PS", "QS") for x in (b.get(f) or {}).get("CRID") or []] + self.faits
+        return sum(self.recettes[x]["gain"] for x in crids if x in self.recettes and self.recettes[x]["groupe"] == groupe)
 
     # ------------------------------------------------------------------ cycle
     async def cycle(self):
@@ -236,7 +306,7 @@ class ModuleMateriaux:
             for b in (bloc or {}).get("CBI") or [] if isinstance(bloc, dict) else []:
                 if isinstance(b, dict) and isinstance(b.get("CQID"), int):
                     batiments[b["CQID"]] = b
-        ressources = {}
+        self.ressources, self.simules = {}, {}
         for p, cq in PARTIES.items():
             if self.partage.urgence_prioritaire(self.NOM_MODULE):
                 return 5
@@ -247,6 +317,10 @@ class ModuleMateriaux:
             if b is None:
                 self._dire_une_fois((p, "abs"), "   %s : batiment absent du compte, rien n'y est fabrique." % NOMS_PARTIES[p])
                 continue
+            if b.get("S") in PAS_FONCTIONNEL:
+                self._dire_une_fois((p, "travaux"), "   %s : batiment en travaux, rien n'y est lance pour l'instant." % NOMS_PARTIES[p])
+                continue
+            self.dits.pop((p, "travaux"), None)
             if b.get("KID") in tours.royaumes_attaques(self.partage):     # 10/12 : pas pendant un canto programme
                 continue
             if (self.cfg.get(p) or {}).get("acheter"):
@@ -254,19 +328,24 @@ class ModuleMateriaux:
             etat = lire_file(b)
             if etat is None or etat["libres"] <= 0:
                 continue
-            if b.get("AID") not in ressources:
-                ressources[b.get("AID")] = await self._ressources(b.get("AID"))
-            await self._remplir(p, b, etat, cases, ressources[b.get("AID")])
+            if b.get("AID") not in self.ressources and not await self._lire_ressources(b.get("AID")):
+                self._dire_une_fois((p, "dcl"), "   %s : ressources du chateau pas recues, rien n'est lance ; nouvel essai dans %s."
+                                    % (NOMS_PARTIES[p], duree(PAUSE)))
+                continue
+            self.dits.pop((p, "dcl"), None)
+            await self._remplir(p, b, etat, cases)
         return PAUSE
 
-    async def _ressources(self, aid):
+    async def _lire_ressources(self, aid):
+        """Ressources du chateau (dcl), tenues a jour ensuite par grc. -> False si pas recues."""
         rep = await self._demander("dcl", {"CD": 1}, delai=15)
         d = T.json_ou_none(rep[2]) if rep and rep[1] == 0 else None
         for k in (d or {}).get("C") or [] if isinstance(d, dict) else []:
             for a in (k.get("AI") or []) if isinstance(k, dict) else []:
                 if isinstance(a, dict) and a.get("AID") == aid:
-                    return {r: int(a.get(r) or 0) for r in RESSOURCES_CHATEAU}
-        return {}
+                    self.ressources[aid] = {r: int(a.get(r) or 0) for r in RESSOURCES_CHATEAU}
+                    return True
+        return False
 
     async def _acheter(self, p, b, cq):
         """Achete les emplacements payants pas achetes ou expires (production 1, attente 1 a 3) si les pieces suffisent."""
@@ -279,12 +358,13 @@ class ModuleMateriaux:
                     for i in range(etat["attente"] + 1, PAYANTS_ATTENTE + 1)]
         achetes = []
         for st, i, cout in a_faire:
-            pieces = self.stock.get("C1", getattr(self.partage, "pieces", None))
-            if isinstance(pieces, (int, float)) and pieces < cout:
-                self._dire_une_fois((p, "achat"), "   %s : pas assez de pieces pour l'emplacement payant (%s pieces) ; nouvel essai "
-                                    "plus tard." % (NOMS_PARTIES[p], fmt(cout)))
+            pieces = self._stock("C1", b.get("AID"))
+            if pieces is None or pieces < cout:
+                self._dire_une_fois((p, "achat"), "   %s : %s pour l'emplacement payant (%s pieces) ; nouvel essai plus tard."
+                                    % (NOMS_PARTIES[p], "nombre de pieces pas encore connu" if pieces is None else "pas assez de pieces", fmt(cout)))
                 continue                                    # les moins chers d'abord quand meme
             if self.simulation:
+                self._depenser({"C1": cout}, b.get("AID"), {})
                 achetes.append("[SIMULATION] %s %d (%s pieces)" % ("production" if st == "production" else "attente", i, fmt(cout)))
                 continue
             rep = await self._demander("crun", {"KID": b.get("KID"), "AID": b.get("AID"), "OID": b.get("OID"), "S": [i], "ST": st},
@@ -296,65 +376,73 @@ class ModuleMateriaux:
                 self.achat_refuse[p] = self.horloge() + PAUSE_REFUS
                 break
             b = nouveau
-            if isinstance(self.stock.get("C1"), int):
-                self.stock["C1"] -= cout
+            self._depenser({"C1": cout}, b.get("AID"), {"C1": pieces})
             achetes.append("%s %d (%s pieces)" % ("production" if st == "production" else "attente", i, fmt(cout)))
         if achetes:
             self.dits.pop((p, "achat"), None)
             self.sortie("ACHAT %s : emplacement(s) payant(s) %s, pour 7 jours." % (NOMS_PARTIES[p], ", ".join(achetes)))
         return b
 
-    async def _remplir(self, p, b, etat, cases, ressources):
-        lances, sans = [], []
-        libres = etat["libres"]
-        essais = 0
-        while libres > 0 and essais < len(cases):
-            rang = self.tour.get(p, 0) % len(cases)
-            case = cases[rang]
-            self.tour[p] = rang + 1
-            essais += 1
-            rid = self.recette(case["groupe"], case["manuel"])
-            nom = "%s (%s)" % (nom_mat(case["groupe"]), case["manuel"])
-            if rid is None:
-                self._dire_une_fois((p, case["groupe"], case["manuel"]), "   %s : %s pas debloque sur le compte, case ignoree."
-                                    % (NOMS_PARTIES[p], nom))
-                continue
-            manque = self.manque(rid, ressources)
-            vu = tuple(sorted(self.stock.items())) + tuple(sorted(ressources.items()))
-            if [m for m in manque if m]:
-                sans.append("%s : %s" % (nom, ", ".join(m for m in manque if m)))
-                continue
-            if None in manque and self.bloquees.get((p, rid)) == vu:
-                continue                                    # stock inconnu, deja refuse et rien n'a bouge
+    async def _remplir(self, p, b, etat, cases):
+        """Emplacements libres d'un batiment. Rien n'est demande au jeu sans que toutes les ressources soient la."""
+        lances, libres, aid, auto = [], etat["libres"], b.get("AID"), False
+        self.faits, sans = [], {}                           # faits : lances en simulation
+        while libres > 0:
+            await self.jeu.vider()                          # derniers stocks envoyes par le jeu
+            choix, sans = self._choisir(p, cases, b)
+            if choix is None:
+                break
+            rid, nom, rang = choix
+            couts = self.recettes[rid]["couts"]
+            avant = {k: self._stock(k, aid) for k in couts}
             if self.simulation:
-                self.sortie("[SIMULATION] %s : %s niveau %d." % (NOMS_PARTIES[p], nom, self.recettes[rid]["niveau"]))
+                self.sortie("[SIMULATION] %s : %s niveau %d%s." % (NOMS_PARTIES[p], nom, self.recettes[rid]["niveau"],
+                                                                   " (choix du bot)" if rang is None else ""))
                 libres -= 1
-                essais = 0
-                continue
-            rep = await self._demander("crst", {"KID": b.get("KID"), "AID": b.get("AID"), "OID": b.get("OID"), "PWR": 0, "CRID": rid},
-                                       delai=10)
-            nouveau = lire_file(T.json_ou_none(rep[2])) if rep and rep[1] == 0 else None
-            if nouveau is None:
-                if rep and rep[1] == CODE_PLEIN:
-                    break
-                self.bloquees[(p, rid)] = vu
-                sans.append("%s : refuse par le jeu (%s)" % (nom, "code %s" % rep[1] if rep else "pas de reponse"))
-                continue
-            for k, q in self.recettes[rid]["couts"].items():          # en attendant les messages du jeu
-                if k in RESSOURCES_CHATEAU:
-                    ressources[k] = ressources.get(k, 0) - q
-                elif k in self.stock:
-                    self.stock[k] -= q
-            self.nb_fabrications += 1
-            lances.append("%s niv %d" % (nom, self.recettes[rid]["niveau"]))
-            libres = nouveau["libres"]
-            essais = 0
+                self.faits.append(rid)
+            else:
+                rep = await self._demander("crst", {"KID": b.get("KID"), "AID": aid, "OID": b.get("OID"), "PWR": 0, "CRID": rid}, delai=10)
+                bloc = T.json_ou_none(rep[2]) if rep and rep[1] == 0 else None
+                nouveau = lire_file(bloc)
+                if nouveau is None:
+                    if rep and rep[1] == CODE_PLEIN:        # emplacement pris entre-temps (par toi)
+                        sans, libres = {}, 0
+                        break
+                    self.bloquees[rid] = self.horloge() + PAUSE_REFUS
+                    self.sortie("   %s : %s refuse par le jeu (%s) alors que tout etait verifie ; nouvel essai de ce materiau dans %s."
+                                % (NOMS_PARTIES[p], nom, "code %s" % rep[1] if rep else "pas de reponse", duree(PAUSE_REFUS)))
+                    if sum(self._bloquee(r) and MATERIAUX[self.recettes[r]["groupe"]][0] == p for r in self.bloquees) >= 2:
+                        self.refus[p] = self.horloge() + PAUSE_REFUS      # deux materiaux refuses : tout le batiment attend
+                    break                                   # pas d'essais a la chaine : la suite au passage suivant
+                b, libres = bloc, nouveau["libres"]
+                self.nb_fabrications += 1
+                lances.append("%s niv %d%s" % (nom, self.recettes[rid]["niveau"], " [choix du bot]" if rang is None else ""))
+            self._depenser(couts, aid, avant)
+            if rang is None:
+                auto = True
+            else:
+                self.tour[p] = rang + 1
         if lances:
-            self.sortie("MATERIAUX %s : %s." % (NOMS_PARTIES[p], ", ".join(lances)))
+            self.sortie("MATERIAUX %s : %s." % (NOMS_PARTIES[p], ", ".join("%d x %s" % (lances.count(x), x) for x in dict.fromkeys(lances))))
+        # une ligne quand la situation change (pas a chaque passage parce que les stocks bougent)
+        manques = {n: m for n, m in sans.items() if m}
+        sujet = sorted((n, sorted(m)) for n, m in manques.items())
+        texte = " ; ".join("%s : %s" % (n, texte_manque(m)) for n, m in manques.items())
+        if auto and manques:
+            self._dire_une_fois((p, "auto"), "   %s : pas assez pour tes cases (%s) ; en attendant, le bot fabrique ce qu'il peut."
+                                % (NOMS_PARTIES[p], texte), sujet)
+        elif not sans:
+            self.dits.pop((p, "auto"), None)
+        if libres > 0 and manques:
+            self._dire_une_fois((p, "sans"), "   %s : %d emplacement(s) libre(s) mais pas assez de ressources (%s) ; rien n'est demande au "
+                                "jeu, le bot reprend quand il y a assez." % (NOMS_PARTIES[p], libres, texte), sujet)
+        elif lances:
             self.dits.pop((p, "sans"), None)
-        if sans and libres > 0:
-            self._dire_une_fois((p, "sans"), "   %s : %d emplacement(s) libre(s) mais rien de fabricable (%s) ; nouvel essai quand le "
-                                "stock change." % (NOMS_PARTIES[p], libres, " ; ".join(sans)))
+
+
+def texte_manque(manque):
+    return ", ".join("stock de %s pas encore donne par le jeu" % NOMS_STOCK.get(k, k) if v is None
+                     else "%s %s/%s" % (NOMS_STOCK.get(k, k), fmt(v), fmt(q)) for k, (v, q) in manque.items())
 
 
 def fmt(n):
@@ -391,10 +479,5 @@ def lanceur_ressources(cfg, sortie=print):
 
 
 async def lanceur_demarrer(jeu, cfg, ressources, args, partage, sortie=print, lire=None):
-    m = ModuleMateriaux(jeu, cfg, ressources["recettes"], ressources.get("prix"), partage=partage, sortie=sortie,
-                        simulation=args.simulation)
-    try:
-        await jeu.envoyer("sce", {})                    # stocks du compte (sinon connus au fil des messages du jeu)
-    except Exception:
-        pass
-    return m
+    return ModuleMateriaux(jeu, cfg, ressources["recettes"], ressources.get("prix"), partage=partage, sortie=sortie,
+                           simulation=args.simulation)

@@ -1072,7 +1072,7 @@ body.sans-defilement{overflow:hidden}
       <section class="page" id="page-materiaux">
         <div class="carte">
           <h2>Matériaux des engins spéciaux</h2>
-          <p class="aide">Pour chaque bâtiment, remplis les 6 cases avec le matériau à fabriquer et le manuel (court = 1 h, long = 5 h). Toutes les 5 minutes, le bot lance ces fabrications à tour de rôle dans les emplacements libres, au plus haut niveau de manuel débloqué, et seulement si tu as assez de ressources. Une case vide est sautée.</p>
+          <p class="aide">Pour chaque bâtiment, remplis les 6 cases avec le matériau à fabriquer et le manuel (court = 1 h, long = 5 h). Toutes les 5 minutes, le bot lance ces fabrications à tour de rôle dans les emplacements libres, au plus haut niveau de manuel débloqué. Il vérifie les ressources avant chaque lancement : une case sans assez de ressources attend, les autres continuent. Si aucune de tes cases n'est possible, la raffinerie et l'outilleur fabriquent un autre matériau dont tu as les ressources (celui que tu as le moins), puis reviennent à tes choix. Une case vide est sautée.</p>
         </div>
         <div id="m-parties"></div>
         <div class="barre"><div class="msg" id="m-msg">Aucune modification.</div>

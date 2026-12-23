@@ -309,6 +309,20 @@ Avant, le bot essayait puis regardait la réponse du jeu : un engin sans assez d
 
 Console : `feu, atelier de siege : en attente, rien n'est demande au jeu : Mortier de siege (Perceuse 12/80, Vis 40/160).`
 
+### Matériaux : même règle
+
+- **Avant chaque fabrication**, le bot compare le coût de la recette avec les ressources du château et le stock du compte, que le jeu
+  renvoie après chaque dépense. Il manque quelque chose, ou un stock n'est pas connu : la fabrication n'est pas lancée.
+- Une case sans assez de ressources est sautée, **les autres cases continuent** à tour de rôle.
+- **Aucune case possible** : dans la raffinerie et l'outilleur, le bot choisit un autre matériau du même bâtiment dont toutes les
+  ressources sont là : celui que le compte a le moins (fabrications en cours comptées), avec le manuel (court ou long) des cases.
+  Tes cases repassent en premier dès qu'elles sont possibles. Un bâtiment sans aucune case remplie n'est jamais utilisé.
+- **Butin du dragon** : pas de choix automatique, car il se paie en jetons et matériaux légendaires.
+- Emplacements payants : achetés seulement si le nombre de pièces est connu et suffisant. Bâtiment en construction : rien.
+
+Console : `MATERIAUX outilleur : 3 x Perceuse (court) niv 11 [choix du bot].` et `outilleur : pas assez pour tes cases (Chaines
+(court) : charbon 12 000/19 800) ; en attendant, le bot fabrique ce qu'il peut.`
+
 **Passe-temps** (Transferts, Tours lev max, Événements, Bérimond) : un passe-temps à 0 n'est plus essayé, dès la connexion ; il est
 repris quand le jeu en annonce de nouveaux.
 
