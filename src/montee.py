@@ -576,6 +576,13 @@ class ModuleMontee(tours.ModuleTours):
                 self.salve["fermee"] = True       # assez d'attaques en route pour le niveau vise : plus aucun depart
                 self._noter("   salve envoyee (%d attaque(s)) : %s, plus aucun depart." % (self.salve["lances"], self._texte_assez()))
             return None
+        if self.partage.limite_atteinte():           # 23/12 : limite d'attaques du jour ; les combats deja partis sont traites
+            if self.salve is not None:
+                self.salve["fermee"] = True
+            if self.vol or self.combats:
+                return None
+            self.salve = None
+            return tours.ATTENTE_LIMITE
         if self.salve is not None and not self.salve.get("fermee") and not self._candidats():
             interdits = self._reserves()
             retours = [self.libre_a.get(p, 0) for p in self.cfg["commandants"]
@@ -714,7 +721,7 @@ class ModuleMontee(tours.ModuleTours):
         await self._vider()
         if self.combats or (self._blocage() or 0) > 0:
             return 0.1                            # un combat a eu lieu pendant la preparation : saut d'abord (sinon refus du jeu)
-        if self.partage.en_pause(self.NOM_MODULE):
+        if self.partage.en_pause(self.NOM_MODULE) or self.partage.limite_atteinte():
             return 1                              # 04/12 : le joueur vient de se mettre a jouer : rien n'est envoye
         await self.jeu.envoyer("cra", cra)
         self.dernier_envoi = t = self.horloge()

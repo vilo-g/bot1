@@ -57,6 +57,7 @@ import montee       # noqa: E402
 import evenements   # noqa: E402
 import khan         # noqa: E402
 import berimond     # noqa: E402
+import limite_attaques  # noqa: E402
 import connexion_auto  # noqa: E402  (dossier outils, mis dans le chemin par tours)
 from tours import ArretModule, demander, duree  # noqa: E402
 
@@ -577,10 +578,13 @@ async def ordonnancer(entrees, horloge=time.time, dormir=asyncio.sleep, vivante=
         sortie("Duree demandee : %s (arret et deconnexion vers %s)."
                % (duree(duree_max), time.strftime("%H:%M", time.localtime(fin))))
     derniere_verif = float("-inf")
+    jour = next((e.module.partage.limite_jour for e in entrees if getattr(getattr(e.module, "partage", None), "limite_jour", None) is not None), None)
     while True:
         t = horloge()
         if battement is not None:
             battement(entrees)
+        if jour is not None:
+            jour.annoncer()                              # 23/12 : limite d'attaques du jour atteinte, ou prix qui monte
         if arret is not None and arret():
             sortie("Arret demande depuis l'interface : arret et deconnexion du compte. Les armees deja parties reviennent seules.")
             return "arret"
@@ -703,12 +707,25 @@ def secondes_pause(texte):
     return v
 
 
+def limite_jour(texte):
+    """--limite-jour : nombre entier d'attaques entre 1 et LIMITE_MAX."""
+    try:
+        v = int(texte)
+    except (TypeError, ValueError):
+        raise argparse.ArgumentTypeError("nombre d'attaques entier attendu")
+    if not 1 <= v <= limite_attaques.LIMITE_MAX:
+        raise argparse.ArgumentTypeError("entre 1 et %d attaques" % limite_attaques.LIMITE_MAX)
+    return v
+
+
 def lire_args(argv=None):
     p = argparse.ArgumentParser(description="Lanceur commun : une connexion, plusieurs modules (voir l'en-tete du fichier).")
     p.add_argument("--modules", help="modules a lancer, separes par des ';' : tours, forteresses (ou 1;2)")
     p.add_argument("--reconfigurer", action="store_true", help="refaire les questions de configuration des modules choisis")
     p.add_argument("--simulation", action="store_true", help="tout faire sauf envoyer les attaques")
     p.add_argument("--max-attaques", type=int, default=None, help="s'arreter apres N attaques au total (test)")
+    p.add_argument("--limite-jour", type=limite_jour, default=None,
+                   help="plus d'attaque apres N attaques dans la journee (tous modules, attaques a la main comprises) ; reprise le lendemain")
     p.add_argument("--duree", type=tours.argument_duree, default=None, help="s'arreter apres cette duree : 90m, 3h, 2h30 (sinon : jusqu'a Ctrl+C)")
     p.add_argument("--oui", action="store_true", help="(sans effet : plus aucune confirmation par defaut)")
     p.add_argument("--confirmer", action="store_true", help="demander OUI avant la premiere attaque de chaque module (verification)")
@@ -783,6 +800,9 @@ async def demarrer(jeu, prets, args, sortie=print, lire=None):
         partage.compte = str(tours.lire_config().get("pseudo") or "")
     except Exception:
         pass
+    jour = partage.limite_jour = limite_attaques.CompteurJour(getattr(args, "limite_jour", None), partage.compte, sortie=sortie)      # 23/12
+    if isinstance(getattr(jeu, "ecouteurs", None), list):
+        jeu.ecouteurs.append(jour.ecouter)
     prets = await retirer_verrouilles(jeu, prets, partage, sortie)
     for m, cfg, _ in prets:
         partage.commandants[m.LANCEUR_CLE] = list(cfg["commandants"])
@@ -817,6 +837,9 @@ async def demarrer(jeu, prets, args, sortie=print, lire=None):
     if len(entrees) > 1:
         sortie("  - ordre de priorite : %s (un module prioritaire qui a une attaque a faire passe avant les autres)"
                % " > ".join(e.nom for e in sorted(entrees, key=lambda x: (x.priorite, x.rang))))
+    if jour.limite:
+        sortie("  - limite d'attaques par jour : %d, tous modules et attaques a la main compris (%s)."
+               % (jour.limite, "%d deja comptee(s) aujourd'hui" % jour.nb if jour.nb else "le jeu donne le compte du jour a la 1re attaque"))
     for p in sorted(partages):
         sortie("  - commandant %d utilise par : %s (un seul a la fois, jamais deux attaques avec lui)" % (p, " et ".join(partages[p])))
     return entrees
@@ -889,6 +912,7 @@ def battement_etat(modules, debut, horloge=time.time, fichier=None, tous_les=3, 
         ecrire_etat({"etat": "en_marche", "pid": os.getpid(), "modules": modules, "debut": debut, "maj": t, "pieces": pieces,
                      "nb_commandants": getattr(partage, "nb_commandants", None), "verrouilles": getattr(partage, "verrouilles", None) or {},
                      "sans_commandant": [n for n in (getattr(partage, "verrouilles", None) or {}) if n not in {e.nom for e in entrees}],
+                     "limite_jour": getattr(getattr(partage, "limite_jour", None), "limite", None),
                      "pause": pause, "pause_delai": getattr(partage, "delai_pause", None),
                      "achats": {e.nom: e.module.nb_achats for e in entrees if hasattr(e.module, "nb_achats")},
                      "montee": {e.nom: e.module.progres() for e in entrees if hasattr(e.module, "progres") and e.nom not in ("evenements", "khan", "berimond")},

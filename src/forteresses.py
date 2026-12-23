@@ -1302,6 +1302,8 @@ class ModuleForteresses(tours.ModuleTours):
     def urgence(self):
         """True si une forteresse est attaquable MAINTENANT et qu'un commandant de ce module est libre (commandants gardes par la
         reservation compris) : le lanceur fait alors passer ce module tout de suite, les autres s'interrompent."""
+        if self.partage.limite_atteinte():
+            return False                                 # 23/12 : plus d'attaque aujourd'hui, les autres modules passent
         if self._releve_initiale and self._a_relire:
             return True                                  # demarrage : minuteurs relus d'abord (quelques secondes)
         if not self._libres():
@@ -1357,6 +1359,8 @@ class ModuleForteresses(tours.ModuleTours):
         self.en_route = {k: v for k, v in self.en_route.items() if v[1] > t - 3600}
         self.bilans = {k: v for k, v in self.bilans.items() if k in self.en_route}
         self.engagees = {k: v for k, v in self.engagees.items() if v > t}
+        if self.partage.limite_atteinte():
+            return tours.ATTENTE_LIMITE                  # 23/12 : limite d'attaques du jour
         self._verifier_stock()
         libres = self._libres()
         if self.reserve_active():
@@ -1411,7 +1415,7 @@ class ModuleForteresses(tours.ModuleTours):
         self._attente_msg("forteresses-%s" % par_royaume, "%d forteresse(s) attaquable(s) (%s), %d commandant(s) pret(s)."
                           % (len(cands), par_royaume, len(libres)))
         for pos in libres:
-            if self.partage.en_pause(self.NOM_MODULE):
+            if self.partage.en_pause(self.NOM_MODULE) or self.partage.limite_atteinte():
                 return 1                              # 04/12 : le joueur joue dans la fenetre du jeu : la suite apres la pause
             for _ in range(ESSAIS_PAR_COMMANDANT):
                 if self.partage.en_pause(self.NOM_MODULE):

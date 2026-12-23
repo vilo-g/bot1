@@ -120,6 +120,7 @@ NB_PRESELECTIONS_MAX = 30       # preselections du jeu : numeros 1 a 30
 NB_PRESELECTIONS_DEMANDEES = 4  # on demande la preselection des vagues 1 a 4 ; la 4e sert pour les suivantes
 CHAMPS_CHEVAL = ("HBW", "PTT")  # champs du paquet cra qui dependent du cheval (jeu : HBW = ..., PTT = ...)
 ROYAUMES = {0: "vert", 1: "sables", 2: "glacier", 3: "feu"}
+ATTENTE_LIMITE = 30              # s : limite d'attaques du jour atteinte, un module d'attaque repasse voir si le jour a change
 DELAI_MIN_ATTAQUES = 4.2         # le serveur ignore une attaque partie moins de 4 s apres la precedente (+ 0,2 s de marge)
 ECHECS_MAX = 3                  # refus consecutifs du serveur avant arret du module
 ZONES_RATEES_MAX = 3            # relectures de la carte sans reponse de suite avant une pause (et un message)
@@ -1477,6 +1478,11 @@ class Partage:
         self.pause_joueur = lambda: False  # lanceur (04/12) : True tant que le joueur joue dans la fenetre du jeu
         self.fin_pause = lambda: None      # lanceur : heure prevue de la reprise (affichee dans l'interface), None hors pause
         self.permis_en_pause = set()       # NOM_MODULE des modules qui continuent pendant cette pause (Khan)
+        self.limite_jour = None            # lanceur (23/12) : attaques du jour et limite choisie (limite_attaques.CompteurJour)
+
+    def limite_atteinte(self):
+        """La limite d'attaques par jour est atteinte (23/12) : plus aucun module n'attaque avant le lendemain."""
+        return self.limite_jour is not None and self.limite_jour.atteinte()
 
     def en_pause(self, nom=None):
         """Le joueur joue dans la fenetre du jeu (04/12) : le module `nom` s'arrete entre deux actions, sauf s'il fait partie
@@ -2120,8 +2126,8 @@ class ModuleTours:
             await self.dormir(reste)
             if self.partage.urgence_prioritaire(self.NOM_MODULE):
                 return False               # un module prioritaire est devenu urgent pendant l'attente : il passe d'abord (rien n'est envoye)
-        if self.partage.en_pause(self.NOM_MODULE):
-            return False                   # 04/12 : le joueur vient de se mettre a jouer : rien n'est envoye
+        if self.partage.en_pause(self.NOM_MODULE) or self.partage.limite_atteinte():
+            return False                   # 04/12 : le joueur vient de se mettre a jouer (ou limite du jour, 23/12) : rien n'est envoye
         await self._vider()
         await self.jeu.envoyer("cra", cra)
         self.dernier_envoi = self.horloge()
@@ -2623,8 +2629,9 @@ class ModuleTours:
     async def cycle(self):
         """Un passage : les attaques d'abord, puis (options) les achats et les ventes ; renvoie les secondes avant le suivant."""
         attente = await self._cycle()
-        await self._deplacement_accelere()
-        await self._acheter_echelles()
+        if not self.partage.limite_atteinte():        # plus d'attaque aujourd'hui : rien a acheter pour attaquer
+            await self._deplacement_accelere()
+            await self._acheter_echelles()
         await self._vendre_equipement()
         await self._vendre_gemmes()
         return attente
@@ -2634,6 +2641,8 @@ class ModuleTours:
         t = self.horloge()
         self.en_route = {k: v for k, v in self.en_route.items() if v[1] > t - 3600}
         self.bilans = {k: v for k, v in self.bilans.items() if k in self.en_route}
+        if self.partage.limite_atteinte():
+            return ATTENTE_LIMITE                      # 23/12 : limite d'attaques du jour (dite une fois par le lanceur)
         self._verifier_stock()
         libres = self._libres()
         if not libres:
@@ -2655,7 +2664,7 @@ class ModuleTours:
         essais_rates = 0
         verifs = 0
         cede = False
-        while restants:
+        while restants and not self.partage.limite_atteinte():
             interdits = self._reserves()                   # la reserve a pu changer pendant la lecture de la carte
             restants = [p for p in restants if p not in interdits]
             if not restants:
