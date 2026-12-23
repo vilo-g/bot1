@@ -960,11 +960,13 @@ def normaliser_defense(data, ancienne=None):
 def normaliser_transferts(data, ancienne=None):
     """Reglages du module transferts -> rubrique "transferts", ou ErreurSaisie."""
     erreurs = []
-    cfg = {k: v for k, v in (ancienne if isinstance(ancienne, dict) else {}).items() if k not in ("min_envoi", "accelerer", "passes")}
+    cfg = {k: v for k, v in (ancienne if isinstance(ancienne, dict) else {}).items()
+           if k not in ("min_envoi", "accelerer", "toujours", "passes")}
     m = _entier(data.get("min_envoi", transferts.MIN_ENVOI), "Quantité minimum par envoi", 1, 100000000, erreurs)
     if m is not None:
         cfg["min_envoi"] = m
     cfg["accelerer"] = bool(data.get("accelerer"))
+    cfg["toujours"] = data.get("toujours") is True      # a chaque envoi ; sinon seulement si le module materiaux allait s'arreter (23/12)
     passes = data.get("passes", transferts.PASSES_DEFAUT)
     if not isinstance(passes, list) or not all(isinstance(x, str) and x in transferts.PASSES for x in passes):
         erreurs.append("Passe-temps inconnus.")

@@ -332,6 +332,8 @@ Console : `feu, atelier de siege : en attente, rien n'est demande au jeu : Morti
 - **Aucune case possible** : dans la raffinerie et l'outilleur, le bot choisit un autre matériau du même bâtiment dont toutes les
   ressources sont là : celui que le compte a le moins (fabrications en cours comptées), avec le manuel (court ou long) des cases.
   Tes cases repassent en premier dès qu'elles sont possibles. Un bâtiment sans aucune case remplie n'est jamais utilisé.
+- **La ressource est en chemin** (module Transferts) et arrive avant que le bâtiment soit vide : la place est gardée pour ta case, aucun
+  autre matériau n'est lancé (voir `docs/module-transferts.md`).
 - **Butin du dragon** : pas de choix automatique, car il se paie en jetons et matériaux légendaires.
 - Emplacements payants : achetés seulement si le nombre de pièces est connu et suffisant. Bâtiment en construction : rien.
 

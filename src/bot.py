@@ -562,9 +562,9 @@ class PauseJoueur:
 
 def liberer(e):
     """23/12 : un module arrete ne garde plus de commandants et ne fait plus attendre les autres (avant : une forteresse libre
-    pouvait faire attendre les tours sans fin alors que le module forteresses etait arrete)."""
+    pouvait faire attendre les tours sans fin alors que le module forteresses etait arrete) ; plus rien n'est envoye pour lui."""
     partage = getattr(e.module, "partage", None)
-    for nom in ("urgences", "relectures", "reservations"):
+    for nom in ("urgences", "relectures", "reservations", "besoins"):
         d = getattr(partage, nom, None) or {}
         for cle in [c for c, f in d.items() if getattr(f, "__self__", None) is e.module]:
             del d[cle]

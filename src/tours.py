@@ -1480,6 +1480,8 @@ class Partage:
       routeur        : None, ou fonction(payload) qui donne chaque message de retour (cat) a tous les modules
       priorites      : nom du module -> priorite (plus petit = plus prioritaire ; forteresses avant tours)
       urgences       : nom du module -> fonction () -> True si ce module a une attaque a faire tout de suite
+      besoins        : nom du module -> fonction async () -> ce qu'il va depenser (materiaux ; lu par les transferts, 23/12)
+      arrivages      : royaume -> {ressource: (instant d'arrivee, quantite)}, tenu par les transferts (lu par materiaux, 23/12)
       relectures     : nom du module -> fonction () -> True pendant qu'il relit ses cibles au demarrage (forteresses, 23/12) : les
                        modules ALTERNENT attaquent entre deux morceaux de cette relecture au lieu d'attendre la fin
       pause_joueur   : fonction () -> True quand le joueur joue dans la fenetre du jeu (lanceur, 04/12) : les modules
@@ -1497,6 +1499,8 @@ class Partage:
         self.priorites = {}
         self.urgences = {}
         self.relectures = {}
+        self.besoins = {}
+        self.arrivages = {}
         self.royaumes_bloques = set()      # module defense : royaumes attaques (les autres modules y sont en pause)
         self.cibles_gardees = set()        # (royaume, x, y) : tour en montee (sous-module montee), le module tours n'y touche pas
         self.rubis = None                  # rubis du compte (gcu C2)
