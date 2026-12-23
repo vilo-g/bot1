@@ -376,6 +376,18 @@ modules en auront une aussi. L'ordre tapé (`1;2` ou `2;1`) ne change pas la pri
    Il reprend 1 s après le passage des forteresses.
 3. **Réveil à la seconde** : quand aucune forteresse n'est attaquable, le module forteresses se réveille à l'heure exacte
    où la prochaine le devient (au plus 60 s d'attente d'un coup), au lieu d'au moins 15 s.
+4. **Au démarrage** (23/12) : le module forteresses relit les minuteurs de toutes les forteresses connues (2 à 3 min pour
+   840 forteresses). Avant, les tours attendaient la fin de cette relecture. Maintenant :
+   - d'abord les zones où une forteresse est peut-être libre (voir `docs/module-forteresses.md`) : elles restent prioritaires ;
+   - ensuite les tours attaquent et laissent la place **après chaque attaque** (`Partage.a_laisser_passer`) : un morceau de
+     la relecture tient dans les 4 s obligatoires entre deux attaques ;
+   - pendant toute cette relecture, les tours ne prennent aucun commandant du module forteresses, même sans réservation :
+     une forteresse trouvée libre part tout de suite.
+5. **Module arrêté** (23/12) : un module qui s'arrête tout seul (plus de soldats...) rend ses commandants et ne fait plus
+   attendre les autres (`liberer` dans `src/bot.py`). Avant, une forteresse libre pouvait faire attendre les tours sans fin.
+
+Partie simulée du démarrage (840 forteresses, 14 commandants propres aux tours), avant puis après : première forteresse à
+12 s puis 2 s, première tour à 171 s puis 44 s, 11 puis 22 attaques en 3 min.
 
 Retard restant : au plus les 4 s obligatoires entre deux attaques (si une tour vient de partir). Sécurité : si le module
 forteresses est appelé en urgence mais n'attaque rien, l'urgence est ignorée 30 s (pas de boucle sans fin).
@@ -396,6 +408,7 @@ Chaque module ne connaît que l'objet commun `Partage` (`src/tours.py`) :
 | `commandants` | liste des commandants de chaque module lancé (pour trouver les commandants communs) |
 | `routeur` | chaque message de retour d'armée (`cat`) est donné à tous les modules ; seul celui qui a envoyé l'armée le reconnaît |
 | `priorites`, `urgences` | priorité de chaque module ; « j'ai une attaque à faire tout de suite » (les moins prioritaires s'interrompent) |
+| `relectures` | « je relis mes cibles au démarrage » (forteresses) : les tours attaquent entre deux morceaux au lieu d'attendre la fin |
 | `pause_joueur`, `permis_en_pause` | le joueur joue dans la fenêtre du jeu : `urgence_prioritaire()` répond oui à tous les modules sauf défense et Khan, qui s'arrêtent entre deux actions |
 
 Un commandant peut être dans la liste de plusieurs modules : il ne part qu'avec un seul à la fois. Le lanceur affiche
@@ -407,7 +420,7 @@ réservation dans `docs/module-forteresses.md`.
 Un fichier `src/<nom>.py` qui fournit :
 
 - `LANCEUR_NOM` (ex. `"tours"`), `LANCEUR_ETIQUETTE` (préfixe de la console, ex. `"TOURS"`), `LANCEUR_CLE` (= `NOM_MODULE` de
-  sa classe : sa clé dans `Partage`), `LANCEUR_PRIORITE` (facultatif, 50 par défaut) ; une méthode `urgence()` facultative ;
+  sa classe : sa clé dans `Partage`), `LANCEUR_PRIORITE` (facultatif, 50 par défaut) ; des méthodes facultatives `urgence()` et `relecture_demarrage()` ;
 - `lanceur_config(args, lire, sortie)` → configuration (avant la connexion) ;
 - `lanceur_ressources(cfg, sortie)` → fichiers nécessaires (avant la connexion) ;
 - `async lanceur_demarrer(jeu, cfg, ressources, args, partage, sortie, lire)` → objet avec `cycle()` (renvoie les secondes
@@ -438,7 +451,9 @@ Puis l'ajouter à la liste `MODULES` en haut de `src/bot.py` : il apparaît dans
 
 - Les deux modules ensemble sur une vraie session (testé seulement sur un faux jeu : commandant commun gardé puis utilisé,
   4 s entre attaques de deux modules, retour `cat` donné au bon module, arrêt d'un module sans arrêter l'autre).
-- Première lecture de la carte des forteresses : faite par morceaux de 4 zones (environ 3 s) entre deux attaques ; les tours
+- Première lecture de la carte des forteresses : faite par petits morceaux entre deux attaques ; les tours
   partent entre deux morceaux (testé sur un faux jeu : 7 tours en 27 s pendant la lecture).
 - Priorité des forteresses (interruption des tours, réveil à la seconde) : testée sur un faux jeu (forteresse partie 4,2 s
   après être devenue attaquable au milieu d'une série de tours ; la 2e partie 0,4 s après, avec le commandant gardé).
+- Démarrage plus rapide (23/12) : testé en partie simulée seulement (avec aussi la limite du jour, la pause du joueur, des
+  réponses perdues et le module forteresses qui s'arrête).

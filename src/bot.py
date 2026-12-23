@@ -560,6 +560,16 @@ class PauseJoueur:
         self.sortie("   commandant %d (envoye a la main) : arrive a destination, de nouveau libre dans %s." % (num, duree(tt + 1)))
 
 
+def liberer(e):
+    """23/12 : un module arrete ne garde plus de commandants et ne fait plus attendre les autres (avant : une forteresse libre
+    pouvait faire attendre les tours sans fin alors que le module forteresses etait arrete)."""
+    partage = getattr(e.module, "partage", None)
+    for nom in ("urgences", "relectures", "reservations"):
+        d = getattr(partage, nom, None) or {}
+        for cle in [c for c, f in d.items() if getattr(f, "__self__", None) is e.module]:
+            del d[cle]
+
+
 def _pause_en_panne(pause, ex, sortie):
     """Erreur dans la pause du joueur : Chrome perdu -> relance comme ailleurs ; bug -> la pause s'arrete, pas le bot."""
     if tours.T.connexion_fermee(ex):
@@ -664,6 +674,7 @@ async def ordonnancer(entrees, horloge=time.time, dormir=asyncio.sleep, vivante=
                 texte = ("Chrome n'a pas repondu a temps %d fois de suite (page du jeu bloquee ?). Recharge la page du jeu "
                          "ou relance le bot." % e.lents)
                 e.arrete, e.arrete_t = texte, horloge()
+                liberer(e)
                 sortie("")
                 sortie("[%s] ARRET DE CE MODULE : %s" % (e.etiquette, texte))
                 continue
@@ -685,6 +696,7 @@ async def ordonnancer(entrees, horloge=time.time, dormir=asyncio.sleep, vivante=
             else:
                 texte = "ERREUR INATTENDUE (%s: %s) - envoie ces lignes pour correction :" % (type(ex).__name__, ex)
             e.arrete, e.arrete_t = texte, horloge()
+            liberer(e)
             sortie("")
             sortie("[%s] ARRET DE CE MODULE : %s" % (e.etiquette, texte))
             if not isinstance(ex, ArretModule):
@@ -833,6 +845,8 @@ async def demarrer(jeu, prets, args, sortie=print, lire=None):
         entrees.append(Entree(m.LANCEUR_NOM, m.LANCEUR_ETIQUETTE, module, partage.priorites[m.LANCEUR_CLE], rang))
         if getattr(module, "urgence", None) is not None:
             partage.urgences[m.LANCEUR_CLE] = module.urgence      # les modules moins prioritaires lui laissent la place
+        if getattr(module, "relecture_demarrage", None) is not None:
+            partage.relectures[m.LANCEUR_CLE] = module.relecture_demarrage      # 23/12 : les tours attaquent entre deux morceaux
     if not entrees:
         raise ArretModule("Aucun module n'a pu demarrer (voir les messages ci-dessus) : arret.")
     partage.routeur = routeur_cat(entrees)
