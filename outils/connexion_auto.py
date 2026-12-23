@@ -257,8 +257,9 @@ def chrome_joignable():
 
 # 10/12 : le jeu tourne normalement meme quand son onglet ou sa fenetre est cache (Chrome ralentit sinon les onglets en
 # arriere-plan : le jeu y charge mal). Seulement quand le bot (ou lancer_chrome.bat) ouvre Chrome lui-meme.
+# 23/12 : pas de pages d'accueil de Chrome au tout premier lancement (elles passaient devant le jeu)
 OPTIONS_CHROME = ["--disable-background-timer-throttling", "--disable-backgrounding-occluded-windows",
-                  "--disable-renderer-backgrounding"]
+                  "--disable-renderer-backgrounding", "--no-first-run", "--no-default-browser-check"]
 
 
 def lancer_chrome(url, profil, sortie=print):
@@ -271,11 +272,12 @@ def lancer_chrome(url, profil, sortie=print):
         raise T.ErreurCDP("Chrome est introuvable : lance outils/lancer_chrome.bat puis relance ce script.")
     sortie("Ouverture de Chrome (profil du bot : %s)..." % profil)
     subprocess.Popen([exe, "--remote-debugging-port=9222", "--user-data-dir=" + profil] + OPTIONS_CHROME + [url])
-    for _ in range(60):
+    fin = time.time() + 30
+    while time.time() < fin:
         info = chrome_joignable()
         if info:
             return info
-        time.sleep(0.5)
+        time.sleep(0.1)
     raise T.ErreurCDP("Chrome ne repond pas sur le port 9222 (ferme les autres fenetres Chrome et recommence).")
 
 
@@ -308,9 +310,22 @@ async def js(nav, s, cid, appel):
 # Sur un Chrome neuf, elle peut proposer un autre monde que France : le bot le regle AVANT de taper les identifiants.
 HOTE_JEU = "empire.goodgamestudios.com"
 CLE_DONNEES_JEU = "ggs.gameData_12_1_nc"
+SERVEUR = "-fr1-"                          # monde voulu : France
 INSTANCES_CONNUES = {"-fr1-": 3}           # France (zone EmpireEx_3) : lu sur une vraie session
 FICHIER_MONDE = "monde.json"               # numero du monde appris sur une connexion reussie (remplace la valeur ci-dessus)
-ATTENTE_LLI = 8                            # secondes : apres Entree, le jeu doit avoir envoye sa demande de connexion
+ATTENTE_LLI = 12                           # secondes : apres Entree, le jeu doit avoir envoye sa demande de connexion (vu tout de
+                                           # suite ; ce delai ne sert que si rien ne part)
+ATTENTE_COOKIES = 150                      # secondes : le joueur doit repondre lui-meme a la fenetre des cookies
+ATTENTE_FORMULAIRE = 20                    # secondes : l'ecran de connexion doit repondre aux clics (avant : 1,5 s, puis calibrage)
+# 23/12 : refus du serveur (code du jeu : ce que ca veut dire, quoi faire). Un refus n'est jamais retente tout seul.
+REFUS = {
+    "20": ("mot de passe incorrect", "corrige-le dans la page Compte"),
+    "21": ("pseudo inconnu sur le monde France", "verifie-le dans la page Compte"),
+    "26": ("ce compte n'a pas de chateau sur le monde France", "connecte-toi une fois au jeu a la main"),
+    "27": ("ce compte est banni par le jeu", None),
+    "453": ("trop d'essais de connexion", None),
+}
+REFUS_SANS_MOT_DE_PASSE = ("27", "453")    # session enregistree refusee pour ces raisons : inutile de taper le mot de passe
 
 TAILLE = (1920, 880)            # taille de page IMPOSEE = resolution native du jeu (canvas 1920x878)
 FICHIER_CALIB = "calibrage_connexion.json"
@@ -416,14 +431,14 @@ async def trouver_zone_jeu(nav, attente=60):
         for s, cid in await contextes(nav):
             if await ev(nav, s, cid, "!!document.querySelector('canvas')"):
                 return s, cid
-        await asyncio.sleep(1.5)
+        await asyncio.sleep(0.3)
     return None
 
 
 async def attendre_jeu_charge(nav, sortie, delai=180):
     """Attend que le jeu ait fini de charger (ses champs de saisie existent) ; renvoie (session, contexte)."""
     fin = time.time() + delai
-    dernier = 0
+    dernier = time.time() - 10
     while time.time() < fin:
         zone = await trouver_zone_jeu(nav, attente=6)
         if zone:
@@ -433,7 +448,7 @@ async def attendre_jeu_charge(nav, sortie, delai=180):
         if time.time() - dernier > 15:
             dernier = time.time()
             sortie("   chargement du jeu en cours...")
-        await asyncio.sleep(2)
+        await asyncio.sleep(0.3)
     raise T.ErreurCDP("le jeu n'a pas fini de charger en %d s (connexion Internet lente ?)" % delai)
 
 
@@ -459,6 +474,34 @@ def calib_defaut():
 
 class ErreurCalibrage(T.ErreurCDP):
     """Les positions enregistrees ne correspondent plus a l'ecran : il faut recalibrer."""
+
+
+JS_COOKIES = r"""(() => {
+  const vu = e => !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
+  const non = [document.getElementById('didomi-notice-disagree-button')].concat(Array.from(document.querySelectorAll('button')).filter(
+    e => /^(tout refuser|refuser( tout)?|reject( all)?|decline( all)?)$/i.test((e.innerText || '').trim()))).find(vu);
+  if (non) { non.click(); return 'refuse'; }
+  return vu(document.getElementById('didomi-notice-agree-button')) ? 'ouverte' : null;
+})()"""
+
+
+async def refuser_cookies(nav, page, sortie=print):
+    """23/12 : sur un Chrome neuf, la fenetre des cookies cache tout le jeu : aucun clic n'arrive aux champs, le bot ne pouvait pas
+    se connecter tant que personne n'y repondait. Il clique sur « Refuser », jamais sur « Accepter » : sans bouton « Refuser », il
+    ne clique plus nulle part et attend que le joueur reponde. -> True si la fenetre etait la."""
+    r = await ev(nav, page, None, JS_COOKIES)
+    if r == "ouverte":
+        sortie("ATTENTION : une fenetre de cookies cache le jeu : reponds-y dans la fenetre Chrome du bot (j'attends).")
+        fin = time.time() + ATTENTE_COOKIES
+        while await ev(nav, page, None, JS_COOKIES) == "ouverte":
+            if time.time() > fin:
+                raise ErreurCookies("une fenetre de cookies cache le jeu : reponds-y dans la fenetre Chrome du bot, puis relance.")
+            await asyncio.sleep(1)
+    elif r == "refuse":
+        sortie("Fenetre des cookies : refuses (elle cachait le jeu).")
+    if r:
+        await asyncio.sleep(0.6)
+    return bool(r)
 
 
 async def test_clic(nav, page, s, cid, x, y):
@@ -500,6 +543,7 @@ async def calibrer(nav, page, dossier, sortie=print):
     await appliquer_taille(nav, page)
     s, cid = await attendre_jeu_charge(nav, sortie)
     await asyncio.sleep(3)
+    await refuser_cookies(nav, page, sortie)
     connus = {t["targetId"] for t in (await nav.call("Target.getTargets")).get("targetInfos", [])}
     await capture_page(nav, page, os.path.join(dossier, "etat_page_calibrage.png"), sortie)
     X = TAILLE[0] // 2
@@ -581,6 +625,23 @@ async def calibrer(nav, page, dossier, sortie=print):
     return calib
 
 
+class ErreurRefus(T.ErreurCDP):
+    """Le serveur a refuse la connexion (mot de passe, compte banni, trop d'essais...) : jamais de nouvel essai automatique."""
+
+    def __init__(self, code, attente=None):
+        self.code, self.attente = str(code), attente
+        quoi, faire = REFUS.get(self.code, ("raison inconnue, regarde la fenetre Chrome", None))
+        if attente:
+            m = int(attente) // 60
+            quoi += ", encore %s" % ("%d j %02d h" % (m // 1440, m % 1440 // 60) if m >= 1440 else
+                                     "%d h %02d" % (m // 60, m % 60) if m >= 60 else "%d min" % max(1, m))
+        super().__init__("Le serveur a refuse la connexion : %s (code %s).%s" % (quoi, self.code, " Pour corriger : %s." % faire if faire else ""))
+
+
+class ErreurCookies(T.ErreurCDP):
+    """Une fenetre de cookies sans bouton « Refuser » cache le jeu : seul le joueur peut y repondre."""
+
+
 class ErreurMonde(T.ErreurCDP):
     """Le jeu reste sur un autre monde que celui voulu : inutile de reessayer, il faut le choisir a la main une fois."""
 
@@ -621,6 +682,24 @@ async def noter_instance(nav, page, dossier, serveur):
         pass
 
 
+def js_depart(instance=None):
+    """23/12 : script lance AVANT ceux du jeu a chaque chargement de la page (Page.addScriptToEvaluateOnNewDocument) :
+      - la page garde la liste des sockets du jeu des leur creation (globalThis.__ggeSocks) : le bot trouve celui du jeu tout de
+        suite au lieu de fouiller la memoire de la page (4 s a chaque fois) ;
+      - globalThis.__ggeSession : le jeu a-t-il une session enregistree dans ce Chrome (oui / non seulement, jamais son contenu) ?
+        Sans elle, inutile d'attendre qu'il se connecte tout seul ;
+      - aucune session enregistree : le monde voulu est regle avant le premier chargement (Chrome neuf : le jeu propose un autre
+        monde). Avec une session, le monde du joueur n'est pas touche."""
+    return ("(function(){try{const O=globalThis.WebSocket;if(O&&!globalThis.__ggeSocks){const l=globalThis.__ggeSocks=[];"
+            "globalThis.WebSocket=new Proxy(O,{construct(c,a,n){const s=Reflect.construct(c,a,n);"
+            "try{l.push(s);if(l.length>20)l.shift()}catch(e){}return s}})}}catch(e){}"
+            "try{if(location.hostname!==%s)return;const k=%s;let d=null;try{d=JSON.parse(localStorage.getItem(k)||'null')}catch(e){}"
+            "globalThis.__ggeSession=!!(d&&d.p_username&&d.p_loginToken);const v=%s;"
+            "if(v!==null&&!globalThis.__ggeSession&&(!d||d.instanceId!==v)){if(!d||typeof d!=='object')d={};d.instanceId=v;"
+            "localStorage.setItem(k,JSON.stringify(d))}}catch(e){}})();"
+            % (json.dumps(HOTE_JEU), json.dumps(CLE_DONNEES_JEU), json.dumps(instance)))
+
+
 def js_regler_monde(instance):
     """Script lance AVANT ceux du jeu au chargement de la page : met le monde voulu dans le stockage de la page
     (les autres donnees de la page sont gardees telles quelles)."""
@@ -635,6 +714,7 @@ async def recharger_sur_monde(nav, page, instance):
     ident = (await nav.call("Page.addScriptToEvaluateOnNewDocument", {"source": js_regler_monde(instance)}, page)).get("identifier")
     try:
         await nav.call("Page.reload", {"ignoreCache": False}, page)
+        nav.suivi.nouvelle_page()
         await asyncio.sleep(4)                   # le script a agi au tout debut du chargement
     finally:
         if ident:
@@ -647,7 +727,7 @@ async def recharger_sur_monde(nav, page, instance):
 def monde_de(adr):
     """'wss://ep-live-de1-game.goodgamestudios.com/' -> 'de1' (pour les messages)."""
     import re
-    m = re.search(r"-([a-z]{2,4}\d*)-game\.", adr or "")
+    m = re.search(r"-([a-z]{2,6}\d*)-game\.", adr or "")
     return m.group(1) if m else (adr or "?")
 
 
@@ -656,10 +736,14 @@ async def verifier_monde(nav, jeu, page, serveur, dossier, sortie):
     regle dans la page, qui est rechargee (une fois). Renvoie l'adresse du socket (ou None s'il n'est pas trouve)."""
     if not serveur:
         return None
-    try:
-        adr = await asyncio.wait_for(jeu.connecter(), 40)
-    except (T.ErreurCDP, asyncio.TimeoutError):
-        return None
+    adr = nav.suivi.adresse if nav.suivi.sockets else None      # 23/12 : deja vue pendant l'ecoute de la connexion
+    if not adr:
+        try:
+            adr = await asyncio.wait_for(jeu.connecter(), 40)
+        except T.ConnexionChromePerdue:
+            raise
+        except (T.ErreurCDP, asyncio.TimeoutError):
+            return None
     if serveur in adr:
         return adr
     instance = lire_instance(dossier, serveur)
@@ -686,6 +770,51 @@ async def verifier_monde(nav, jeu, page, serveur, dossier, sortie):
                       "choisis le monde France dans la liste, puis relance le bot." % monde_de(adr))
 
 
+async def ouvrir_formulaire(nav, page, s, cid, calib, sortie, delai=ATTENTE_FORMULAIRE):
+    """Affiche l'ecran de CONNEXION (la page s'ouvre sur l'inscription) et verifie que son champ pseudo repond.
+    23/12 : juste apres le chargement, le jeu ne prend pas toujours le premier clic. Avant, un seul clic rate lancait le calibrage
+    complet (vu : 6 min au lieu de 45 s). Maintenant on regarde quel ecran repond et on reclique au besoin, `delai` s au plus.
+    Le lien n'est reclique que si l'INSCRIPTION repond encore (ou si plus rien ne repond) : sur l'ecran de connexion, un lien au
+    meme endroit ramene a l'inscription."""
+    x, y, id_pseudo = calib["pseudo"]
+    fin, dernier_clic, r = time.time() + delai, 0, None
+    while time.time() < fin:
+        r = await test_clic(nav, page, s, cid, x, y)
+        if r and r[0] == id_pseudo:
+            return
+        if not r and await refuser_cookies(nav, page, sortie):
+            continue
+        if time.time() - dernier_clic > (1.2 if r else 4):
+            if not calib.get("connexion"):
+                raise ErreurCalibrage("lien « Connexion ! » inconnu")
+            sortie("   clic sur « Connexion ! » (%s, %s)" % tuple(calib["connexion"]))
+            await clic(nav, page, *calib["connexion"])
+            dernier_clic = time.time()
+        await asyncio.sleep(0.25)
+    raise ErreurCalibrage("le champ pseudo n'a pas pris le focus (attendu %s, obtenu %s)" % (id_pseudo, r))
+
+
+async def remplir(nav, page, s, cid, nom, champ, valeur, sortie, essais=4):
+    """Clique dans le champ (plusieurs fois s'il le faut) et tape la valeur ; verifie sa longueur (jamais affichee)."""
+    x, y, ident = champ
+    for n in range(essais):
+        r = await test_clic(nav, page, s, cid, x, y)
+        if r and r[0] == ident:
+            break
+        await asyncio.sleep(0.4)
+    else:
+        raise ErreurCalibrage("le champ %s n'a pas pris le focus (attendu %s, obtenu %s)" % (nom, ident, r))
+    lire = "document.getElementById(%s).value.length" % json.dumps(ident)
+    if await ev(nav, s, cid, lire):                   # deja rempli (pseudo retenu par le jeu) : on remplace
+        await ev(nav, s, cid, "document.getElementById(%s).select()" % json.dumps(ident))
+    await taper(nav, page, valeur)
+    longueur = await ev(nav, s, cid, lire)
+    sortie("   champ %s : %s caracteres saisis" % (nom, longueur))
+    if longueur != len(valeur):
+        raise T.ErreurCDP("la saisie dans le champ %s n'a pas ete prise en compte" % nom)
+    await asyncio.sleep(0.5)
+
+
 async def connexion_canevas(nav, jeu, page, pseudo, mdp, calib, sortie, delai_jeu, serveur=None, dossier=None):
     """Formulaire dessine dans le jeu : vrais clics (page a taille fixe, positions calibrees) + vraie frappe."""
     s, cid = await attendre_jeu_charge(nav, sortie)
@@ -693,16 +822,14 @@ async def connexion_canevas(nav, jeu, page, pseudo, mdp, calib, sortie, delai_je
     adr = await verifier_monde(nav, jeu, page, serveur, dossier, sortie)    # AVANT de taper quoi que ce soit
     if adr:
         s, cid = await attendre_jeu_charge(nav, sortie)      # (page rechargee si le monde a ete change)
-    await asyncio.sleep(1)
-    # le socket a deja ete accroche au debut (connexion) : on ne refait la recherche, longue, que s'il le faut
-    accroche = jeu.session is not None
-    if not accroche:
+    if jeu.session is None:
         try:
             await asyncio.wait_for(jeu.connecter(), 40)
-            accroche = True
+        except T.ConnexionChromePerdue:
+            raise
         except (T.ErreurCDP, asyncio.TimeoutError):
             pass
-    sortie("   socket du jeu %s." % ("accroche" if accroche else "NON trouve (je continue quand meme)"))
+    sortie("   socket du jeu %s." % ("accroche" if jeu.session is not None else "NON trouve (je continue quand meme)"))
     champs_dom = await ev(nav, s, cid, "Array.from(document.querySelectorAll('input')).filter(e => /^txt_input_\\d+$/.test(e.id)).map(e => [e.id, e.type])") or []
     calib = json.loads(json.dumps(calib))
     for cle, type_champ in (("pseudo", "text"), ("mdp", "password")):
@@ -711,63 +838,65 @@ async def connexion_canevas(nav, jeu, page, pseudo, mdp, calib, sortie, delai_je
             if not ids:
                 raise ErreurCalibrage("champs de saisie du jeu introuvables")
             calib[cle][2] = ids[-1]          # l'ecran de connexion porte les plus grands numeros
-    x, y, id_pseudo = calib["pseudo"]
-    r = await test_clic(nav, page, s, cid, x, y)
-    sortie("   test du champ pseudo : %s" % (r[0] if r else "aucun champ actif"))
-    if not r or r[0] != id_pseudo:                # on est encore sur l'inscription (ou le calibrage est obsolete)
-        if not calib.get("connexion"):
-            raise ErreurCalibrage("lien « Connexion ! » inconnu")
-        lx, ly = calib["connexion"]
-        sortie("   clic sur « Connexion ! » (%s, %s)" % (lx, ly))
-        await clic(nav, page, lx, ly)
-        await asyncio.sleep(1.5)
-    for nom, (x, y, ident), valeur in (("pseudo", calib["pseudo"], pseudo), ("mot de passe", calib["mdp"], mdp)):
-        r = await test_clic(nav, page, s, cid, x, y)
-        if not r or r[0] != ident:
-            raise ErreurCalibrage("le champ %s n'a pas pris le focus (attendu %s, obtenu %s)" % (nom, ident, r))
-        await taper(nav, page, valeur)
-        longueur = await ev(nav, s, cid, "document.getElementById(%s).value.length" % json.dumps(ident))
-        sortie("   champ %s : %s caracteres saisis" % (nom, longueur))
-        if longueur != len(valeur):
-            raise T.ErreurCDP("la saisie dans le champ %s n'a pas ete prise en compte" % nom)
-        await asyncio.sleep(0.5)
+    await refuser_cookies(nav, page, sortie)
+    await ouvrir_formulaire(nav, page, s, cid, calib, sortie)
+    await remplir(nav, page, s, cid, "pseudo", calib["pseudo"], pseudo, sortie)
+    await remplir(nav, page, s, cid, "mot de passe", calib["mdp"], mdp, sortie)
+    suivi = nav.suivi
+    suivi.oublier_essai()
+    if jeu.session is not None:
+        try:                                          # (memes traces dans la page : reponse d'un essai precedent)
+            await jeu._eval("globalThis.__ggeLli=null;globalThis.__ggeLliEnvoye=null")
+        except (T.ErreurCDP, asyncio.TimeoutError) as e:
+            if isinstance(e, T.ConnexionChromePerdue):
+                raise
     await entree(nav, page)
     sortie("Validation envoyee (touche Entree).")
-    debut = time.time()
-    fin = debut + delai_jeu
-    while time.time() < fin:
-        if accroche and time.time() - debut > ATTENTE_LLI and jeu.session is not None:
+    return await attendre_reponse(nav, jeu, delai_jeu)
+
+
+async def attendre_reponse(nav, jeu, delai):
+    """Apres la validation : reponse du serveur, vue des qu'elle arrive (23/12 : avant, un regard toutes les 2 s et une recherche du
+    socket de 4 s). Chrome ne montre pas les messages : traces laissees dans la page (jeu.est_connecte, code_login), comme avant."""
+    suivi, debut, parti = nav.suivi, time.time(), False
+    while time.time() < debut + delai:
+        if nav.fermee:
+            raise T.ConnexionChromePerdue("connexion a Chrome fermee (%s)" % nav.fermee)
+        code = suivi.code
+        parti = parti or suivi.demande is not None
+        if code is None and not suivi.sockets:
             try:
-                parti = await jeu.lli_envoye() or await jeu.est_connecte() or (await jeu.code_login()) is not None
-            except T.ErreurCDP:
-                parti = True                      # page en train de changer : on ne conclut rien
-            if not parti:                         # le jeu n'a rien envoye : la validation n'a pas pris, inutile d'attendre
-                raise T.ErreurCDP("la validation (touche Entree) n'a pas ete prise en compte par le jeu")
-            accroche = False                      # demande partie : on attend la reponse du serveur
-        try:
-            if jeu.session is None:
-                await asyncio.wait_for(jeu.connecter(), 40)
-            code = await jeu.code_login()
-            if code is not None and code != "0":
-                raise T.ErreurCDP("Le serveur a refuse la connexion (code %s) : pseudo ou mot de passe incorrect ?" % code)
-            if await jeu.est_connecte():
-                return await jeu.connecter()
-        except asyncio.TimeoutError:
-            jeu.session = None
-        except T.ErreurCDP as e:
-            if "refuse" in str(e):
+                if jeu.session is None:
+                    await asyncio.wait_for(jeu.connecter(), 40)
+                code = await jeu.code_login()
+                if code is None and await jeu.est_connecte():
+                    code = "0"
+                parti = parti or await jeu.lli_envoye()
+            except T.ConnexionChromePerdue:
                 raise
-            jeu.session = None                   # contexte disparu : on recherchera le socket
-        await asyncio.sleep(2)
+            except (T.ErreurCDP, asyncio.TimeoutError):
+                jeu.session, parti = None, True       # page en train de changer : on ne conclut rien
+        if code is not None:
+            if code != "0":
+                raise ErreurRefus(code, suivi.attente)
+            return suivi.adresse or await jeu.connecter()
+        if not parti and time.time() - debut > ATTENTE_LLI:      # le jeu n'a rien envoye : la validation n'a pas pris
+            raise T.ErreurCDP("la validation (touche Entree) n'a pas ete prise en compte par le jeu")
+        await suivi.attendre(0.5)
     raise T.ErreurCDP("Pas de reponse du serveur a la connexion : la touche Entree n'a peut-etre pas valide. "
                       "Regarde la fenetre Chrome.")
 
 
 async def session_page(nav):
-    """Onglet du jeu (10/12 : celui de goodgamestudios d'abord, pas le premier onglet venu), sinon le premier onglet."""
+    """Onglet du jeu (10/12 : celui de goodgamestudios d'abord, pas le premier onglet venu), sinon un onglet vide, sinon le premier."""
     pages = [s for s in await nav.sessions() if nav.infos.get(s, ("",))[0] == "page"]
     jeu = [s for s in pages if "goodgamestudios" in nav.infos.get(s, ("", ""))[1]]
-    return (jeu or pages or [None])[0]
+    vides = [s for s in pages if adresse_vide(nav.infos.get(s, ("", ""))[1])]
+    return (jeu or vides or pages or [None])[0]
+
+
+def adresse_vide(url):
+    return str(url or "") in ("", "about:blank", "chrome://newtab/", "chrome://new-tab-page/")
 
 
 async def premier_plan(nav, page, id_onglet):
@@ -846,24 +975,25 @@ async def diagnostic(nav, dossier, sortie=print):
 
 
 async def connexion(nav, jeu, pseudo, mdp, sortie=print, delai_formulaire=90, delai_jeu=150, dossier_diag=None,
-                    serveur='-fr1-', calibrage=None, canevas=False, dossier_calib=None, recalibrer=False, recharger=False, deja_verifie=False):
+                    serveur=SERVEUR, calibrage=None, canevas=False, dossier_calib=None, recalibrer=False, recharger=False, deja_verifie=False,
+                    page=None):
     """Remplit le formulaire et attend que le socket du jeu soit ouvert. Renvoie l'adresse du socket."""
-    page = await session_page(nav)
+    page = page or await session_page(nav)
     if not page:
         raise T.ErreurCDP("Aucun onglet trouve dans le Chrome du bot.")
     await nav.call("Page.bringToFront", {}, page)
 
-    # 1) deja connecte ? (socket du jeu deja ouvert)
+    # 1) deja connecte ? (socket du jeu deja ouvert) ; deja_verifie : la reprise de session vient de regarder
     try:
-        adr = await jeu.connecter()
-        # un socket ouvert ne prouve rien : la page de login en ouvre un avant la connexion
-        for i in range(1 if deja_verifie else 8):   # session deja ouverte ? (sinon on se connecte : plus rapide que d'attendre un nch)
-            if await jeu.est_connecte():
-                sortie("Deja connecte au jeu : %s" % adr)
-                return adr
-            if not deja_verifie:
+        if not deja_verifie:
+            adr = await jeu.connecter()
+            # un socket ouvert ne prouve rien : la page de login en ouvre un avant la connexion
+            for i in range(8):                      # session deja ouverte ? (sinon on se connecte : plus rapide que d'attendre un nch)
+                if await jeu.est_connecte():
+                    sortie("Deja connecte au jeu : %s" % adr)
+                    return adr
                 await asyncio.sleep(1)
-        sortie("Socket ouvert mais pas encore de connexion (page de login) : je remplis le formulaire.")
+            sortie("Socket ouvert mais pas encore de connexion (page de login) : je remplis le formulaire.")
     except T.ErreurCDP:
         pass
 
@@ -872,6 +1002,7 @@ async def connexion(nav, jeu, pseudo, mdp, sortie=print, delai_formulaire=90, de
         if recharger:
             sortie("Rechargement de la page du jeu (pour fermer toute fenetre restee ouverte)...")
             await nav.call("Page.reload", {"ignoreCache": False}, page)
+            nav.suivi.nouvelle_page()
             jeu.session = None
             await asyncio.sleep(2)               # ensuite : on attend que le jeu soit charge (verifie chaque seconde), pas plus
         if recalibrer:

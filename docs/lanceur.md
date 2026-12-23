@@ -24,14 +24,20 @@ deux `.bat` en même temps : le deuxième couperait la session du premier.
 
 1. **Avant la connexion** : choix des modules (gardé dans `config.json`, rubrique `"lanceur"`), puis, pour chaque module
    choisi, sa configuration habituelle (rubrique `"tours"`, `"forteresses"` : Entrée = on reprend) et ses fichiers.
-2. **Connexion** au compte (une seule fois). D'abord la session déjà enregistrée dans le Chrome du bot (60 s), sinon le
-   mot de passe. 04/12, page du jeu lente : si elle charge encore au bout des 60 s, ou vient juste de finir de charger, le
-   bot attend encore (jusqu'à 4 min en tout) au lieu de passer au mot de passe, car la session reprend souvent toute seule
-   une fois la page chargée (console : `la page du jeu charge encore : j'attends encore...`). Le mot de passe est tapé
-   seulement quand l'écran de connexion est affiché et que le jeu ne se connecte pas. Pendant la connexion avec le mot de
-   passe, le bot regarde aussi toutes les 3 s si le jeu s'est connecté tout seul entre-temps : il arrête alors l'essai et
-   continue tout de suite (`le jeu s'est connecte tout seul pendant ce temps...`), au lieu d'attendre la fin de l'essai
-   (3 min 20) puis de recharger la page.
+2. **Connexion** au compte (une seule fois). Le bot ouvre Chrome sur une page vide, se met à l'écoute, puis charge le jeu.
+   23/12 : il lit la réponse du serveur dès qu'elle arrive. Avant, il cherchait la connexion du jeu dans toute la mémoire de la
+   page (4 s à chaque fois) et ne regardait que toutes les 2 s. Mesuré sur un faux jeu : 26 s → 7 s avec le mot de passe.
+   - **Session enregistrée ou mot de passe ?** La page dit si le jeu a gardé une session (oui / non, jamais son contenu).
+     Oui : le jeu se connecte tout seul. Non, ou session refusée : le mot de passe est tapé dès que l'écran de connexion est
+     prêt. Pendant ce temps, si le jeu se connecte tout seul (page lente), le bot continue tout de suite.
+   - **Clic pas pris** : juste après le chargement, le jeu rate parfois le clic sur « Connexion ! ». Le bot reclique (20 s au
+     plus) avant de lancer le calibrage complet (avant : calibrage au premier clic raté, jusqu'à 6 min).
+   - **Fenêtre des cookies** (Chrome neuf) : elle cache le jeu. Le bot clique sur « Refuser », jamais sur « Accepter ». Sans
+     bouton « Refuser », il ne clique nulle part et attend ta réponse (2 min 30).
+   - **Page lente** : attente jusqu'à 4 min, page rechargée au bout de 60 s puis de 150 s.
+   - **Refus du serveur** (mot de passe, pseudo inconnu, compte banni, trop d'essais) : dit en clair, avec le temps qui reste si
+     le jeu le donne. Jamais retenté tout seul.
+   - **Arrêter** marche aussi pendant la connexion. Chrome fermé pendant la connexion : vu tout de suite (avant : 4 min).
 3. **Démarrage de chaque module** : châteaux, présélections, cheval ; pour les forteresses, lecture de la carte.
    Les lignes de chaque module sont précédées de son nom : `[TOURS] ...`, `[FORT] ...`.
    **Commandants pas débloqués** (18/12) : on peut choisir les numéros 1 à 50 (35 au départ, jusqu'à 50 avec une recherche du
@@ -60,16 +66,21 @@ deux `.bat` en même temps : le deuxième couperait la session du premier.
    `COUPURE DE LA CONNEXION INTERNET`. Avant, le 04/12 : tours, forteresses et matériaux s'étaient arrêtés sur
    `ConnectionClosedError` à 06:53, le PC est resté muet 9 minutes (veille ?), la coupure n'a été vue qu'à 07:02, et
    ces trois modules, arrêtés « bien avant la coupure », n'ont pas été relancés.
+   23/12, **page du jeu bloquée** : Chrome marche mais la page ne répond plus du tout (3 essais de suite). Le bot la ferme, en ouvre
+   une neuve et relance les modules (`PAGE DU JEU BLOQUEE a ...`), au lieu de s'arrêter. Pendant un long passage d'un module, la
+   connexion est vérifiée toutes les 10 s (avant : 2 min), et un arrêt demandé laisse 15 s au passage pour finir. Quand le jeu
+   ferme la connexion alors qu'internet marche, l'heure et le code donné par le serveur sont dans le journal.
 8. **Onglet du jeu au premier plan** (10/12) : au lancement et à chaque relance, le bot prend l'onglet du jeu (celui de
    goodgamestudios, pas le premier onglet venu) et le met au premier plan comme un clic dessus, **avant** de le
    recharger : fenêtre de Chrome ressortie si elle était réduite, onglet réveillé s'il était en veille. En arrière-plan,
-   Chrome ralentit l'onglet et le jeu chargeait mal (relance du 10/12 à 03:32 ratée). Console : `onglet du jeu mis au
-   premier plan pour qu'il charge bien`. Tu peux changer d'onglet une fois le bot prêt. Quand le bot (ou
+   Chrome ralentit l'onglet et le jeu chargeait mal (relance du 10/12 à 03:32 ratée). Tu peux changer d'onglet une fois le bot
+   prêt. Un onglet que tu as ouvert sur un autre site n'est jamais remplacé. Quand le bot (ou
    `lancer_chrome.bat`) ouvre Chrome lui-même, il ajoute `--disable-background-timer-throttling
    --disable-backgrounding-occluded-windows --disable-renderer-backgrounding` : le jeu tourne normalement même caché
    (seulement si Chrome n'était pas déjà ouvert).
    - un onglet qui ne répond pas en 8 s (onglet en veille) est laissé de côté au lieu d'arrêter le bot (avant :
      `ERREUR INATTENDUE (TimeoutError)` dans `sessions` / `Runtime.enable`) ;
+   - 23/12 : l'onglet du jeu lui-même ne répond pas en 6 s (page figée) : il est fermé et un onglet neuf le remplace ;
    - une relance qui échoue alors qu'internet marche (Chrome lent, onglet qui ne répond pas) est réessayée 30 s après,
      3 fois de suite au plus (`La reconnexion n'a pas abouti (...) : nouvel essai dans 30 s (1/3).`) ; jamais pour un mot
      de passe refusé ou un mauvais monde.
@@ -193,7 +204,7 @@ adresses seulement (`connexion_auto.DOMAINES_PUB`) ; Chrome les met en attente e
 - Seulement l'onglet du jeu, et seulement quand le bot y est attaché : bot arrêté = pubs de retour.
 - Case « Bloquer les pubs dans l'onglet du jeu » (tableau de bord, cochée par défaut) ; décochée : `--sans-bloqueur-pub`.
   À décocher si une page du jeu ne s'affiche plus.
-- Console : `bloqueur de pub actif dans l'onglet du jeu (...)`, ou `bloqueur de pub pas active (Chrome a refuse) : le jeu
+- Console, seulement si Chrome refuse : `bloqueur de pub pas active (Chrome a refuse) : le jeu
   marche quand meme, avec les pubs.`
 - Si une régie change d'adresse, l'ajouter à `DOMAINES_PUB`.
 

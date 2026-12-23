@@ -22,6 +22,10 @@ from session import SessionBot, RACINE, T  # noqa: E402
 CONFIG = os.path.join(RACINE, "config.json")
 
 
+class PageMuette(T.ConnexionChromePerdue):
+    """23/12 : Chrome marche mais la page du jeu ne repond plus du tout : elle est rouverte et les modules sont relances."""
+
+
 def lire_pseudo(arg):
     if arg:
         return arg
@@ -88,8 +92,9 @@ async def principal(args):
 
 
 async def _vivante(jeu, essais=3, pause=5):
-    """True si le WebSocket du jeu est ouvert. Chrome qui tarde a repondre (page du jeu occupee quelques secondes) n'est pas
-    une connexion perdue : on reessaie ; False seulement si le jeu dit que le socket est ferme ou si Chrome reste muet."""
+    """True si le WebSocket du jeu est ouvert, False si le jeu dit qu'il est ferme. Chrome qui tarde a repondre (page du jeu
+    occupee quelques secondes) n'est pas une connexion perdue : on reessaie. 23/12 : page toujours muette ensuite = page du jeu
+    bloquee, pas un joueur qui se connecte : PageMuette (le bot recharge le jeu et relance les modules, au lieu de s'arreter)."""
     for n in range(essais):
         try:
             r = await jeu._eval("(globalThis.__ggeSock && globalThis.__ggeSock.readyState)===1")
@@ -101,7 +106,7 @@ async def _vivante(jeu, essais=3, pause=5):
             raise                                     # 04/12 : connexion a Chrome perdue -> reconnexion de tout le bot
         except Exception:
             return False
-    return False
+    raise PageMuette("la page du jeu ne repond plus")
 
 
 if __name__ == "__main__":
