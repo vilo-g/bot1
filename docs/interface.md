@@ -30,11 +30,20 @@ est posé sur `<html>` (`data-style`, `data-couleur`) avant l'affichage. Un styl
 (couleurs, `--rk` = arrondis, `--rond`) : **une nouvelle couleur de la page doit passer par une variable**, sinon elle sera
 illisible dans un des styles clairs.
 
-**Image de fond** (23/12), dans la même fenêtre : **Paysage du style** (choix de départ, un paysage dessiné par style), **Sans image**
-(la page unie d'avant) ou **Mon image** (JPG ou PNG du PC). Ton image est réduite à 1920 pixels et reste dans le navigateur
-(`localStorage`, clé `gge-fond`) : jamais dans `config.json`, jamais publiée. Les paysages sont dessinés par le code (`dessinerFond`,
-en SVG) : aucun fichier image à télécharger. Avec une image, les cartes sont un peu transparentes ; un texte posé **hors d'une carte**
+**Image de fond** (23/12), dans la même fenêtre : **Paysages du bot** (choix de départ), **Sans image** (la page unie d'avant) ou
+**Mon image** (JPG ou PNG du PC). Ton image est réduite à 1920 pixels et reste dans le navigateur (`localStorage`, clé `gge-fond`) :
+jamais dans `config.json`, jamais publiée. Avec une image, les cartes sont un peu transparentes ; un texte posé **hors d'une carte**
 doit avoir son propre fond, sinon il serait illisible sur le paysage.
+
+**Paysages animés** : une scène par module (14 en tout), dans les couleurs du style choisi. Elle change avec la page ; pour Événements,
+elle suit l'événement activé ; tableau de bord, compte et journal montrent le château, « Khan en direct » montre le Khan. La case
+**Animer le paysage** arrête tout mouvement. Les animations s'arrêtent aussi quand une fenêtre est ouverte par-dessus (sauf celle des
+styles) et si Windows demande moins d'animations. Mesuré le 23/12 : environ 3 % du processeur (16 cœurs), 0 % sans animation.
+
+Dans `src/interface.html`, tout est dans `PAYSAGES` (aucun fichier image) : `PAL` = les couleurs de chaque style, `SCENES` = les scènes,
+`CSS` = les mouvements. `F(...)` dessine une couche fixe, `Z(...)` un petit morceau qui bouge : **ne faire bouger que des `Z`** (position,
+rotation, transparence), jamais une couche entière redessinée, sinon le PC rame. Le sujet se met à droite (x de 1100 à 1600 sur 1600) :
+le reste est caché par les cartes. `sceneDe(page)` choisit la scène, `majFond()` l'affiche.
 
 ## Fenêtre « Bon à savoir » (18/12)
 
