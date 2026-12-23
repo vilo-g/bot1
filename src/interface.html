@@ -7,7 +7,8 @@
 <script>
 /* style choisi (tableau de bord), posé avant l'affichage : pas d'éclair de l'ancien style */
 try{ const s = JSON.parse(localStorage.getItem("gge-style") || "{}");
-  if(["clair","bois","glacier","braise"].includes(s.id)){ document.documentElement.dataset.style = s.id; if([1,2].includes(s.couleur)) document.documentElement.dataset.couleur = s.couleur; } }catch(e){}
+  if(["clair","bois","glacier","braise"].includes(s.id)){ document.documentElement.dataset.style = s.id; if([1,2].includes(s.couleur)) document.documentElement.dataset.couleur = s.couleur; }
+  if(s.fond !== "sans") document.documentElement.dataset.fond = s.fond === "perso" ? "perso" : "image"; }catch(e){ document.documentElement.dataset.fond = "image"; }
 </script>
 <style>
 :root,[data-style=base]{
@@ -567,7 +568,7 @@ body.sans-defilement{overflow:hidden}
   --nav:#1b0f0c;--tete:#130b0a;--cadre:#2c1a15;--schema:dark;--journal:#0f0807;--rk:0;--rond:0;--r:0px}
 [data-style=braise][data-couleur="1"]{--accent:#ff6275;--sur:#33040b}[data-style=braise][data-couleur="2"]{--accent:#f5c042;--sur:#2e2000}
 /* formes communes */
-:root[data-style] *{scrollbar-color:var(--line2) transparent}
+:root *{scrollbar-color:var(--line2) transparent}
 :root[data-style] .tuile :is(.court,.plus){color:#f0e0bb}:root[data-style] .tuile .qte{color:#fff}:root[data-style] .tuile.manque{border-color:#ff8e7e}:root[data-style] .tuile.manque .qte{color:#ffab9f}
 :root[data-style] .segment.cotes button.on .coche{background:none;border-color:var(--sur);display:grid;place-items:center}:root[data-style] .segment.cotes button.on .coche::after{content:"";width:6px;height:3px;border:solid var(--sur);border-width:0 0 1.8px 1.8px;transform:translateY(-1px) rotate(-45deg)}
 /* Clair et net */
@@ -609,9 +610,21 @@ body.sans-defilement{overflow:hidden}
 .mini-style[data-style=braise]{flex-direction:column}.mini-style[data-style=braise] .mn{width:auto;grid-auto-flow:column;grid-auto-columns:1fr;padding:6px 8px;border-right:0;border-bottom:2px solid var(--accent)}.mini-style[data-style=braise] .mc{clip-path:polygon(0 0,calc(100% - 10px) 0,100% 10px,100% 100%,0 100%);border-width:0 0 0 3px;border-color:var(--accent);margin:7px 9px;padding:7px 9px;gap:5px}
 .couleurs-style{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin-top:16px;min-height:34px;color:var(--muted);font-size:13px}
 .couleur-style{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;gap:8px;padding:5px 12px 5px 6px;border:1px solid var(--line2);border-radius:99px;color:var(--text)}.couleur-style i{width:20px;height:20px;border-radius:50%}.couleur-style[aria-pressed=true]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+/* ---------- image de fond (23/12) : posée sur <html> (data-fond = image ou perso ; rien = sans image). Les cartes laissent un peu voir l'image ; ce qui est écrit hors d'une carte a son propre fond */
+#fond-page{position:fixed;inset:0;z-index:-1;display:none;background:var(--bg) right top/cover no-repeat}
+:root[data-fond] #fond-page{display:block}:root[data-fond=perso] #fond-page{background-position:center}
+:root[data-fond]{--fd-nav:linear-gradient(180deg,rgba(18,23,34,.9),rgba(15,19,27,.9));--fd-tete:rgba(18,23,32,.88)}
+:root[data-fond][data-style]{--fd-nav:color-mix(in srgb,var(--nav) 90%,transparent);--fd-tete:color-mix(in srgb,var(--tete) 88%,transparent)}
+:root[data-fond] nav{background:var(--fd-nav)}:root[data-fond] header{background:var(--fd-tete)}
+:root[data-fond] .carte{background:color-mix(in srgb,var(--panel) 92%,transparent)}:root[data-fond=perso] .carte{background:color-mix(in srgb,var(--panel) 95%,transparent)}:root[data-fond] .journal-page{background:color-mix(in srgb,var(--journal) 93%,transparent);height:calc(100vh - 236px)}:root[data-fond][data-style=braise] .journal-page{height:calc(100vh - 296px)}
+:root[data-fond] :is(.outils-journal,.page>.erreurs:not(:empty)){background:color-mix(in srgb,var(--bg) 90%,transparent);border-radius:calc(12px*var(--rk));padding:12px 16px}:root[data-fond] .page>.erreurs:not(:empty){padding-left:34px}
+:root[data-fond] #page-accueil{padding-top:clamp(96px,19vh,210px)}
+.mini-style{background-position:right top;background-size:cover}:root[data-fond] .mini-style .mc{background:color-mix(in srgb,var(--panel) 90%,transparent)}
+.fond-choix input{display:none}.fond-choix .aide{margin:0;flex-basis:100%}.fond-choix .aide.err{color:var(--errtx)}.fond-choix .couleur-style{padding:7px 14px}
 </style>
 </head>
 <body>
+<div id="fond-page" aria-hidden="true"></div>
 <div class="app" id="app">
   <nav>
     <div class="marque">
@@ -1153,7 +1166,7 @@ function choixCotes(valeur, choisir){
   return el("div",{style:"display:flex;gap:10px;align-items:center;flex-wrap:wrap"}, boite, aide);
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
-const VERSION = "2026-12-22-berimond8";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2026-12-23-deco1";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
 const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null, berimond:null};      // formulaires en cours
 const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false, berimond:false};
@@ -1565,12 +1578,93 @@ const STYLES = [["base","Style de base","Sombre et doré, celui d'origine.",[]],
   ["glacier","Glacier","Bleu nuit, très arrondi, menu en icônes.",[["Glace","#7fd6f7"],["Lavande","#c5b6ff"],["Menthe","#8be8c4"]]],
   ["braise","Braise","Noir et feu, coins coupés, menu en haut.",[["Orange","#ff6a3d"],["Rouge","#ff6275"],["Or","#f5c042"]]]];
 function styleActuel(){ const d = document.documentElement.dataset; return {id: d.style || "base", couleur: +d.couleur || 0}; }
+/* ---- fonds illustrés (23/12) : un paysage dessiné par style, en 1600 x 900, le château à droite (la partie que les cartes ne cachent pas). Dessinés ici : aucune image à charger */
+const dessinerFond = (() => {
+  const P = (d, f, o) => `<path d="${d}" fill="${f}"${o ? ` opacity="${o}"` : ""}/>`, C = (x, y, r, f, o) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${f}"${o ? ` opacity="${o}"` : ""}/>`;
+  const R = (x, y, w, h, f, o) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${f}"${o ? ` opacity="${o}"` : ""}/>`, G = (x, y, k, t) => `<g transform="translate(${x} ${y}) scale(${k})">${t}</g>`;
+  const T = (d, c, l) => `<path d="${d}" fill="none" stroke="${c}" stroke-width="${l}" stroke-linecap="round"/>`;
+  const alea = g => () => (g = g * 16807 % 2147483647) / 2147483647, n1 = v => Math.round(v * 10) / 10;             // tirage toujours pareil : le paysage ne change pas d'une fois à l'autre
+  const ciel = (...c) => `<defs><linearGradient id="c" x1="0" y1="0" x2="0" y2="1">${c.map((x, i) => `<stop offset="${[0, .34, .62][i]}" stop-color="${x}"/>`).join("")}</linearGradient></defs>` + R(0, 0, 1600, 900, "url(#c)");
+  const points = (n, g, y0, y1, r, f) => { const a = alea(g); let s = ""; for(let i = 0; i < n; i++) s += C(Math.round(a() * 1600), Math.round(y0 + a() * (y1 - y0)), n1(r * (.5 + a())), f, n1(.3 + a() * .6)); return s; };
+  // chaîne de montagnes : n sommets, avec la face à l'ombre et, si on veut, la neige
+  const monts = (g, n, y, h, f, ombre, neige) => { const a = alea(g), p = 1600 / n; let d = `M0 ${y}`, plus = "";
+    for(let i = 0; i < n; i++){ const x = i * p, sx = Math.round(x + p * (.36 + a() * .28)), sy = Math.round(y - h * (.55 + a() * .45)), fin = Math.round(y - h * a() * .22), nx = Math.round(x + p);
+      d += `L${sx} ${sy}L${nx} ${fin}`;
+      if(ombre) plus += P(`M${sx} ${sy}L${nx} ${fin}V${y + 40}H${sx - 16}l22 ${-(y + 40 - sy) * .5}z`, ombre, .5);
+      if(neige){ const t = .34, gx = (sx - x) * t, dx = (nx - sx) * t, by = (y - sy) * t, dy = (fin - sy) * t; plus += P(`M${sx} ${sy}l${n1(dx)} ${n1(dy)}l${n1(-dx * .5)} ${n1(-by * .22)}l${n1(-dx * .35)} ${n1(by * .3)}l${n1(-dx * .3)} ${n1(-by * .25)}l${n1(-gx * .35)} ${n1(by * .32)}L${n1(sx - gx)} ${n1(sy + by)}z`, neige, .95); } }
+    return P(d + "V900H0z", f) + plus; };
+  const colline = (y0, y1, y2, y3, f) => P(`M0 ${y0}C420 ${y1} 980 ${y2} 1600 ${y3}V900H0z`, f), butte = (x, y, l, f) => P(`M${x - l} ${y + 190}Q${x - l * .5} ${y} ${x} ${y}T${x + l} ${y + 190}V900H${x - l}z`, f);
+  const creneaux = (x, y, w, f) => { const n = Math.max(3, Math.round(w / 11)), p = w / (2 * n - 1); return Array.from({length:n}, (_, i) => R(n1(x + 2 * i * p), y - 6, n1(p), 7, f)).join(""); };
+  const tour = (x, y, w, h, c, m) => { const t = y - w * 1.25;                     // c = [mur, ombre, fenêtre, toit, drapeau]
+    let s = R(x, y, w, h, c[0]) + P(`M${x + w * .55} ${y}h${w * .45}v${h}h${-w * .45}z`, c[1], .38) + R(x - 2, y, w + 4, 4, c[1], .5);
+    s += P(`M${x - 6} ${y}L${x + w / 2} ${t}L${x + w + 6} ${y}z`, c[3]) + P(`M${x + w / 2} ${t}L${x + w + 6} ${y}h${-w * .45}z`, c[1], .3);
+    if(m) s += R(x + w / 2 - .7, t - 17, 1.5, 19, c[1]) + P(`M${x + w / 2 + .8} ${t - 17}q8 -3 16 2q-6 3 -1 7q-8 -3 -15 1z`, c[4]);
+    for(let i = 0; i < Math.floor(h / 26) - 1; i++) s += `<path d="M${x + w / 2 - 2.4} ${y + 24 + i * 26}v-7a2.400 2.400 0 0 1 4.800 0v7z" fill="${c[2]}"/>` + R(x + 3 + i * 5 % 9, y + 30 + i * 21, 5, 2, c[1], .4);
+    return s; };
+  const chateau = (x, y, k, c) => G(x, y, k, tour(-62, -112, 26, 112, c) + tour(36, -112, 26, 112, c) + tour(-24, -136, 48, 136, c, 1) + tour(-106, -86, 32, 86, c, 1) + tour(74, -86, 32, 86, c, 1)
+    + R(-80, -46, 160, 46, c[0]) + R(-80, -46, 160, 3, c[1], .45) + creneaux(-76, -46, 152, c[0]) + [-58, -40, 38, 56].map(i => R(i, -30, 4, 9, c[2])).join("")
+    + P("M-15 0v-20a15 15 0 0 1 30 0v20z", c[1], .55) + P("M-11 0v-19a11 11 0 0 1 22 0v19z", c[1]) + [-6, 0, 6].map(i => R(i - .6, -26, 1.2, 26, c[0], .5)).join(""));
+  const sapin = (x, y, h, f, o) => P(`M${x} ${y - h}l${n1(h * .2)} ${n1(h * .38)}h${n1(-h * .09)}l${n1(h * .17)} ${n1(h * .32)}h${n1(-h * .1)}l${n1(h * .18)} ${n1(h * .3)}h${n1(-h * .72)}l${n1(h * .18)} ${n1(-h * .3)}h${n1(-h * .1)}l${n1(h * .17)} ${n1(-h * .32)}h${n1(-h * .09)}z`, f)
+    + (o ? P(`M${x} ${y - h}l${n1(h * .2)} ${n1(h * .38)}l${n1(-h * .11)} ${n1(-h * .05)}l${n1(-h * .09)} ${n1(h * .06)}l${n1(-h * .08)} ${n1(-h * .06)}l${n1(-h * .12)} ${n1(h * .05)}z`, o) : "");
+  const foret = (g, n, y, h, f, o) => { const a = alea(g); return Array.from({length:n}, (_, i) => sapin(Math.round((i + a() * .8) * 1600 / n), Math.round(y + a() * 26), Math.round(h * (.65 + a() * .7)), f, o)).join(""); };
+  const nuage = (x, y, k, f, o) => `<g opacity="${o}">${G(x, y, k, C(0, 0, 20, f) + C(24, -9, 26, f) + C(52, -2, 21, f) + R(-10, 0, 72, 19, f) + C(-10, 9, 10, f) + C(63, 8, 11, f))}</g>`;
+  const maison = (x, y, k, mur, toit, f, o) => G(x, y, k, R(-22, -24, 44, 24, mur) + P("M-28 -24L-14 -46H14L28 -24z", toit) + P("M14 -46L28 -24H6z", o, .35) + R(8, -50, 6, 12, o) + R(-4, -14, 8, 14, o) + R(-16, -17, 7, 7, f) + R(10, -17, 7, 7, f));
+  const tente = (x, y, k, c, o, d) => G(x, y, k, P("M-34 0L0 -46L34 0z", c) + P("M0 -46L34 0H12z", o, .35) + P("M-10 0L0 -30L10 0z", o) + R(-.8, -60, 1.6, 15, o) + P("M1 -60l13 4l-13 4z", d));
+  const feu = (x, y, k) => C(x, y - 8 * k, 46 * k, "#ffab4a", .12) + C(x, y - 8 * k, 26 * k, "#ffab4a", .2) + G(x, y, k, P("M-9 0q-6 -12 4 -19q0 7 5 6q-3 -12 5 -18q0 10 7 15t-3 16z", "#ff8a2e") + P("M-4 0q-2 -7 4 -12q4 7 6 12z", "#ffe08a") + R(-13, -1, 26, 4, "#3a2417"));
+  const FONDS = {
+    base:() => ciel("#0a0f20", "#282544", "#6d4537") + points(150, 7, 5, 420, 1.7, "#fff3d6") + C(965, 188, 118, "#f6d58f", .08) + C(965, 188, 88, "#f6d58f", .12) + C(965, 188, 58, "#f6d999") + C(948, 172, 11, "#dcb56c", .7) + C(982, 204, 15, "#dcb56c", .55) + C(972, 160, 6, "#dcb56c", .6)
+      + nuage(1010, 236, 1.7, "#1e2139", .85) + nuage(560, 150, 1.5, "#1e2139", .7) + monts(11, 8, 480, 250, "#2a2c49", "#1c1e36") + monts(29, 11, 550, 170, "#1f2139", "#151729") + colline(560, 480, 620, 540, "#171a2b") + butte(1362, 486, 330, "#12151f")
+      + chateau(1362, 492, 1.9, ["#2d3248", "#0b0d16", "#ffc65c", "#4a333a", "#e3a94e"]) + P("M1340 492h44q34 70 -20 130t30 130t-40 148h-120q70 -80 30 -150t40 -130t36 -128z", "#2a2630") + colline(690, 600, 700, 640, "#0f121b") + foret(5, 24, 716, 92, "#0b0e16")
+      + tente(1240, 786, 1.5, "#5b4636", "#120e10", "#e3a94e") + tente(1500, 800, 1.7, "#4f3f3a", "#120e10", "#e3a94e") + feu(1376, 806, 1.5) + colline(850, 800, 846, 816, "#080a10") + foret(17, 13, 882, 120, "#07090e"),
+    clair:() => ciel("#93c1f3", "#c9e1fb", "#f3f8ff") + C(965, 184, 92, "#fff", .4) + C(965, 184, 58, "#fffbe2") + nuage(1080, 128, 2, "#fff", .95) + nuage(690, 176, 1.6, "#fff", .92) + nuage(380, 122, 2, "#fff", .85) + nuage(1500, 214, 1.4, "#fff", .85)
+      + monts(11, 8, 480, 250, "#b3c9ea", "#93aed6", "#fbfdff") + monts(29, 11, 550, 150, "#9dbcd6", "#86a7c5") + colline(560, 470, 610, 530, "#a3cbac") + butte(1362, 486, 330, "#86b88f") + chateau(1362, 492, 1.9, ["#f1f4fc", "#93a3c6", "#4a5f96", "#3b5bdb", "#e0503f"])
+      + foret(41, 20, 640, 56, "#6fa47c") + colline(650, 580, 690, 610, "#7fb48a") + P("M1336 492h50q20 60 -40 110t10 120q90 70 -20 178h-250q160 -90 110 -180t60 -130t80 -98z", "#8ec5f0") + T("M1352 566q-6 30 -30 52M1316 690q-4 30 -26 52M1236 822q40 -14 62 -38", "#d3eafc", 4)
+      + maison(1492, 700, 1.7, "#fdf4e3", "#d8644f", "#7fa9da", "#5f6f92") + maison(1180, 676, 1.2, "#fdf4e3", "#4f74c9", "#7fa9da", "#5f6f92") + maison(1564, 764, 1.5, "#f7ead2", "#4f74c9", "#7fa9da", "#5f6f92") + P("M1270 756q76 -44 160 0v16h-14q-66 -34 -132 0h-14z", "#c9b79a") + foret(5, 15, 800, 104, "#4c8a62") + colline(846, 800, 850, 812, "#5f9c70") + foret(17, 11, 890, 118, "#3b7752"),
+    bois:() => ciel("#e08a3e", "#f5c06c", "#fce9b6") + C(965, 268, 118, "#fff0b8", .35) + C(965, 268, 82, "#fff5cc") + nuage(1080, 142, 2, "#fbd896", .8) + nuage(620, 170, 1.7, "#fbd896", .75) + nuage(330, 120, 1.6, "#fbd896", .6) + monts(11, 8, 480, 210, "#d8914f", "#b8703a") + monts(29, 11, 556, 150, "#b87236", "#985a29")
+      + colline(570, 490, 620, 540, "#97692c") + butte(1362, 486, 330, "#7b5426") + chateau(1362, 492, 1.9, ["#a56f3e", "#452a14", "#ffe590", "#a8321f", "#f0c04a"]) + P("M1340 492h44q30 66 -24 122t30 130t-30 156h-140q80 -80 40 -156t40 -130t40 -122z", "#d8ad67") + colline(664, 590, 700, 620, "#77622a")
+      + P("M1330 640q-10 40 20 104t-30 156h-140q80 -80 40 -156t54 -104z", "#d8ad67") + P("M1440 654l150 26v44l-190 -30zM1420 716l180 36v44l-216 -42z", "#c79a3f") + T("M1440 668l150 27M1430 684l160 28M1412 732l188 38M1402 748l198 38", "#a67e2e", 3) + maison(1160, 700, 1.7, "#e8cf9a", "#a8321f", "#ffe590", "#5a3819") + maison(1500, 660, 1.2, "#e8cf9a", "#7d3a1c", "#ffe590", "#5a3819")
+      + foret(41, 13, 780, 88, "#5d5522") + colline(850, 796, 850, 812, "#4a441b") + foret(17, 13, 890, 124, "#37350f"),
+    glacier:() => ciel("#051423", "#0f4260", "#4aa3bf") + points(110, 3, 4, 360, 1.6, "#fff") + P("M0 210q300 -130 600 -34t560 -70 440 36v96q-210 -96 -470 -12t-560 50 -570 14z", "#6ff0c8", .24) + P("M0 104q420 130 820 40t780 10v60q-410 -60 -740 38t-860 -58z", "#9fb4ff", .22) + P("M0 300q340 -96 640 -28t960 -96v44q-420 110 -900 66t-700 62z", "#6ff0c8", .14)
+      + monts(11, 8, 490, 270, "#2f7495", "#1d5674", "#ecfaff") + monts(29, 11, 560, 160, "#4a9ab9", "#33809f", "#ecfaff") + colline(580, 500, 630, 550, "#8fcbe0") + butte(1362, 486, 330, "#bfe6f4") + chateau(1362, 492, 1.9, ["#b4e4f5", "#2f7898", "#0f4a68", "#f0fbff", "#35b6ec"]) + colline(660, 590, 700, 630, "#cfecf8")
+      + `<ellipse cx="1400" cy="742" rx="250" ry="44" fill="#7cc4e0"/><ellipse cx="1384" cy="736" rx="200" ry="30" fill="#a9dff0"/>` + T("M1290 740l70 -12l50 14M1420 732l60 12", "#e6f7fe", 3) + foret(41, 18, 700, 74, "#3d8dab", "#eefaff") + tente(1210, 800, 1.6, "#e3f5fc", "#2f7898", "#35b6ec") + colline(840, 790, 850, 806, "#e6f7fe") + foret(17, 12, 890, 130, "#2b7494", "#f6fdff") + points(120, 19, 10, 880, 3, "#fff"),
+    braise:() => ciel("#0e0303", "#48110a", "#b23a1c") + P("M560 620L880 176h150l330 444z", "#2d100c") + P("M955 176h75l330 444H1010l-40 -230z", "#1b0907", .6) + P("M880 176h150l-20 20-26-10-24 16-30-14-26 10z", "#ffb04a") + P("M930 190q-24 90 14 146t-30 164l44 0q30 -100 -4 -162t16 -148zM982 194q60 96 46 162t74 138l30 -8q-66 -76 -56 -146t-62 -150z", "#ff6a2a")
+      + C(955, 150, 80, "#ff8a3d", .22) + nuage(860, 132, 2.7, "#3b1713", .92) + nuage(1000, 104, 2.300, "#4b1e18", .88) + nuage(760, 88, 1.9, "#331411", .8) + monts(23, 10, 560, 190, "#250f0c", "#150806") + colline(590, 510, 640, 560, "#1d0b09") + butte(1362, 486, 330, "#170907") + chateau(1362, 492, 1.9, ["#40201a", "#0c0403", "#ff9a45", "#24100d", "#ff6a3d"])
+      + colline(660, 600, 706, 640, "#160807") + P("M1600 640q-150 16 -200 62t-180 48 -120 90 -200 130h390q20 -140 110 -166t110 -58 90 -34z", "#ff6a2a") + P("M1600 654q-130 18 -176 60t-170 50 -96 78 -100 128h180q20 -146 120 -174t116 -58 126 -40z", "#ffbe5c", .8) + P("M1296 734q70 -50 150 -8v20h-18q-56 -28 -112 10h-20z", "#2a1511")
+      + P("M1500 900l34 -150 26 60 20 -40 20 130zM1040 900l30 -120 22 50 26 -80 34 150z", "#0f0504") + colline(866, 830, 868, 850, "#0b0403") + points(110, 31, 90, 860, 3, "#ffb057")};
+  const faits = {};                                        // chaque paysage est dessiné une seule fois
+  return id => faits[id] || (faits[id] = `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900">${FONDS[id]()}</svg>`)}")`);
+})();
+// « image » = le paysage du style, « sans » = l'interface unie, « perso » = une image du joueur : réduite, gardée dans le navigateur (clé gge-fond), jamais envoyée au bot ni ailleurs
+const lireFondPerso = () => { try{ return localStorage.getItem("gge-fond"); }catch(e){ return null; } };
+const fondActuel = () => document.documentElement.dataset.fond || "sans";
+function garderStyle(){ const s = styleActuel(); try{ localStorage.setItem("gge-style", JSON.stringify({id:s.id, couleur:s.couleur, fond:fondActuel()})); }catch(e){} }
+function mettreFond(genre){
+  const d = document.documentElement.dataset, perso = genre === "perso" ? lireFondPerso() : null;
+  if(genre === "perso" && !perso) genre = "image";
+  if(genre === "sans") delete d.fond; else d.fond = genre;
+  $("#fond-page").style.backgroundImage = genre === "sans" ? "" : perso ? `url("${perso}")` : dessinerFond(styleActuel().id);
+}
+// l'image choisie est ramenée à 1920 pixels au plus, puis enregistrée -> null, ou le message d'erreur
+async function garderFondPerso(fichier){
+  const url = URL.createObjectURL(fichier), img = new Image();
+  try{
+    img.src = url; await img.decode();
+    const k = Math.min(1, 1920 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+    const g = c.getContext("2d"); g.fillStyle = getComputedStyle(document.body).backgroundColor; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+    for(const q of [.85, .7, .5]) try{ localStorage.setItem("gge-fond", c.toDataURL("image/jpeg", q)); return null; }catch(e){}
+    return "Cette image est trop lourde pour ton navigateur : essaie une image plus petite.";
+  }catch(e){ return "Cette image ne s'ouvre pas : choisis un fichier JPG ou PNG."; }
+  finally{ URL.revokeObjectURL(url); }
+}
 function mettreStyle(id, couleur=0){
   const d = document.documentElement.dataset;
   if(id === "base") delete d.style; else d.style = id;
   if(couleur) d.couleur = couleur; else delete d.couleur;
-  try{ localStorage.setItem("gge-style", JSON.stringify({id, couleur})); }catch(e){}
+  if(fondActuel() === "image") mettreFond("image");      // le paysage change avec le style
+  garderStyle();
 }
+mettreFond(fondActuel());
 function ouvrirStyles(){
   const fermer = () => { fond.remove(); document.removeEventListener("keydown", clavier); $("#b-style").focus(); };
   const clavier = e => {
@@ -1580,22 +1674,32 @@ function ouvrirStyles(){
     if(document.activeElement === bout || !fond.contains(document.activeElement)){ e.preventDefault(); (e.shiftKey ? l[l.length - 1] : l[0]).focus(); }
   };
   const croix = el("button",{type:"button", class:"fermer", title:"Fermer", "aria-label":"Fermer", onclick:fermer}, "×");
-  const cartes = el("div",{class:"choix-style"}), couleurs = el("div",{class:"couleurs-style"});
+  const cartes = el("div",{class:"choix-style"}), couleurs = el("div",{class:"couleurs-style"}), fonds = el("div",{class:"couleurs-style fond-choix", role:"group", "aria-label":"Image de fond"});
+  const msgFond = el("p",{class:"aide", role:"status"});
+  const choisirFond = genre => { mettreFond(genre); garderStyle(); msgFond.textContent = ""; dessiner(`[data-fond-choix="${genre}"]`); };
+  const fichier = el("input",{type:"file", accept:"image/*", tabindex:"-1", "aria-hidden":"true", onchange:async () => {
+    const f = fichier.files[0]; fichier.value = ""; if(!f) return;
+    const err = await garderFondPerso(f); if(!fond.isConnected) return;
+    if(!err) choisirFond("perso"); msgFond.textContent = err || ""; msgFond.className = err ? "aide err" : "aide"; }});
   const dessiner = cible => {
     const a = styleActuel(), choix = STYLES.find(s => s[0] === a.id)[3];
     cartes.replaceChildren(...STYLES.map(([id, nom, texte]) => el("button",{type:"button", class:"carte-style", "data-choix":id, "aria-pressed": id === a.id ? "true" : "false",
         onclick:() => { if(id !== styleActuel().id) mettreStyle(id); dessiner(`[data-choix="${id}"]`); }},
-      el("span",{class:"mini-style", "data-style":id, "data-couleur": id === a.id && a.couleur ? String(a.couleur) : null, "aria-hidden":"true"},
+      el("span",{class:"mini-style", style: fondActuel() === "image" ? "background-image:" + dessinerFond(id) : null, "data-style":id, "data-couleur": id === a.id && a.couleur ? String(a.couleur) : null, "aria-hidden":"true"},
         el("span",{class:"mn"}, el("i",{class:"on"}), el("i"), el("i"), el("i")), el("span",{class:"mc"}, el("i"), el("i"), el("u"))),
       el("b",{}, nom), el("small",{}, id === a.id ? "✓ choisi" : texte))));
     couleurs.replaceChildren(...(choix.length ? [el("span",{}, "Couleur"), ...choix.map(([nom, c], i) => el("button",{type:"button", class:"couleur-style", "data-couleur-choix":i, "aria-pressed": i === a.couleur ? "true" : "false",
         onclick:() => { mettreStyle(a.id, i); dessiner(`[data-couleur-choix="${i}"]`); }}, el("i",{style:"background:" + c}), nom))] : [el("span",{}, "Ce style n'a qu'une couleur.")]));
+    const f = fondActuel(), bouton = (genre, texte, action) => el("button",{type:"button", class:"couleur-style", "data-fond-choix":genre, "aria-pressed": genre === f ? "true" : "false", onclick:action}, texte);
+    fonds.replaceChildren(...[el("span",{}, "Image de fond"), bouton("image", "Paysage du style", () => choisirFond("image")), bouton("sans", "Sans image", () => choisirFond("sans")),
+      bouton("perso", "Mon image", () => { if(fondActuel() !== "perso" && lireFondPerso()) choisirFond("perso"); else fichier.click(); }),
+      f === "perso" ? bouton("changer", "Changer d'image", () => fichier.click()) : null, fichier, msgFond].filter(Boolean));
     if(cible) fond.querySelector(cible).focus();
   };
   const fond = el("div",{class:"fond-modal", onclick:e => { if(e.target === fond) fermer(); }},
     el("div",{class:"modal modal-style", role:"dialog", "aria-modal":"true", "aria-label":"Style de l'interface"},
       el("div",{class:"tete-modal"}, el("div",{}, el("h2",{}, "Style de l'interface"),
-        el("p",{class:"aide", style:"margin:2px 0 0"}, "Clique sur un style : il s'applique tout de suite et reste choisi la prochaine fois.")), croix), cartes, couleurs));
+        el("p",{class:"aide", style:"margin:2px 0 0"}, "Clique sur un style : il s'applique tout de suite et reste choisi la prochaine fois.")), croix), cartes, couleurs, fonds));
   dessiner(); document.body.append(fond); document.addEventListener("keydown", clavier); croix.focus();
 }
 $("#b-style").addEventListener("click", ouvrirStyles);
@@ -3155,7 +3259,7 @@ function etatGrilleBe(g){ g = g || {};
 const copieArmeeBe = a => Object.fromEntries(Object.keys(etatArmeeBe()).map(k => [k, copie(a[k])]));
 function etatBerimond(c){ c = copie(c) || {}; const camp = c.camp || {}, r = c.recharge || {}, a = c.attaque || {}, o = a.objectif || {}, d = a.debut || {};
   const tente = o => ({nb: o && o.nb ? String(o.nb) : "", niveau: (o && o.niveau) || 0});
-  return {camp:{actif: !!camp.actif, mode: camp.mode === "dessin" ? "dessin" : "nombre", dessin: camp.dessin || null, tentes: tente(camp.tentes), premium: tente(camp.premium), batiments: {...(camp.batiments || {})}, agrandir: camp.agrandir !== false,
+  return {camp:{actif: !!camp.actif, mode: camp.mode === "dessin" ? "dessin" : "nombre", dessin: camp.dessin || null, tentes: tente(camp.tentes), premium: tente(camp.premium), batiments: {...(camp.batiments || {})}, agrandir: camp.agrandir !== false, decorations: camp.decorations === true,
                 passes: Array.isArray(camp.passes) ? camp.passes : ["MS5","MS4","MS3"]},
     entree:{depart: c.entree ? c.entree.depart : camp.depart || 2},
     recharge:{actif: !!r.actif, depart: r.depart || "principal", soldats: r.soldats || [], seuil: r.seuil != null ? String(r.seuil) : "", passes: Array.isArray(r.passes) ? r.passes : ["MS5","MS4","MS3"], rachat: r.rachat !== false, pain: r.pain || []},
@@ -3663,6 +3767,9 @@ function dessinerBerimond(){
         niveau(nom, c.batiments[nom], v => { if(v) c.batiments[nom] = v; else delete c.batiments[nom]; }, "be-bat-" + nom, "ne pas y toucher"))))));
     lignes.push(el("div",{class:"ligne"}, el("span",{}, "Agrandir le camp"), el("label",{class:"interrupteur"}, el("input",{type:"checkbox", checked:c.agrandir, onchange:e => { c.agrandir = e.target.checked; changer(M); }}), el("i"),
       "Quand il n'y a plus de place, avec du bois et de la pierre (jamais de rubis)")));
+    lignes.push(el("div",{class:"ligne haut"}, el("span",{}, "Décorations"), el("div",{}, el("label",{class:"interrupteur"}, el("input",{type:"checkbox", id:"be-deco", checked:c.decorations, onchange:e => { c.decorations = e.target.checked; changer(M); }}), el("i"),
+      "Remplir la place libre une fois les tentes et les bâtiments construits"),
+      el("p",{class:"aide", style:"margin:8px 0 0"}, "Des drapeaux et des terrains d'entraînement, qui donnent du moral : du bois et de la pierre, jamais de rubis ni de passe-temps. Le bot n'agrandit pas le camp pour eux et ne les enlève pas ensuite : choisis d'abord ton nombre de tentes."))));
     }
     lignes.push(el("div",{class:"ligne"}, el("span",{}, "Passe-temps"), casesPasses(c, info.passes)));
     lignes.push(el("div",{class:"bloc-engins", id:"be-rubis", style:"border-color:var(--accent)"}, el("div",{class:"tete"}, total,

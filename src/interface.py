@@ -52,7 +52,7 @@ DOSSIER_IMAGES = os.path.join(ICI, "images")
 NOMS_UNITES = {215: "Vierge à bouclier", 2069: "Guerrier à arc court relique", 2029: "Guerrier à hache relique",
                6: "Frondeur vétéran", 35: "Lanceur de kunai renégat",
                10: "Horreur mortelle vétéran", 9: "Horreur démoniaque vétéran"}     # noms avec accents pour la page
-VERSION = "2026-12-22-berimond8"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
+VERSION = "2026-12-23-deco1"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
 ETAT_PERIME = 30            # secondes : sans nouvelle du bot depuis plus longtemps, on le considere arrete
 JOURNAUX = {"bot": lambda: bot.FICHIER_CONSOLE, "tours": lambda: tours.FICHIER_JOURNAL,
             "forteresses": lambda: forteresses.FICHIER_JOURNAL}
@@ -682,7 +682,7 @@ def normaliser_berimond(data, ancienne=None):
                 c["batiments"][nom] = _entier(b[nom], NOMS_BATIMENTS_BERIMOND[nom] + " : niveau", 1, len(cat["batiments"][nom]), erreurs)
         if not erreurs and not c["tentes"]["nb"] and not c["premium"]["nb"] and not c["batiments"]:
             erreurs.append("Camp : choisis au moins des tentes ou un bâtiment (ou décoche le camp).")
-        c["agrandir"] = bool(s.get("agrandir"))
+        c["agrandir"], c["decorations"] = bool(s.get("agrandir")), bool(s.get("decorations"))
     if cfg["camp"]["actif"]:
         c.update(passes=passes(s.get("passes"), berimond.PASSES))
         if not erreurs:
