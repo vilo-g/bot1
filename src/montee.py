@@ -516,6 +516,7 @@ class ModuleMontee(tours.ModuleTours):
         """Passe-temps sur le blocage de la tour (les plus longs ou les plus petits d'abord, reglage ordre_passes), jusqu'a ce
         qu'elle soit attaquable a temps pour la prochaine arrivee."""
         ordre = self.cfg.get("ordre_passes", "forts")
+        tours.stock_passes(self.jeu, self.stock, PASSES)
         dispo = {c: PASSES[c] for c in self.cfg["passes"] if c in PASSES and c not in self.passes_vides and self.stock.get(c, 1) > 0}
         utilises, debut = [], self.horloge()
         b0 = self._blocage()
@@ -544,6 +545,8 @@ class ModuleMontee(tours.ModuleTours):
             ai = d.get("AI") if isinstance(d, dict) else None
             if not self._est_la_tour(ai):
                 self.passes_vides.add(code)
+                if rep and rep[1] == tours.CODE_PLUS_DE_PASSE:
+                    tours.noter_passe_vide(self.jeu, self.stock, code)
                 dispo.pop(code, None)
                 self._noter("   passe-temps %s refuse par le jeu (%s) : plus en stock ? Il n'est plus utilise%s."
                             % (NOMS_PASSES[code], "code %s" % rep[1] if rep else "pas de reponse", ", on complete avec les autres" if dispo else ""))

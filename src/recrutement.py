@@ -9,8 +9,14 @@ Regles (demande du 13/11) :
     du plus haut au plus bas) ; un niveau maximum peut etre fixe par type (ex. rester au niveau 10) ;
   - les types sont choisis ROYAUME PAR ROYAUME (ex. seulement des melees aux pics de feu) ; si un type choisi n'est pas
     debloque dans le chateau d'un royaume, c'est une erreur de reglage : RIEN n'est recrute dans ce royaume (message clair) ;
-  - la quantite n'est pas demandee : c'est le maximum par emplacement de la caserne du chateau (items.json : stackSize du
-    batiment, lu dans gca.BD) ; pour l'atelier le bot cherche le maximum accepte et le retient ;
+  - la quantite n'est pas demandee : c'est toujours le maximum d'un emplacement, calcule comme le jeu (23/12) :
+      caserne : stackSize du batiment + objets du chantier poses dans le chateau (stackSize) + abonnement (effet 189) ;
+      atelier : 80, nombre fixe du jeu (UnitProductionConst.TOOLS_LIMIT) ;
+  - 23/12 : RIEN n'est lance sans avoir verifie avant (emplacement libre, niveau debloque, batiment, stock pour un emplacement
+    COMPLET) : aucune demande refusee par le jeu. Un engin sans assez de composants attend, les autres engins choisis continuent
+    a tour de role ; un seul engin choisi : le bot attend le stock ;
+  - les composants sont communs a tout le compte : un emplacement par chateau, dans l'ordre vert, glacier, sables, feu (puis les
+    avant-postes), et on recommence au vert tant qu'il y a du stock et de la place ;
   - une fois la caserne remplie, il demande toujours l'aide de l'alliance (pas pour l'atelier : l'aide n'existe que pour les
     soldats).
 Messages du jeu (capture du 13/11) :
@@ -18,10 +24,11 @@ Messages du jeu (capture du 13/11) :
   spl : {"PS": production en cours ({} = rien), "QS": [emplacements ; "P" present = occupe], "LID": 0 caserne / 1 atelier}
   bup {"LID","WID","AMT","PO":-1,"PWR":0,"SK":73,"SID": royaume,"AID": chateau} -> {"spl": ..., "grc": ..., "gcu": ...}
   ahr {"ID": LID, "T": 6} : demande d'aide a l'alliance pour le recrutement du chateau selectionne
-  sce -> [["CO8", 3319], ["CO3", 6155]] : stock de composants (pousse apres chaque fabrication) ; items.json donne le cout
-         de BASE de chaque engin (costComponent1..8). Le cout REEL depend des bonus du joueur (ex. -25 % : 230 -> 173) et le jeu
-         ne l'envoie pas : le bot le mesure a la baisse du stock apres chaque fabrication (cout exact de l'engin + reduction
-         appliquee aux autres engins) -> il ne lance que ce que le stock permet
+  sce -> [["CO8", 3319], ["CO3", 6155]] : stock de composants (pousse apres chaque fabrication) ; stock complet dans gbd, a la
+         connexion (outils/test_envoi.py, Jeu.monnaie)
+  jaa -> gca.CI [{"OID": batiment, "CIL": [{"CID": objet du chantier, "RS": secondes restantes (objets temporaires)}]}]
+  cout d'un engin (ToolUnitVO.getCost) : pour chaque composant, arrondi(cout de base x (1 - reduction)) ; reduction = somme des
+         offensiveToolsCostsReduction des objets du chantier poses dans CE chateau. Verifie sur une capture : 80 engins, 80 composants
   gpc -> {"A": [{"AID", "KID", "U": {"U": [unites debloquees], "L": [verrouillees]}}]}
 Fete (09/12, option "fete") : la fete accelere le recrutement de TOUT le compte (une seule fete en cours, que l'on prolonge :
   les achats s'empilent, le bot achete des que possible ; le jeu limite le temps cumule et refuse alors l'achat) ;
@@ -40,6 +47,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import materiaux   # noqa: E402
 import tours   # noqa: E402
 from tours import ArretModule, AVANT_POSTES, ROYAUMES, avant_postes, duree, noter_chateaux  # noqa: E402
 
@@ -49,12 +57,18 @@ CASERNE, ATELIER = 0, 1
 NOMS_LIEUX = {CASERNE: "caserne", ATELIER: "atelier de siege"}
 BATIMENT_ITEMS = {CASERNE: "Barracks", ATELIER: "Workshop"}
 CLES = {CASERNE: "soldats", ATELIER: "engins"}
-PILES = (250, 200, 175, 150, 130, 110, 100, 90, 80, 50, 20, 5, 1)   # tailles d'emplacement du jeu, de la plus grande a la plus petite
-HAUT = {CASERNE: 250, ATELIER: 130}        # plus grande taille essayee pour trouver le maximum d'un emplacement
-PLANCHER = {CASERNE: 50, ATELIER: 20}      # taille d'essai quand celle du batiment n'est pas connue
+PLACES_ATELIER = 80                        # engins par emplacement (UnitProductionConst.TOOLS_LIMIT du jeu)
+EFFET_PLACES = 127                         # type d'effet "soldats en plus par emplacement" (abonnement)
+CHATEAU = ("W", "S")                       # payes par le chateau (grc) ; le reste est commun au compte
+ORDRE_ENGINS = (0, 2, 1, 3)                # 23/12 : partage des composants : vert, glacier, sables, feu, puis les avant-postes
+PAS_FONCTIONNEL = (0, 1, 2, 5, 6)          # etats d'un batiment en construction ou en demolition (IsoBuildingStateEnum)
 BONUS_AIDE = 1.2                           # l'aide de l'alliance ajoute 20 % aux soldats d'un emplacement
-CODE_SANS_BATIMENT = 87                    # "Le batiment requis pour ceci n'existe pas" (13/11) : vaut pour CE niveau de soldat
-                                           # (ex. niveau 11 pas debloque), pas forcement pour la caserne -> niveau en dessous
+CODE_SANS_BATIMENT = 87                    # "Le batiment requis pour ceci n'existe pas" (13/11) : vaut pour CE niveau
+CODE_COMPOSANTS = 327                      # NOT_ENOUGH_SPECIAL_CURRENCY
+CODES = {CODE_SANS_BATIMENT: "batiment ou niveau requis absent", 88: "trop d'unites pour un emplacement",
+         CODE_COMPOSANTS: "pas assez de composants"}
+NOMS_MONNAIES = {**{cle: nom for _, cle, nom in materiaux.MATERIAUX.values()}, "C1": "pieces", "C2": "rubis", "W": "bois", "S": "pierre",
+                 "?": "cout inconnu"}
 FETE_DEFAUT = 8                            # 09/12 : fete achetee par defaut (+800 %, 6 h, 150 000 nourriture, niveau 70 et plus)
 FETE_ATTENTE = 900                         # pas achetee (nourriture, production negative) : nouvel essai 15 min apres
 FETE_REFUS = 3600                          # achat refuse par le jeu (limite de temps cumule atteinte ?) : nouvel essai 1 h apres
@@ -62,7 +76,9 @@ MEMOIRE_NIVEAU = 7 * 86400                 # un niveau appris est reessaye plus 
 FICHIER_MEMOIRE = os.path.join(tours.DOSSIER_CAPTURES, "recrutement.json")
 PAUSE = 3600                    # verification de chaque chateau au lancement puis toutes les heures (19/11 : toutes les 5 min,
                                 # c'etait inutile, aucune place ne se libere en 5 min)
-PAUSE_REFUS = 900               # file refusee (ressources, pieces...) : laissee de cote 15 min
+PAUSE_REFUS = 3600              # refus du jeu malgre les verifications : file laissee de cote 1 h
+VEILLE = 60                     # un engin attend des composants : stock regarde toutes les minutes (rien n'est demande au jeu)
+PASSE_MAX = 300                 # passage interrompu (attaque urgente) : au-dela de 5 min, les chateaux sont relus
 TYPE_AIDE = 6                   # ahr T=6 : aide au recrutement
 # noms affiches (interface, journal) ; un type absent garde son nom du jeu
 NOMS = {"MeadRanger": "Valkyrie pisteuse", "MeadShieldMaiden": "Vierge au bouclier", "MeadBow": "Valkyrie franc-tireuse",
@@ -124,33 +140,58 @@ def charger_catalogue(fichier=None):
     return cat
 
 
-def charger_couts(fichier=None):
-    """items.json -> {wodID: {"CO3": 1, "CO8": 1}} : composants necessaires pour fabriquer UN engin."""
+def charger_regles(fichier=None):
+    """23/12 : items.json -> de quoi tout verifier avant de lancer : "couts" {wodID: {monnaie: quantite}}, "piles" {caserne: soldats
+    par emplacement}, "objets" {objet du chantier: (places en plus, % de reduction sur les engins)}, "abonnement" {type: places}."""
     with open(fichier or tours.FICHIER_ITEMS, encoding="utf-8") as f:
-        unites = json.load(f)["units"]
-    res = {}
-    for u in unites:
-        try:
-            c = {"CO" + k[len("costComponent"):]: int(v) for k, v in u.items() if k.startswith("costComponent") and int(v) > 0}
-            if c:
-                res[int(u["wodID"])] = c
-        except (KeyError, TypeError, ValueError):
-            continue
-    return res
+        d = json.load(f)
 
-
-def charger_piles(fichier=None):
-    """items.json -> {wodID du batiment caserne: soldats par emplacement}."""
-    with open(fichier or tours.FICHIER_ITEMS, encoding="utf-8") as f:
-        batiments = json.load(f)["buildings"]
-    res = {}
-    for b in batiments:
+    def entier(v):
         try:
-            if b.get("name") == BATIMENT_ITEMS[CASERNE] and b.get("stackSize"):
-                res[int(b["wodID"])] = int(b["stackSize"])
+            return int(v or 0)
         except (TypeError, ValueError):
-            continue
-    return res
+            return 0
+    cles = {str(c.get("Name")).lower(): c["JSONKey"] for c in d.get("currencies") or [] if c.get("JSONKey")}
+    cles.update({"c1": "C1", "c2": "C2", "wood": "W", "stone": "S"})
+    couts = {}
+    for u in d["units"]:
+        if u.get("name") in BATIMENT_ITEMS.values() and entier(u.get("wodID")):
+            # monnaie inconnue : gardee sous son nom, son stock n'est jamais connu -> jamais lance
+            couts[int(u["wodID"])] = {cles.get(k[4:].lower(), k): entier(v) for k, v in u.items()
+                                      if k.startswith("cost") and entier(v) > 0}
+    piles = {int(b["wodID"]): entier(b["stackSize"]) for b in d["buildings"]
+             if b.get("name") == BATIMENT_ITEMS[CASERNE] and entier(b.get("stackSize"))}
+    objets = {}
+    for o in d.get("constructionItems") or []:
+        bonus = entier(o.get("stackSize")), entier(o.get("offensiveToolsCostsReduction"))
+        if any(bonus):
+            objets[entier(o.get("constructionItemID"))] = bonus
+    effets = {str(e.get("effectID")) for e in d.get("effects") or [] if entier(e.get("effectTypeID")) == EFFET_PLACES}
+    abonnement = {}
+    for b in d.get("subscriptionsBuffs") or []:
+        for e in str(b.get("effects") or "").split(","):
+            num, _, val = e.partition("&")
+            if num.strip() in effets and not b.get("requiredSubscribers"):
+                typ = entier(b.get("subscriptionTypeID"))
+                abonnement[typ] = abonnement.get(typ, 0) + entier(val)
+    return {"couts": couts, "piles": piles, "objets": objets, "abonnement": abonnement}
+
+
+def bonus_objets(chateau, objets):
+    """Reponse jaa -> (soldats en plus par emplacement, % de reduction sur les engins) des objets du chantier poses."""
+    places = reduction = 0
+    for b in (chateau.get("gca") or {}).get("CI") or []:
+        for o in (b.get("CIL") if isinstance(b, dict) else None) or []:
+            if isinstance(o, dict) and (not isinstance(o.get("RS"), (int, float)) or o["RS"] > PASSE_MAX):   # pas sur le point d'expirer
+                p, r = objets.get(o.get("CID"), (0, 0))
+                places, reduction = places + p, reduction + r
+    return places, reduction
+
+
+def prix_engin(base, reduction):
+    """Cout d'UN engin comme le jeu l'arrondit (Math.round) ; les rubis ne sont jamais reduits."""
+    r = min(100, max(0, reduction))
+    return {k: q if k == "C2" else (2 * q * (100 - r) + 100) // 200 for k, q in base.items()}
 
 
 def charger_batiments(fichier=None):
@@ -324,13 +365,15 @@ def resume_config(cfg):
 
 
 def lire_file(spl):
-    """Bloc spl -> (emplacements libres, occupes, quelque chose sans aide demandee). Rien en cours = 1 place de plus."""
+    """Bloc spl -> (emplacements libres, occupes, quelque chose sans aide demandee). Rien en cours = 1 place de plus.
+    23/12 : un emplacement vide avec SI.RUT = 0 est verrouille (location finie) : pas compte comme libre."""
     if not isinstance(spl, dict) or not isinstance(spl.get("QS"), list):
         return None
     qs = [s for s in spl["QS"] if isinstance(s, dict)]
     occupes = [s["P"] for s in qs if isinstance(s.get("P"), dict) and s["P"]]
     en_cours = spl.get("PS") if isinstance(spl.get("PS"), dict) and spl.get("PS") else None
-    libres = len(qs) - len(occupes) + (0 if en_cours else 1)
+    verrouilles = sum(1 for s in qs if not s.get("P") and isinstance(s.get("SI"), dict) and s["SI"].get("RUT") == 0)
+    libres = len(qs) - len(occupes) - verrouilles + (0 if en_cours else 1)
     sans_aide = any(not p.get("RAH") for p in occupes + ([en_cours] if en_cours else []))
     return libres, len(occupes) + (1 if en_cours else 0), sans_aide
 
@@ -347,56 +390,34 @@ def lire_contenu(spl):
     return res
 
 
-def lire_debloques(payload):
-    """Reponse gpc -> {chateau: set(unites debloquees)}."""
-    d = T.json_ou_none(payload)
-    out = {}
-    for a in (d or {}).get("A") or [] if isinstance(d, dict) else []:
-        if isinstance(a, dict) and isinstance(a.get("AID"), int) and isinstance(a.get("U"), dict):
-            out[a["AID"]] = {w for w in a["U"].get("U") or [] if isinstance(w, int)}
-    return out
-
-
 class ModuleRecrutement:
     NOM_MODULE = "RECRUTEMENT"
 
     def __init__(self, jeu, cfg, chateaux, catalogue, partage=None, sortie=print, horloge=time.time, simulation=False,
-                 piles=None, couts=None, batiments=None, memoire=None, fetes=None, payeurs=None):
+                 regles=None, batiments=None, memoire=None, fetes=None, payeurs=None):
         self.batiments, self.requis = batiments or ({}, {})   # {wodID batiment: (lieu, niveau)}, {wodID unite: niveau demande}
+        self.regles = regles or {"couts": {}, "piles": {}, "objets": {}, "abonnement": {}}    # charger_regles
         self.fichier_memoire = memoire
         self.niveau_bat = {}                    # (chateau, lieu) -> niveau du batiment (None = absent)
-        self.bons = set()                       # (chateau, wodID) deja acceptes par le jeu
-        self.connu = {}                         # (chateau, type) -> wodID du plus haut niveau accepte (memoire)
-        self.couts = couts or {}                # {wodID: {composant: quantite par engin}}
-        self.composants = None                  # {composant: stock} ; None = pas encore donne par le jeu
-        self.couts_reels = {}                   # {wodID: {composant: cout reel mesure}}
-        self.reduction = 1.0                    # cout reel / cout de base, mesure sur la derniere fabrication
-        self.mesure = None                      # (wodID, quantite, stock avant) de la fabrication en cours de mesure
-        self.essai_un = {}                      # wodID -> stock lors du dernier essai "1 engin pour savoir" refuse
-        self.noms_wid = {}
+        self.connu = {}                         # (chateau, type) -> wodID deja accepte par le jeu (si la liste n'est pas donnee)
+        self.dates_niveau = {}
+        self.jeu, self.cfg, self.catalogue = jeu, cfg, catalogue
         if isinstance(getattr(jeu, "ecouteurs", None), list):
             jeu.ecouteurs.append(self._ecouter)
-        self.jeu, self.cfg, self.catalogue = jeu, cfg, catalogue
         self.sortie, self.horloge, self.simulation = sortie, horloge, simulation
         self.partage = partage or tours.Partage()
         self.chateaux = chateaux                # {royaume ou "apN": {"id","x","y","kid"}}
-        self.debloques = None                   # {chateau: set(wodID)} ; None = pas encore lu / pas donne par le jeu
         self.tour = {}                          # (chateau, lieu) -> rang du prochain type (a tour de role)
         self.refus = {}                         # (chateau, lieu) -> pas de nouvel essai avant
-        self.mauvais = set()                    # (chateau, wodID) refuses par le jeu (niveau pas debloque)
-        self.sans_aide_atelier = False
-        self.piles = piles or {}                # {wodID caserne: soldats par emplacement}
-        self.pile = {}                          # (chateau, lieu) -> quantite par emplacement acceptee par le jeu
-        self.dates_niveau = {}
-        self.bornes = {}                        # (chateau, lieu) -> (taille acceptee, taille max possible) pendant la recherche
-        self.plafond = {}                       # (chateau, lieu) -> plus petite taille refusee par le jeu
-        self.base_vue = {}                      # (chateau, lieu) -> plus grosse quantite vue dans la file (deja acceptee)
+        self.mauvais = set()                    # (chateau, wodID) refuses par le jeu (batiment ou niveau absent)
+        self.bloques = {}                       # wodID -> stock au refus "pas assez de composants" : attend que ce stock monte
         self.exclus = {}                        # royaume -> raison (erreur de reglage : rien n'y est recrute)
         self.verifie = False
+        self.passe = None                       # passage en cours : {"debut", "lus", "ateliers", "plan"}
+        self.prochain = 0                       # heure du prochain passage dans les chateaux
+        self.attendus = []                      # [(prix d'un engin, wodID)] qui attendent du stock (atelier avec de la place)
+        self.ouvert = None                      # (royaume, numero du dernier jca) : chateau ouvert par ce module
         self._charger_memoire()
-        self.niveau_max_actif = False           # option retiree le 13/11 : toujours le plus haut niveau debloque
-        self.sce_demande = False
-        self.base = {}                          # (chateau, caserne) -> taille de base d'un emplacement (niveau du batiment)
         self.dits = {}
         self.nb_attaques = 0
         self.nb_recrutements = 0
@@ -407,29 +428,17 @@ class ModuleRecrutement:
         self.fete_prochaine = 0                 # prochain passage de la fete
         self.nb_fetes = 0
 
-    # ------------------------------------------------------------------ memoire (evite de redemander ce que le jeu a deja refuse)
+    # ------------------------------------------------------------------ memoire (niveaux deja acceptes dans chaque chateau)
     def _charger_memoire(self):
-        self.pile_sure = set()
+        """23/12 : les quantites par emplacement ne sont plus retenues (calculees) : les anciennes sont oubliees."""
         if not self.fichier_memoire:
             return
-        d = lire_memoire(self.fichier_memoire)
         t = self.horloge()
         try:
-            for cle, n in (d.get("pile") or {}).items():
-                cid, lieu = cle.split(":")
-                self.pile[(int(cid), int(lieu))] = int(n)
-                self.pile_sure.add((int(cid), int(lieu)))
-            for cle, v in (d.get("plafond") or {}).items():
-                cid, lieu = cle.split(":")
-                self.plafond[(int(cid), int(lieu))] = int(v)
-            for cle, (lo, hi) in (d.get("bornes") or {}).items():
-                cid, lieu = cle.split(":")
-                self.bornes[(int(cid), int(lieu))] = (int(lo), int(hi))
-            for cle, (wid, quand) in (d.get("niveaux") or {}).items():
+            for cle, (wid, quand) in (lire_memoire(self.fichier_memoire).get("niveaux") or {}).items():
                 cid, typ = cle.split(":", 1)
                 if t - float(quand) < MEMOIRE_NIVEAU:
                     self.connu[(int(cid), typ)] = int(wid)
-                    self.bons.add((int(cid), int(wid)))
                     self.dates_niveau[(int(cid), typ)] = float(quand)
         except (ValueError, TypeError, AttributeError):
             pass
@@ -437,10 +446,7 @@ class ModuleRecrutement:
     def _sauver_memoire(self):
         if not self.fichier_memoire:
             return
-        d = {"pile": {"%d:%d" % k: n for k, n in self.pile.items() if k in self.pile_sure},
-             "niveaux": {"%d:%s" % k: [w, self.dates_niveau.get(k, self.horloge())] for k, w in self.connu.items()},
-             "bornes": {"%d:%d" % k: list(v) for k, v in self.bornes.items()},
-             "plafond": {"%d:%d" % k: v for k, v in self.plafond.items()}}
+        d = {"niveaux": {"%d:%s" % k: [w, self.dates_niveau.get(k, self.horloge())] for k, w in self.connu.items()}}
         try:
             os.makedirs(os.path.dirname(self.fichier_memoire), exist_ok=True)
             with open(self.fichier_memoire + ".tmp", "w", encoding="utf-8") as f:
@@ -451,74 +457,20 @@ class ModuleRecrutement:
 
     # ------------------------------------------------------------------ outils
     def _ecouter(self, msg):
-        """sce : stock de composants (liste complete ou seulement ceux qui viennent de changer)."""
+        """09/12 : fete achetee / prolongee (par le bot ou a la main)."""
         try:
-            if msg[0] not in ("sce", "gpc", "bfs", "boi") or msg[1] != 0:
+            if msg[0] not in ("bfs", "boi") or msg[1] != 0:
                 return
         except (TypeError, IndexError):
             return
-        if msg[0] in ("bfs", "boi"):                        # 09/12 : fete achetee / prolongee (par le bot ou a la main)
-            f = lire_fete(msg[2])
-            if f is not None and (msg[0] == "bfs" or "bfs" in (T.json_ou_none(msg[2]) or {})):
-                self.fete_type, self.fete_fin = f[0], self.horloge() + f[1]
-            return
-        if msg[0] == "gpc":                                 # le jeu pousse parfois la liste des unites debloquees
-            recu = lire_debloques(msg[2])
-            if recu:
-                self.debloques = dict(self.debloques or {}, **recu)
-            return
-        d = T.json_ou_none(msg[2])
-        if isinstance(d, list):
-            recu = {}
-            for e in d:
-                if isinstance(e, list) and len(e) == 2 and isinstance(e[0], str) and isinstance(e[1], (int, float)):
-                    self.composants = self.composants or {}
-                    self.composants[e[0]] = recu[e[0]] = int(e[1])
-            self._mesurer(recu)
+        f = lire_fete(msg[2])
+        if f is not None and (msg[0] == "bfs" or "bfs" in (T.json_ou_none(msg[2]) or {})):
+            self.fete_type, self.fete_fin = f[0], self.horloge() + f[1]
 
-    def _mesurer(self, recu):
-        """Cout reel = baisse du stock apres la fabrication qu'on vient de lancer (bonus du joueur compris)."""
-        if not self.mesure:
-            return
-        wid, n, avant = self.mesure
-        base = self.couts.get(wid) or {}
-        if n <= 0 or not base or any(c not in recu or c not in avant for c in base):
-            return
-        self.mesure = None
-        reel = {c: (avant[c] - recu[c]) / n for c in base}
-        if any(v <= 0 or v > base[c] * 1.01 for c, v in reel.items()):
-            return                                          # autre mouvement de stock en meme temps : mesure ignoree
-        self.couts_reels[wid] = reel
-        self.reduction = min(1.0, max(reel[c] / base[c] for c in base))
-        texte = ", ".join("%s %s" % (("%.1f" % reel[c]).rstrip("0").rstrip("."), c.replace("CO", "composant ")) for c in sorted(reel))
-        self._dire_une_fois(("cout", wid), "   cout reel mesure pour %s : %s par engin%s."
-                            % (self.noms_wid.get(wid, wid), texte,
-                               " (%d %% de reduction)" % round((1 - self.reduction) * 100) if self.reduction < 0.995 else ""))
-
-    def cout(self, wid):
-        """Composants par engin : cout mesure, sinon cout de base x reduction deja mesuree sur un autre engin."""
-        if wid in self.couts_reels:
-            return self.couts_reels[wid]
-        base = self.couts.get(wid)
-        return {c: q * self.reduction for c, q in base.items()} if base else None
-
-    def possible(self, wid):
-        """Nombre d'engins que le stock de composants permet (None = inconnu : on essaie)."""
-        cout = self.cout(wid)
-        if not cout or self.composants is None or any(c not in self.composants for c in cout):
-            return None
-        n = min(int(self.composants[c] / q + 1e-9) for c, q in cout.items())
-        if n == 0 and self.reduction_inconnue() and all(self.composants[c] > 0 for c in cout) \
-                and self.essai_un.get(wid) != tuple(sorted(self.composants.items())):
-            return 1                                        # bonus du joueur pas encore mesure : on tente 1 engin pour savoir
-        return n
-
-    def reduction_inconnue(self):
-        return not self.couts_reels
-
-    def _dire_une_fois(self, cle, texte):
-        if self.dits.get(cle) != texte:
-            self.dits[cle] = texte
+    def _dire_une_fois(self, cle, texte, sujet=None):
+        """sujet : ce qui doit changer pour que la ligne soit reecrite (defaut : le texte lui-meme)."""
+        if self.dits.get(cle) != (sujet or texte):
+            self.dits[cle] = sujet or texte
             self.sortie(texte)
 
     async def _demander(self, cmd, donnees, attendu=None, delai=10):
@@ -526,31 +478,76 @@ class ModuleRecrutement:
         await self.jeu.envoyer(cmd, donnees)
         return await self.jeu.attendre(attendu or cmd, delai)
 
-    async def _lire_debloques(self):
-        if self.debloques is not None:
-            return
-        rep = await self._demander("gpc", {}, delai=6)
-        self.debloques = lire_debloques(rep[2]) if rep and rep[1] == 0 else {}
-        if not self.debloques:
-            self.sortie("   liste des unites debloquees pas donnee par le jeu : le bot essaie une fois chaque niveau, du plus haut "
-                        "au plus bas, et retient le resultat.")
+    # ------------------------------------------------------------------ verifications (23/12 : tout est verifie AVANT de lancer)
+    def _stock(self, cle, etat):
+        """Stock d'une monnaie : ressources du chateau (W, S), sinon monnaies du compte. None = pas donne par le jeu."""
+        if cle in CHATEAU:
+            return etat["ressources"].get(cle)
+        v = self.jeu.monnaie(cle)
+        return self.partage.pieces if v is None and cle == "C1" else v
+
+    def _prix(self, lieu, wid, etat):
+        """Cout d'une unite dans ce chateau. Soldats : cout de base (les reductions du joueur ne peuvent que le baisser)."""
+        base = self.regles["couts"].get(wid)
+        return base if not base or lieu == CASERNE else prix_engin(base, etat["reduction"])
+
+    def _manque(self, wid, prix, n, stock):
+        """{monnaie: (stock ou None, il en faut)} : ce qui manque pour lancer n unites ; vide = tout y est."""
+        if not prix:
+            return {"?": (None, n)}                         # cout inconnu : jamais lance
+        manque = {k: (stock(k), q * n) for k, q in prix.items() if stock(k) is None or stock(k) < q * n}
+        vu = self.bloques.get(wid)
+        if not manque and vu is not None and all((stock(k) or 0) <= vu.get(k, 0) for k in prix):
+            return {k: (stock(k), vu.get(k, 0) + 1) for k in prix}      # refuse avec ce stock : on attend qu'il monte
+        return manque
 
     def candidats(self, cid, lieu, entree):
-        """wodID a essayer pour ce type dans ce chateau, du plus haut niveau au plus bas."""
+        """[(niveau, wodID)] lancables pour ce type dans ce chateau, du plus haut au plus bas ; None = pas donne par le jeu."""
         niveaux = self.catalogue[lieu].get(entree["type"]) or []
-        maxi = entree.get("niveau_max") if self.niveau_max_actif else None
-        connus = (self.debloques or {}).get(cid)
-        res = []
-        for niveau, wid in niveaux:
-            if maxi is not None and niveau > maxi:
+        connus = self.jeu.debloques.get(cid)
+        if connus is None:                                  # seulement un niveau que le jeu a deja accepte ici
+            connus = {self.connu[(cid, entree["type"])]} if (cid, entree["type"]) in self.connu else None
+        if connus is None:
+            return None
+        bat = self.niveau_bat.get((cid, lieu))
+        return [(n, w) for n, w in niveaux if w in connus and (cid, w) not in self.mauvais and self.regles["couts"].get(w)
+                and (bat is None or self.requis.get(w, 0) <= bat)]
+
+    def _choisir(self, kid, lieu, etat, rang0, stock):
+        """Prochain type lancable tout de suite, a tour de role a partir de rang0.
+        -> ((rang, niveau, wodID, prix) ou None, [(type, wodID, prix, manque)] de ceux qui attendent)."""
+        cid, liste, attend = self.chateaux[kid]["id"], reglage(self.cfg, kid).get(CLES[lieu]) or [], []
+        for i in range(len(liste)):
+            rang = (rang0 + i) % len(liste)
+            cands = self.candidats(cid, lieu, liste[rang])
+            if not cands:
+                attend.append((liste[rang]["type"], None, None, None))
                 continue
-            if (cid, wid) in self.mauvais or (connus is not None and wid not in connus):
-                continue
-            if connus is None and (cid, entree["type"]) in self.connu and niveau > next(
-                    (n for n, w in niveaux if w == self.connu[(cid, entree["type"])]), niveau):
-                continue                                    # niveau au-dessus de celui deja appris : pas redemande
-            res.append((niveau, wid))
-        return res
+            niveau, wid = cands[0]
+            prix = self._prix(lieu, wid, etat)
+            manque = self._manque(wid, prix, etat["places"][lieu], stock)
+            if not manque:
+                return (rang, niveau, wid, prix), attend
+            attend.append((liste[rang]["type"], wid, prix, manque))
+        return None, attend
+
+    def _dire_attente(self, kid, lieu, attend):
+        """Une ligne quand la liste de ce qui attend change (pas a chaque passage parce que les stocks bougent)."""
+        def detail(manque):
+            if manque is None:
+                return "niveau debloque pas donne par le jeu"
+            if any(v is None for v, _ in manque.values()):
+                return "stock pas encore donne par le jeu"
+            return ", ".join("%s %s/%s" % (NOMS_MONNAIES.get(k, k), fmt_n(v), fmt_n(q))
+                             for k, (v, q) in sorted(manque.items()))
+        cle = (kid, lieu, "attente")
+        if not attend:
+            self.dits.pop(cle, None)
+            return
+        self._dire_une_fois(cle, "   %s, %s : en attente, rien n'est demande au jeu : %s." % (
+            nom_lieu(kid, self.chateaux.get(kid)), NOMS_LIEUX[lieu],
+            " ; ".join("%s (%s)" % (nom_type(t), detail(m)) for t, _, _, m in attend)),
+            sujet=sorted((t, m is None, any(v is None for v, _ in (m or {}).values())) for t, _, _, m in attend))
 
     # ------------------------------------------------------------------ cycle
     def _exclure(self, kid, raison):
@@ -564,41 +561,53 @@ class ModuleRecrutement:
         self.verifie = True
         for kid in cles_config(self.cfg):
             c = self.chateaux.get(kid)
-            if c is None:
+            if c is None or c["id"] not in self.jeu.debloques:
                 continue
-            connus = (self.debloques or {}).get(c["id"])
-            if connus is None:
-                continue                                    # liste pas donnee : verifie au premier recrutement
             for lieu in (CASERNE, ATELIER):
-                manquants = [nom_type(e["type"]) + (" (niveau %d au plus)" % e["niveau_max"] if e.get("niveau_max") is not None else "")
-                             for e in reglage(self.cfg, kid).get(CLES[lieu]) or [] if not self.candidats(c["id"], lieu, e)]
+                manquants = [nom_type(e["type"]) for e in reglage(self.cfg, kid).get(CLES[lieu]) or []
+                             if not self.candidats(c["id"], lieu, e)]
                 if manquants:
                     self._exclure(kid, "%s pas debloque%s dans ce chateau (%s)" % (", ".join(manquants), "s" if len(manquants) > 1 else "",
                                                                              NOMS_LIEUX[lieu]))
                     break
 
+    def _reprise_possible(self):
+        """Un engin qui attendait des composants peut-il partir ? (stock suivi au fil des messages, rien n'est demande)"""
+        return any(not self._manque(wid, prix, PLACES_ATELIER, lambda k: self._stock(k, {"ressources": {}})) for prix, wid in self.attendus)
+
     async def cycle(self):
         apres_fete = await self._fete()
-        await self._lire_debloques()
-        if self.composants is None and not self.sce_demande:
-            self.sce_demande = True                         # stock de composants (sinon connu a la premiere fabrication)
-            rep = await self._demander("sce", {}, delai=5)
-            if rep:
-                self._ecouter(rep)
-        if not self.verifie:
-            self.verifier()
+        if self.passe is not None and self.horloge() - self.passe["debut"] > PASSE_MAX:
+            self.passe = None                               # interrompu trop longtemps : on relit tout
+        if self.attendus and hasattr(self.jeu, "relever"):
+            await self.jeu.relever()                        # derniers stocks annonces par le jeu (rien n'est demande)
+        if self.passe is None and (self.horloge() >= self.prochain or self._reprise_possible()):
+            if not self.verifie:
+                await self.jeu.vider()                      # derniers messages (liste des unites debloquees)
+                self.verifier()
+            self.passe, self.attendus = {"debut": self.horloge(), "lus": set(), "ateliers": {}, "plan": None}, []
+        if self.passe is not None:
+            if not await self._passer():
+                return 5                                    # attaque ou forteresse d'abord : la suite juste apres
+            self.passe = None
+            self.prochain = self.horloge() + (PAUSE if apres_fete is None else FETE_ATTENTE)
+        attentes = [self.prochain - self.horloge()] + [VEILLE] * bool(self.attendus)
+        return max(1, min(attentes + ([] if apres_fete is None else [apres_fete])))
+
+    async def _passer(self):
+        """Un passage dans tous les chateaux. -> False s'il est interrompu par un module prioritaire."""
         # 10/12 : seulement les royaumes attaques (pendant un canto programme, le recrutement continue)
-        bloques = tours.royaumes_attaques(self.partage)
+        attaques = tours.royaumes_attaques(self.partage)
         for kid in cles_config(self.cfg):
             c = self.chateaux.get(kid)
-            if c is None or c["kid"] in bloques or kid in self.exclus:
+            if c is None or c["kid"] in attaques or kid in self.exclus or kid in self.passe["lus"]:
                 continue
             if self.partage.urgence_prioritaire(self.NOM_MODULE):
-                return 5
+                return False
             await self._chateau(kid, c)
-        return min(PAUSE, apres_fete) if apres_fete is not None else PAUSE
+            self.passe["lus"].add(kid)
+        return await self._ateliers(attaques)
 
-    # ------------------------------------------------------------------ fete (09/12)
     async def _fete(self):
         """Achete / prolonge la fete DES QUE POSSIBLE (les fetes s'empilent ; le jeu limite le temps cumule et refuse alors
         l'achat). Payee par le chateau principal d'un royaume du module Tours dont la production de nourriture est positive et
@@ -689,255 +698,205 @@ class ModuleRecrutement:
         self.fete_prochaine = t + attente
         return attente
 
+    async def _ouvrir(self, kid, c):
+        """Ouvre le chateau et lit tout ce qu'il faut pour verifier. -> etat, ou None (pas lu, ou batiment en travaux)."""
+        rep = await self._demander("jca", {"CID": c["id"], "KID": c["kid"]}, attendu="jaa", delai=15)
+        d = T.json_ou_none(rep[2]) if rep and rep[1] == 0 else None
+        if not isinstance(d, dict) or "gui" not in d or not isinstance(d.get("gca"), dict):
+            self._dire_une_fois(("jaa", kid), "   %s : chateau pas lu (pas de reponse du jeu), nouvel essai au passage suivant."
+                                % nom_lieu(kid, c))
+            return None
+        self.dits.pop(("jaa", kid), None)
+        self.ouvert = (kid, getattr(self.jeu, "nb_jca", None))
+        presents = [b for b in d["gca"].get("BD") or [] if isinstance(b, list) and len(b) > 6]
+        actifs = [b[0] for b in presents if b[6] not in PAS_FONCTIONNEL]
+        plus, reduction = bonus_objets(d, self.regles["objets"])
+        t = self.horloge()
+        abonnement = sum(self.regles["abonnement"].get(typ, 0) for typ, fin in (self.jeu.abonnements or {}).items() if fin > t + PASSE_MAX)
+        base = max((self.regles["piles"].get(w, 0) for w in actifs), default=0)
+        grc = d.get("grc") if isinstance(d.get("grc"), dict) else {}
+        return {"presents": {b[0] for b in presents}, "actifs": actifs, "reduction": reduction, "ressources": grc,
+                "places": {CASERNE: base + plus + abonnement if base else 0, ATELIER: PLACES_ATELIER},
+                "file": {lieu: lire_file(d.get("spl%d" % lieu)) for lieu in (CASERNE, ATELIER)}}
+
     async def _chateau(self, kid, c):
+        """Lit le chateau, remplit sa caserne ; l'atelier est rempli ensuite (_ateliers), quand tous les chateaux sont lus."""
         t = self.horloge()
         lieux = [l for l in (CASERNE, ATELIER) if reglage(self.cfg, kid).get(CLES[l]) and self.refus.get((c["id"], l), 0) <= t]
         if not lieux:
             return
-        rep = await self._demander("jca", {"CID": c["id"], "KID": c["kid"]}, attendu="jaa", delai=15)
-        d = T.json_ou_none(rep[2]) if rep and rep[1] == 0 else None
-        if not isinstance(d, dict) or "gui" not in d:
-            self._dire_une_fois(("jaa", kid), "   %s : chateau pas lu (pas de reponse du jeu), nouvel essai au passage suivant."
-                                % nom_lieu(kid, self.chateaux.get(kid)))
+        etat = await self._ouvrir(kid, c)
+        if etat is None:
             return
-        self.dits.pop(("jaa", kid), None)
-        if (c["id"], CASERNE) not in self.base:               # taille de base d'un emplacement = niveau de la caserne
-            try:
-                tailles = [self.piles[b[0]] for b in d["gca"]["BD"] if isinstance(b, list) and b and b[0] in self.piles]
-            except (KeyError, TypeError):
-                tailles = []
-            self.base[(c["id"], CASERNE)] = max(tailles) if tailles else 0
-        if not self._batiments_ok(kid, c, d):
-            return
-        for lieu in lieux:
-            if kid not in self.exclus:
-                await self._remplir(kid, c, lieu, d.get("spl%d" % lieu))
+        prets = self._batiments_ok(kid, c, etat, lieux)
+        if CASERNE in prets:
+            await self._caserne(kid, c, etat)
+        if ATELIER in prets:
+            self.passe["ateliers"][kid] = etat
 
-    def _batiments_ok(self, kid, c, d):
-        """Avant toute demande : le batiment existe et son niveau suffit pour les types choisis (sinon erreur de reglage)."""
-        if not self.batiments:
-            return True
-        try:
-            presents = [self.batiments[b[0]] for b in d["gca"]["BD"] if isinstance(b, list) and b and b[0] in self.batiments]
-        except (KeyError, TypeError):
-            return True                                     # batiments illisibles : on ne bloque pas
-        for lieu in (CASERNE, ATELIER):
-            liste = reglage(self.cfg, kid).get(CLES[lieu]) or []
-            if not liste:
-                continue
-            niveaux = [n for l, n in presents if l == lieu]
-            self.niveau_bat[(c["id"], lieu)] = max(niveaux) if niveaux else None
-            if not niveaux:
+    def _batiments_ok(self, kid, c, etat, lieux):
+        """Lieux utilisables maintenant. Batiment absent, ou niveau trop bas pour les types choisis : erreur de reglage."""
+        prets = []
+        for lieu in lieux:
+            siens = {w: n for w, (l, n) in self.batiments.items() if l == lieu}
+            if siens and not any(w in siens for w in etat["presents"]) or etat["file"][lieu] is None:
                 self._exclure(kid, "pas de %s dans ce chateau" % NOMS_LIEUX[lieu])
-                return False
-            for e in liste:
+                return []
+            niveau = max((siens[w] for w in etat["actifs"] if w in siens), default=None)
+            self.niveau_bat[(c["id"], lieu)] = niveau
+            if siens and niveau is None or not etat["places"][lieu]:
+                self._dire_une_fois((kid, lieu, "travaux"), "   %s, %s : batiment en travaux ou pas lu : rien n'est lance pour l'instant."
+                                    % (nom_lieu(kid, c), NOMS_LIEUX[lieu]))
+                continue
+            self.dits.pop((kid, lieu, "travaux"), None)
+            for e in reglage(self.cfg, kid)[CLES[lieu]]:
                 demandes = [self.requis[w] for _, w in self.catalogue[lieu].get(e["type"]) or [] if w in self.requis]
-                if demandes and min(demandes) > max(niveaux):
+                if niveau is not None and demandes and min(demandes) > niveau:
                     self._exclure(kid, "%s demande un(e) %s niveau %d (niveau %d dans ce chateau)"
-                                  % (nom_type(e["type"]), NOMS_LIEUX[lieu], min(demandes), max(niveaux)))
-                    return False
+                                  % (nom_type(e["type"]), NOMS_LIEUX[lieu], min(demandes), niveau))
+                    return []
+            prets.append(lieu)
+        return prets
+
+    async def _caserne(self, kid, c, etat):
+        """Tous les emplacements libres de la caserne, a tour de role entre les types choisis, puis l'aide de l'alliance."""
+        cle, ajoutes, attend = (c["id"], CASERNE), [], []
+        while etat["file"][CASERNE][0] > 0 and cle not in self.refus_actifs():
+            choix, attend = self._choisir(kid, CASERNE, etat, self.tour.get(cle, 0), lambda k: self._stock(k, etat))
+            if choix is None:
+                break
+            if await self._lancer(kid, c, CASERNE, etat, choix):
+                ajoutes.append(self._nom_lance(kid, CASERNE, etat, choix))
+        self._dire_attente(kid, CASERNE, attend if etat["file"][CASERNE][0] > 0 else [])
+        self._dire_recrutement(kid, CASERNE, etat, ajoutes)
+        if ajoutes and etat["file"][CASERNE][2] and not self.simulation:
+            await self._aide(kid, CASERNE)                  # l'aide de l'alliance n'existe que pour les soldats
+
+    def refus_actifs(self):
+        t = self.horloge()
+        return {k for k, fin in self.refus.items() if fin > t}
+
+    def _repartir(self, ordre):
+        """23/12 : les composants sont communs a tous les chateaux. Un emplacement par chateau dans l'ordre (vert, glacier, sables,
+        feu), puis on recommence tant qu'il reste du stock et de la place. -> {royaume: [choix]} ; note ce qui attend."""
+        pris, plan, attendus = {}, {kid: [] for kid in ordre}, []
+        etats = self.passe["ateliers"]
+        libres = {kid: etats[kid]["file"][ATELIER][0] for kid in ordre}
+        tour = {kid: self.tour.get((self.chateaux[kid]["id"], ATELIER), 0) for kid in ordre}
+        encore = list(ordre)
+        while encore:
+            for kid in list(encore):
+                a_qui = lambda k: (kid if k in CHATEAU else None, k)      # noqa: E731
+
+                def stock(k):
+                    v = self._stock(k, etats[kid])
+                    return None if v is None else v - pris.get(a_qui(k), 0)
+                choix, attend = self._choisir(kid, ATELIER, etats[kid], tour[kid], stock) if libres[kid] > 0 else (None, [])
+                if choix is None:
+                    encore.remove(kid)
+                    self._dire_attente(kid, ATELIER, attend)
+                    attendus += [(prix, wid) for _, wid, prix, manque in attend if manque]
+                    continue
+                for k, q in choix[3].items():
+                    pris[a_qui(k)] = pris.get(a_qui(k), 0) + q * etats[kid]["places"][ATELIER]
+                plan[kid].append(choix)
+                libres[kid] -= 1
+                tour[kid] = choix[0] + 1
+        self.attendus = attendus
+        return plan
+
+    async def _ateliers(self, attaques):
+        """Remplit les ateliers, tous les chateaux ayant ete lus. -> False si interrompu par un module prioritaire."""
+        etats = self.passe["ateliers"]
+        if self.passe["plan"] is None:
+            rang = lambda kid: ORDRE_ENGINS.index(kid) if kid in ORDRE_ENGINS else len(ORDRE_ENGINS)      # noqa: E731
+            self.passe["plan"] = self._repartir(sorted(etats, key=lambda kid: (rang(kid), str(kid))))
+        plan = self.passe["plan"]
+        for kid in list(plan):
+            c, choisis = self.chateaux[kid], plan[kid]
+            if choisis and self.partage.urgence_prioritaire(self.NOM_MODULE):
+                return False
+            del plan[kid]
+            if not choisis or c["kid"] in attaques:
+                continue
+            etat, ajoutes = etats[kid], []
+            if self.ouvert != (kid, getattr(self.jeu, "nb_jca", None)):   # un autre chateau est ouvert : on y retourne et on relit
+                etat = await self._ouvrir(kid, c)
+                if etat is None or ATELIER not in self._batiments_ok(kid, c, etat, [ATELIER]):
+                    continue
+            for choix in choisis:
+                if etat["file"][ATELIER][0] <= 0 or (c["id"], ATELIER) in self.refus_actifs():
+                    break
+                if await self._lancer(kid, c, ATELIER, etat, choix):
+                    ajoutes.append(self._nom_lance(kid, ATELIER, etat, choix))
+                elif self._manque(choix[2], choix[3], PLACES_ATELIER, lambda k: self._stock(k, etat)):
+                    self.attendus.append((choix[3], choix[2]))   # stock depense entre-temps : repris quand il remonte
+            self._dire_recrutement(kid, ATELIER, etat, ajoutes)
+        if self.simulation:
+            self.attendus = []                              # le stock ne bouge pas : pas de nouveau passage a cause de lui
         return True
 
-    async def _remplir(self, kid, c, lieu, spl):
-        cid = c["id"]
-        etat = lire_file(spl)
-        if etat is None:
-            self._exclure(kid, "pas de %s dans ce chateau" % NOMS_LIEUX[lieu])
-            return
-        liste = reglage(self.cfg, kid)[CLES[lieu]]
-        # ce qui est deja dans la file (lance par le bot ou a la main) a ete accepte par le jeu : ces niveaux sont debloques, et la
-        # plus grosse quantite vue est la taille d'un emplacement (bonus compris) -> rien a chercher, aucun refus
-        contenu = lire_contenu(spl)
-        appris = False
-        for wid, _ in contenu:
-            if (cid, wid) not in self.bons:
-                self.bons.add((cid, wid))
-                for t, niveaux in self.catalogue[lieu].items():
-                    if any(w == wid for _, w in niveaux):
-                        connu = self.connu.get((cid, t))
-                        rang = lambda w: next((n for n, x in niveaux if x == w), -1)
-                        if connu is None or rang(wid) > rang(connu):
-                            self.connu[(cid, t)] = wid
-                            self.dates_niveau[(cid, t)] = self.horloge()
-                            appris = True
-        plafond = self.plafond.get((cid, lieu))
-        contenu = [(w, q) for w, q in contenu if plafond is None or q < plafond]   # tailles deja refusees : bonus termine
-        vu = max((q for _, q in contenu), default=0)
-        # ce qu'on voit dans la file a ete accepte par le jeu : c'est un MINIMUM (le bot a pu lancer moins que le maximum, ou le
-        # stock limiter) ; le maximum se trouve par la recherche, une fois, et reste memorise
-        if vu > self.base_vue.get((cid, lieu), 0):
-            self.base_vue[(cid, lieu)] = vu
-        if (cid, lieu) in self.pile_sure and vu > self.pile[(cid, lieu)]:
-            self.pile_sure.discard((cid, lieu))             # le maximum retenu etait trop bas : on recherche au-dessus
-            self.bornes[(cid, lieu)] = (vu, min(HAUT[lieu], self.plafond.get((cid, lieu), 10 ** 9) - 1))
-            appris = True
-        if appris:
-            self._sauver_memoire()
-        # quantite par emplacement : le plus grand nombre deja accepte ici ; sinon on part du haut et on descend tant que le
-        # jeu refuse (au-dessus du maximum du batiment, ou pas assez de ressources)
-        quantite = self.pile.get((cid, lieu), PILES[0])
-        ajoutes, essais, essais_stock = [], 0, 0
-        while etat[0] > 0 and essais < 12:
-            essais += 1
-            choix, sans_stock = None, []
-            for i in range(len(liste)):                       # prochain type recrutable, a tour de role
-                rang = (self.tour.get((cid, lieu), 0) + i) % len(liste)
-                cands = self.candidats(cid, lieu, liste[rang])
-                if cands and self.possible(cands[0][1]) == 0:
-                    sans_stock.append(nom_type(liste[rang]["type"]))   # pas assez de composants : type suivant
-                    continue
-                if cands:
-                    choix = (rang, liste[rang], cands[0])
-                    break
-            if choix is None and sans_stock:
-                self._dire_une_fois((cid, lieu, "stock"), "   %s, %s : pas assez de composants pour %s ; nouvel essai des qu'il y "
-                                    "en a." % (nom_lieu(kid, self.chateaux.get(kid)), NOMS_LIEUX[lieu], ", ".join(sans_stock)))
-                break
-            if choix is None:
-                self._exclure(kid, "aucun des types choisis n'est debloque dans ce chateau (%s)" % NOMS_LIEUX[lieu])
-                break
-            rang, entree, (niveau, wid) = choix
-            nom = "%s%s" % (nom_type(entree["type"]), " niv %d" % niveau if niveau else "")
-            if self.simulation:
-                self.sortie("[SIMULATION] %s, %s : %d x %s." % (nom_lieu(kid, self.chateaux.get(kid)), NOMS_LIEUX[lieu], quantite, nom))
-                self.tour[(cid, lieu)] = rang + 1
-                etat = (etat[0] - 1, etat[1] + 1, etat[2])
-                continue
-            limite = self.possible(wid)
-            self.noms_wid[wid] = nom_type(entree["type"])
-            # Le moins de demandes refusees possible (chaque refus ouvre une fenetre d'erreur dans le jeu) :
-            #  - niveau pas encore accepte ici : UN essai a une taille sure (taille de base du batiment) ;
-            #  - niveau sur, taille maximum pas encore connue : recherche par dichotomie entre la taille sure et le haut
-            #    (chaque essai accepte remplit un emplacement ; quelques refus au total, une seule fois par chateau, memorise) ;
-            #  - tout est connu : la taille connue, puis la moitie (ressources un peu justes), et c'est tout.
-            niveau_sur, pile_sure = (cid, wid) in self.bons, (cid, lieu) in self.pile_sure
-            base = max(self.base_vue.get((cid, lieu), 0), self.base.get((cid, lieu)) or min([q for (_, l), q in self.pile.items() if l == lieu and (_, l) in self.pile_sure],
-                                                      default=0) or PLANCHER[lieu])   # caserne : son niveau ; sinon un autre chateau
-            ancienne = None
-            if pile_sure:
-                tailles = [self.pile[(cid, lieu)]]
-            else:
-                tailles = [base]
-            recherche = niveau_sur and not pile_sure and limite is None
-            if recherche:
-                lo, hi = self.bornes.get((cid, lieu), (base, HAUT[lieu]))
-                hi = min(hi, self.plafond.get((cid, lieu), 10 ** 9) - 1)
-                lo = min(max(lo, base), hi)
-                tailles = [lo if lo >= hi else (lo + hi + 1) // 2]
-            if limite is not None:
-                tailles = list(dict.fromkeys(min(x, limite) for x in tailles))
-            tailles = [x for x in tailles if x >= 1]
-            n, nouveau, raison, code = None, None, "", None
-            while tailles:
-                n = tailles.pop(0)
-                rep = await self._demander("bup", {"LID": lieu, "WID": wid, "AMT": n, "PO": -1, "PWR": 0, "SK": 73, "SID": c["kid"],
-                                                   "AID": cid})
-                d = T.json_ou_none(rep[2]) if rep and rep[1] == 0 else None
-                if isinstance(d, dict) and lire_file(d.get("spl")) is not None:
-                    nouveau = lire_file(d["spl"])
-                    if self.composants is not None and self.cout(wid):
-                        self.mesure = (wid, n, dict(self.composants))       # le sce qui suit donnera le cout reel
-                        for co, q in self.cout(wid).items():                # en attendant ce sce
-                            if co in self.composants:
-                                self.composants[co] = max(0, int(self.composants[co] - q * n))
-                        sce = await self.jeu.attendre("sce", 3)             # le jeu l'envoie juste apres
-                        if sce:
-                            self._ecouter(sce)
-                        self.mesure = None
-                    g = d.get("gcu") or {}
-                    if isinstance(g.get("C1"), (int, float)):
-                        self.partage.pieces = int(g["C1"])
-                    break
-                code = rep[1] if rep else None
-                raison = "code %s" % code if rep else "pas de reponse"
-                if not rep or code == CODE_SANS_BATIMENT:
-                    break
-                if recherche or (pile_sure and niveau_sur and limite is None):
-                    if self.plafond.get((cid, lieu), 10 ** 9) > n and code is not None:
-                        self.plafond[(cid, lieu)] = n           # cette taille est refusee ici : ne plus la reprendre de la file
-                        self._sauver_memoire()
-                if ancienne is not None and n < ancienne:   # la moitie aussi refusee : ressources, pas la taille -> stop
-                    break
-                if recherche and n > lo:                    # trop gros : le maximum est en dessous
-                    hi = n - 1
-                    self.bornes[(cid, lieu)] = (lo, hi)
-                    tailles = [lo if lo >= hi else (lo + hi + 1) // 2]
-                elif pile_sure and niveau_sur and limite is None and ancienne is None and n > PLANCHER[lieu]:
-                    # la taille connue est refusee (bonus termine ? taille vue dans la file fausse ?) : on la recherche plus bas
-                    ancienne = n
-                    self.pile_sure.discard((cid, lieu))
-                    self.base_vue.pop((cid, lieu), None)
-                    recherche, lo, hi = True, PLANCHER[lieu], n - 1
-                    self.bornes[(cid, lieu)] = (lo, hi)
-                    tailles = [(lo + hi + 1) // 2]
-            if nouveau is None and code == CODE_SANS_BATIMENT:
-                self.mauvais.add((cid, wid))                # ce niveau n'est pas recrutable ici : le niveau en dessous
-                self.bons.discard((cid, wid))
-                if self.connu.get((cid, entree["type"])) == wid:
-                    del self.connu[(cid, entree["type"])]
-                    self._sauver_memoire()
-                if self.candidats(cid, lieu, entree):
-                    continue
-                self._exclure(kid, "%s : aucun niveau recrutable dans ce chateau (le jeu : batiment requis absent, code 87)"
-                              % nom_type(entree["type"]))
-                break
-            if nouveau is None and limite is not None and self.composants is not None:
-                self.essai_un[wid] = tuple(sorted(self.composants.items()))   # pas de nouvel essai tant que le stock n'a pas bouge
-                if self.reduction_inconnue() or limite <= 1:
-                    self.tour[(cid, lieu)] = rang + 1       # pas assez de composants pour celui-ci : au suivant
-                    essais_stock += 1
-                    if essais_stock <= len(liste):
-                        continue
-                    break
-            if nouveau is None and ancienne is not None:
-                self.pile[(cid, lieu)] = ancienne           # refuse meme tout petit : ressources, pas la taille -> on garde
-                self.pile_sure.add((cid, lieu))
-                self.bornes.pop((cid, lieu), None)
-                self.plafond.pop((cid, lieu), None)
-            if nouveau is None:
-                if not niveau_sur and (self.debloques or {}).get(cid) is None:
-                    self.mauvais.add((cid, wid))                # niveau pas debloque ? le niveau en dessous
-                    if self.candidats(cid, lieu, entree):
-                        continue
-                    self.mauvais -= {(cid, w) for _, w in self.catalogue[lieu].get(entree["type"]) or []}
-                    raison += ", a tous les niveaux : type pas debloque dans ce chateau, ou"
-                self.sortie("   %s, %s : %s refuse par le jeu (%s ressources ou pieces insuffisantes ?) ; nouvel essai dans %s."
-                            % (nom_lieu(kid, self.chateaux.get(kid)), NOMS_LIEUX[lieu], nom_type(entree["type"]), raison + " :" if raison[-2:] != "ou" else raison,
-                               duree(PAUSE_REFUS)))
-                self.refus[(cid, lieu)] = self.horloge() + PAUSE_REFUS
-                break
-            self.nb_recrutements += 1
-            appris = False
-            if (cid, wid) not in self.bons:
-                self.bons.add((cid, wid))
-                if self.connu.get((cid, entree["type"])) != wid:
-                    self.connu[(cid, entree["type"])] = wid
-                    self.dates_niveau[(cid, entree["type"])] = self.horloge()
-                    appris = True
-            if recherche:
-                lo = max(lo, n)
-                self.bornes[(cid, lieu)] = (lo, hi)
-                appris = True
-                if lo >= hi:                                # taille maximum trouvee
-                    self.pile[(cid, lieu)] = lo
-                    self.pile_sure.add((cid, lieu))
-                    self.bornes.pop((cid, lieu), None)
-                    appris = True
-            if appris:
-                self._sauver_memoire()
-            quantite = self.pile.get((cid, lieu), n)
-            if recherche and (cid, lieu) not in self.pile_sure:
-                self._dire_une_fois((cid, lieu, "taille"), "   %s, %s : recherche du maximum par emplacement (entre %d et %d)."
-                                    % (nom_lieu(kid, self.chateaux.get(kid)), NOMS_LIEUX[lieu], lo, hi))
-            self.tour[(cid, lieu)] = rang + 1
-            ajoutes.append("%d x %s" % (n, nom))
-            etat = nouveau
+    def _nom_lance(self, kid, lieu, etat, choix):
+        return "%d x %s%s" % (etat["places"][lieu], nom_type(reglage(self.cfg, kid)[CLES[lieu]][choix[0]]["type"]),
+                              " niv %d" % choix[1] if choix[1] else "")
+
+    def _dire_recrutement(self, kid, lieu, etat, ajoutes):
         if ajoutes:
-            self.dits.pop((cid, lieu, "stock"), None)
-            self.sortie("RECRUTEMENT %s, %s : %s%s." % (nom_lieu(kid, self.chateaux.get(kid)), NOMS_LIEUX[lieu], ", ".join(ajoutes),
-                                                        " (file pleine)" if etat[0] <= 0 else ""))
-            if etat[2] and lieu == CASERNE:                 # l'aide de l'alliance n'existe que pour les soldats
-                await self._aide(kid, lieu)
+            self.sortie("%sRECRUTEMENT %s, %s : %s%s." % ("[SIMULATION] " if self.simulation else "", nom_lieu(kid, self.chateaux.get(kid)),
+                                                          NOMS_LIEUX[lieu], ", ".join(ajoutes),
+                                                          " (file pleine)" if etat["file"][lieu][0] <= 0 else ""))
+
+    async def _lancer(self, kid, c, lieu, etat, choix):
+        """Lance UN emplacement complet, apres une derniere verification avec le stock du moment. -> True si c'est parti."""
+        rang, niveau, wid, _ = choix
+        cid, n, prix, stock = c["id"], etat["places"][lieu], self._prix(lieu, wid, etat), lambda k: self._stock(k, etat)
+        if self._manque(wid, prix, n, stock):
+            return False                                    # le stock a baisse depuis (toi, un autre module) : on ne demande rien
+        typ = reglage(self.cfg, kid)[CLES[lieu]][rang]["type"]
+        if self.simulation:
+            etat["file"][lieu] = (etat["file"][lieu][0] - 1, etat["file"][lieu][1] + 1, etat["file"][lieu][2])
+            self.tour[(cid, lieu)] = rang + 1
+            return True
+        avant = {k: stock(k) for k in prix}
+        rep = await self._demander("bup", {"LID": lieu, "WID": wid, "AMT": n, "PO": -1, "PWR": 0, "SK": 73, "SID": c["kid"], "AID": cid})
+        d = T.json_ou_none(rep[2]) if rep and rep[1] == 0 else None
+        file = lire_file(d.get("spl")) if isinstance(d, dict) else None
+        if file is None:
+            return self._refuse(kid, cid, lieu, wid, typ, rep, avant)
+        etat["file"][lieu] = file
+        if isinstance(d.get("grc"), dict):
+            etat["ressources"] = d["grc"]
+        suivis = [k for k in prix if k not in CHATEAU + ("C1", "C2") and prix[k] > 0]
+        if any(stock(k) == avant[k] for k in suivis):
+            await self.jeu.attendre("sce", 3)               # le jeu envoie le nouveau stock juste apres
+        for k in suivis:
+            if stock(k) == avant[k]:                        # pas recu : on le calcule, jamais de stock trop haut
+                self.jeu.monnaies[k] = max(0, avant[k] - prix[k] * n)
+        if isinstance(self.jeu.monnaies.get("C1"), int):
+            self.partage.pieces = self.jeu.monnaies["C1"]
+        self.nb_recrutements += 1
+        self.bloques.pop(wid, None)
+        self.tour[(cid, lieu)] = rang + 1
+        if self.connu.get((cid, typ)) != wid or self.horloge() - self.dates_niveau.get((cid, typ), 0) > 86400:
+            self.connu[(cid, typ)], self.dates_niveau[(cid, typ)] = wid, self.horloge()
+            self._sauver_memoire()
+        return True
+
+    def _refuse(self, kid, cid, lieu, wid, typ, rep, avant):
+        """Refus malgre les verifications (ne devrait pas arriver) : rien n'est reessaye en boucle."""
+        code = rep[1] if rep else None
+        if code == CODE_COMPOSANTS and lieu == ATELIER:
+            self.bloques[wid] = {k: v or 0 for k, v in avant.items()}      # les autres engins continuent
+            suite = "cet engin attend que le stock monte, les autres continuent"
+        else:
+            if code == CODE_SANS_BATIMENT:
+                self.mauvais.add((cid, wid))
+            self.refus[(cid, lieu)] = self.horloge() + PAUSE_REFUS
+            suite = "nouvel essai dans %s" % duree(PAUSE_REFUS)
+        self.sortie("   %s, %s : %s refuse par le jeu (%s) alors que tout etait verifie ; %s." % (
+            nom_lieu(kid, self.chateaux.get(kid)), NOMS_LIEUX[lieu], nom_type(typ),
+            "pas de reponse" if not rep else "code %s%s" % (code, " : %s" % CODES[code] if code in CODES else ""), suite))
+        return False
 
     async def _aide(self, kid, lieu):
         """Aide de l'alliance pour la file du chateau selectionne (celui qu'on vient de remplir)."""
@@ -945,8 +904,6 @@ class ModuleRecrutement:
         etat = lire_file(T.json_ou_none(rep[2])) if rep and rep[1] == 0 else None
         if etat is not None:
             self.sortie("   aide de l'alliance demandee (%s, %s)." % (nom_lieu(kid, self.chateaux.get(kid)), NOMS_LIEUX[lieu]))
-        elif lieu == ATELIER:
-            self.sans_aide_atelier = True                     # pas d'aide pour l'atelier : on ne redemande plus
 
 
 # ============================================================================== branchement dans le lanceur commun (src/bot.py)
@@ -972,8 +929,7 @@ def lanceur_config(args, lire=None, sortie=print):
 
 def lanceur_ressources(cfg, sortie=print):
     try:
-        return {"catalogue": charger_catalogue(), "piles": charger_piles(), "couts": charger_couts(),
-                "batiments": charger_batiments(), "fetes": charger_fetes() if fete_cfg(cfg) else {}}
+        return {"catalogue": charger_catalogue(), "regles": charger_regles(), "batiments": charger_batiments(), "fetes": charger_fetes() if fete_cfg(cfg) else {}}
     except (OSError, ValueError, KeyError) as e:
         raise ArretModule("Module recrutement : liste des unites illisible (captures/items.json) : %s" % e)
 
@@ -1013,6 +969,6 @@ async def lanceur_demarrer(jeu, cfg, ressources, args, partage, sortie=print, li
                                             " ou ".join("le chateau %s" % ROYAUMES[k] for k in sorted(payeurs)) or "AUCUN chateau "
                                             "(pas de royaume dans le module Tours : pas d'achat)"))
     return ModuleRecrutement(jeu, cfg, choisis, ressources["catalogue"], partage=partage, sortie=sortie,
-                             simulation=args.simulation, piles=ressources.get("piles"), couts=ressources.get("couts"),
+                             simulation=args.simulation, regles=ressources.get("regles"),
                              batiments=ressources.get("batiments"), memoire=None if args.simulation else FICHIER_MEMOIRE,
                              fetes=ressources.get("fetes"), payeurs=payeurs)

@@ -188,6 +188,27 @@ def a_vendre(e, raretes, heros=True):
     return rarete_equipement(e) in raretes
 
 
+CODE_PLUS_DE_PASSE = 335        # refus du jeu : plus aucun passe-temps de cette sorte (NO_TIME_SKIP_LEFT)
+
+
+def stock_passes(jeu, vus, codes):
+    """23/12 : passe-temps que le compte possede, d'apres le jeu (stock complet donne a la connexion, puis tenu a jour) ;
+    `vus` {code: nombre} est complete. Un passe-temps a 0 n'est pas essaye : aucune demande refusee."""
+    monnaie = getattr(jeu, "monnaie", None)
+    for c in codes if monnaie is not None else ():
+        n = monnaie(c)
+        if n is not None:
+            vus[c] = n
+    return vus
+
+
+def noter_passe_vide(jeu, vus, code):
+    """Le jeu dit qu'il n'y en a plus : 0 pour tous les modules, jusqu'a ce qu'il en annonce de nouveaux."""
+    vus[code] = 0
+    if isinstance(getattr(jeu, "monnaies", None), dict):
+        jeu.monnaies[code] = 0
+
+
 def royaumes_attaques(partage):
     """10/12 : royaumes ou une vraie attaque est en cours (module defense). Pendant un canto programme, seuls les modules qui
     envoient des soldats sont en pause (royaumes_bloques) : recrutement, achats, materiaux et transferts continuent."""
