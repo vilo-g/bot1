@@ -1623,7 +1623,7 @@ class ModuleCorbeaux(tours.ModuleTours):
                 await self.dormir(reste)
                 if self.partage.urgence_prioritaire(self.NOM_MODULE):
                     return False
-            if self.partage.en_pause(self.NOM_MODULE):
+            if self.partage.en_pause(self.NOM_MODULE) or self.partage.limite_atteinte():
                 return False                  # 04/12 : le joueur vient de se mettre a jouer : rien n'est envoye
             await self._vider()
             await self.jeu.envoyer("cra", cra)

@@ -14,7 +14,7 @@ Lancement : `outils\lancer_bot.bat`
 Mets les guillemets autour de la liste dans la fenêtre de commande. Autres options : `--duree 3h`, `--simulation`,
 `--max-attaques N` (au total, tous modules confondus), `--reconfigurer` (refait la configuration des modules choisis),
 `--oui`, `--avec-bonus`, `--pseudo`, `--pause-joueur 60` (secondes après ton dernier clic avant la reprise, 10 à 3600),
-`--sans-pause-joueur` (pas de pause quand tu joues dans la fenêtre du jeu, voir
+`--limite-jour 3500` (plus d'attaque après ce nombre dans la journée, voir plus bas), `--sans-pause-joueur` (pas de pause quand tu joues dans la fenêtre du jeu, voir
 plus bas). Arrêt : **Ctrl+C** (déconnexion propre). Sans `--duree`, le bot tourne jusqu'à Ctrl+C.
 
 Les lanceurs d'un seul module (`lancer_bot_tours.bat`, `lancer_bot_forteresses.bat`) marchent toujours. Ne jamais lancer
@@ -163,6 +163,23 @@ château qu'un soutien envoyé par la page du jeu). Console :
   « déjà utilisé » et il est mis de côté 10 min avant un nouvel essai (rien n'est perdu, la cible passe à un autre).
 
 Plus aucune confirmation : dès que le bot est lancé, les modules attaquent tout seuls (`--confirmer` pour redemander **OUI** avant la première attaque de chaque module, pour une vérification).
+
+## Limite d'attaques par jour (23/12)
+
+Tableau de bord, case « Attaques par jour, au plus » (`"limite_attaques"` dans la rubrique `lanceur`, `--limite-jour`) ; vide : pas de
+limite. Elle compte au prochain lancement du bot. Code : `src/limite_attaques.py`.
+
+- **Pourquoi** : au-delà d'un seuil, le jeu multiplie les pièces d'une attaque par `exp(ACGR × attaques en trop)` (code du jeu,
+  `TravelConst.getAttackTravelCostC1`). Avec les valeurs vues le 22/12 (seuil 3 500, hausse 0,007), le prix double toutes les
+  100 attaques environ : × 2 à 3 600, × 33 à 4 000, × 1 100 à 4 500, × 36 000 à 5 000.
+- **Compte du jour** : celui du jeu, reçu après chaque attaque (message `gai` : `AC` attaques du jour, `ACTH` seuil, `ACGR` hausse). Il
+  comprend tous les modules (Bérimond aussi) et les attaques à la main. Gardé par compte dans `captures/attaques_jour.json`.
+- **Limite atteinte** : une ligne dans le journal, et plus aucun module n'attaque. Les combats en route, la défense, le recrutement, les
+  achats, le camp de Bérimond... continuent. Les tours n'achètent plus ni échelles ni déplacement accéléré.
+- **Reprise** : après minuit (heure du PC). Si le jeu n'a pas encore remis son compteur à zéro, le bot essaie une attaque par heure.
+- **Bot relancé dans la journée** : il se souvient du dernier compte. Si d'autres attaques sont parties entre-temps, il l'apprend à la
+  première : une attaque de trop au plus.
+- Sans limite, le bot écrit seulement une ligne quand le prix commence à monter.
 
 ## Bloqueur de pub (18/12)
 
@@ -345,10 +362,13 @@ Un fichier `src/<nom>.py` qui fournit :
 - `async lanceur_demarrer(jeu, cfg, ressources, args, partage, sortie, lire)` → objet avec `cycle()` (renvoie les secondes
   à attendre), `nb_attaques`, `max_attaques`, `cfg["commandants"]`, `_retour(payload)` (le plus simple : une classe dérivée de
   `ModuleTours`, qui reçoit `partage=partage`).
+- un module qui attaque regarde `partage.limite_atteinte()` avant chaque envoi (`cra`), et son `urgence()` répond non à la limite ;
 
 Puis l'ajouter à la liste `MODULES` en haut de `src/bot.py` : il apparaît dans la question « modules à lancer ».
 
 ## À valider sur le vrai jeu
+
+- Limite d'attaques par jour : l'arrêt à la limite, et l'heure où le jeu remet son compteur à zéro (minuit supposé).
 
 - Module Bérimond (22/12) : testé sur un faux jeu seulement, voir la fin de `docs/module-berimond.md`. Avec lui, le bot cache
   aussi au jeu les réponses `aci` (infos d'attaque), l'ouverture du camp par `jaa` et les constructions faites par le bot

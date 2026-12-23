@@ -2740,7 +2740,7 @@ class ModuleBerimond:
 
     def _attaques_possibles(self):
         a = self.cfg["attaque"]
-        if not a["actif"] or self.attaques_arretees:
+        if not a["actif"] or self.attaques_arretees or self.partage.limite_atteinte():
             return False
         return self.max_attaques is None or self.nb_attaques < self.max_attaques
 
@@ -2819,7 +2819,7 @@ class ModuleBerimond:
                 self.nb_attaques += 1
                 self.partage.libre_a[pos] = self.horloge() + 120
                 return 5
-            if self.partage.en_pause(self.NOM_MODULE):
+            if self.partage.en_pause(self.NOM_MODULE) or self.partage.limite_atteinte():
                 return 2
             if (en_vagues(self.armee) or reduite) and refusee == [cra["A"], cra["RW"]] and self._trop_de_soldats(pos, tour[7], cle, essai, info, sans_cour):
                 continue

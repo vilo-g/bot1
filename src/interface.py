@@ -44,6 +44,7 @@ import evenements   # noqa: E402
 import khan         # noqa: E402,F401
 import khan_defense  # noqa: E402
 import berimond     # noqa: E402
+import limite_attaques  # noqa: E402
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 PAGE = os.path.join(ICI, "interface.html")
@@ -52,7 +53,7 @@ DOSSIER_IMAGES = os.path.join(ICI, "images")
 NOMS_UNITES = {215: "Vierge à bouclier", 2069: "Guerrier à arc court relique", 2029: "Guerrier à hache relique",
                6: "Frondeur vétéran", 35: "Lanceur de kunai renégat",
                10: "Horreur mortelle vétéran", 9: "Horreur démoniaque vétéran"}     # noms avec accents pour la page
-VERSION = "2026-12-23-deco1"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
+VERSION = "2026-12-23-limite1"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
 ETAT_PERIME = 30            # secondes : sans nouvelle du bot depuis plus longtemps, on le considere arrete
 JOURNAUX = {"bot": lambda: bot.FICHIER_CONSOLE, "tours": lambda: tours.FICHIER_JOURNAL,
             "forteresses": lambda: forteresses.FICHIER_JOURNAL}
@@ -758,6 +759,8 @@ def normaliser_lanceur(data, ancienne=None):
         erreurs.append("Bloqueur de pub : oui ou non.")
     ps = _entier(data.get("pause_secondes", bot.PAUSE_JOUEUR), "Pause : reprise après ton dernier clic (secondes)",
                  bot.PAUSE_JOUEUR_MIN, bot.PAUSE_JOUEUR_MAX, erreurs)
+    lim = data.get("limite_attaques", (ancienne or {}).get("limite_attaques") if isinstance(ancienne, dict) else None)
+    lim = None if lim in (None, "") else _entier(lim, "Attaques par jour (vide = pas de limite)", 1, limite_attaques.LIMITE_MAX, erreurs)
     if erreurs:
         raise ErreurSaisie(erreurs)
     cfg = dict(ancienne) if isinstance(ancienne, dict) else {}
@@ -765,7 +768,7 @@ def normaliser_lanceur(data, ancienne=None):
     cfg.update({"modules": [n for n in noms if n in mods], "duree": duree, "max_attaques": None, "simulation": False,
                 "ecran_allume": bool(data.get("ecran_allume", True)),
                 "relancer_coupure": bool(data.get("relancer_coupure", True)),
-                "pause_joueur": bool(data.get("pause_joueur", True)), "pause_secondes": ps,
+                "pause_joueur": bool(data.get("pause_joueur", True)), "pause_secondes": ps, "limite_attaques": lim,
                 "bloqueur_pub": bool(data.get("bloqueur_pub", True))})
     return cfg
 
@@ -785,6 +788,7 @@ def etat_bot(maintenant=None):
     if vivant_ici and (e.get("etat") == "arrete" or float(e.get("maj", 0)) < _processus.get("t", 0)):
         e = {"etat": "demarrage"}                     # lance depuis l'interface, pas encore de nouvelles de ce lancement
     e["arret_demande"] = os.path.exists(bot.FICHIER_ARRET)
+    e["attaques_jour"] = limite_attaques.lire(str((tours.lire_config() or {}).get("pseudo") or ""))
     return e
 
 
@@ -827,6 +831,9 @@ def arguments_lancement(lanceur):
         ps = lanceur.get("pause_secondes", bot.PAUSE_JOUEUR)
         if isinstance(ps, int) and not isinstance(ps, bool) and bot.PAUSE_JOUEUR_MIN <= ps <= bot.PAUSE_JOUEUR_MAX:
             args += ["--pause-joueur", str(ps)]       # reprise des modules apres le dernier clic du joueur
+    lim = lanceur.get("limite_attaques")
+    if isinstance(lim, int) and not isinstance(lim, bool) and 1 <= lim <= limite_attaques.LIMITE_MAX:
+        args += ["--limite-jour", str(lim)]           # 23/12 : plus d'attaque apres N dans la journee
     return args
 
 

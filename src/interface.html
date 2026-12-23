@@ -684,7 +684,9 @@ body.sans-defilement{overflow:hidden}
           <div class="grille g3" style="margin-top:16px">
             <label class="champ">Durée (vide = jusqu'à l'arrêt)<input type="text" id="l-duree" placeholder="ex. 3h, 90m, 2h30"></label>
             <label class="champ">Reprise après mon dernier clic (secondes)<input type="number" id="l-pause-sec" min="10" max="3600" placeholder="60"></label>
+            <label class="champ">Attaques par jour, au plus (vide = pas de limite)<input type="number" id="l-limite" min="1" max="100000" placeholder="ex. 3500" aria-describedby="l-limite-aide"></label>
           </div>
+          <p class="aide" id="l-limite-aide" style="margin:10px 0 0"></p>
           <div class="champ" style="margin-top:14px">Pendant que le bot travaille
             <label class="interrupteur" style="margin-top:6px"><input type="checkbox" id="l-ecran" checked><i></i>Garder l'écran allumé (pas de veille ni de verrouillage, sinon le jeu se déconnecte)</label>
             <label class="interrupteur" style="margin-top:6px"><input type="checkbox" id="l-relance" checked><i></i>Relancer le bot tout seul après une coupure de connexion (wifi, internet), dans la même session ; jamais après un arrêt par toi ni quand un joueur se connecte au compte</label>
@@ -1166,7 +1168,7 @@ function choixCotes(valeur, choisir){
   return el("div",{style:"display:flex;gap:10px;align-items:center;flex-wrap:wrap"}, boite, aide);
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
-const VERSION = "2026-12-23-deco1";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2026-12-23-limite1";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
 const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null, berimond:null};      // formulaires en cours
 const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false, berimond:false};
@@ -4073,6 +4075,10 @@ function dessinerEtat(){
     + ((b.modules || []).includes(nom) && (b.sans_commandant || []).includes(nom) ? "Aucun autre choisi : le module n'a pas démarré." : nom === "defense" ? "Les soldats partiront avec d'autres commandants." : "Le bot attaque avec les autres."))));
   if(marche){
     if(b.pieces != null) ch.append(el("div",{class:"chiffre"}, el("small",{}, "Pièces du compte"), el("b",{}, fmtN(b.pieces))));
+    const aj = b.attaques_jour || {}, plein = b.limite_jour && aj.nb >= b.limite_jour;
+    if(aj.nb != null) ch.append(el("div",{class:"chiffre"}, el("small",{}, "Attaques du jour"), el("b",{}, fmtN(aj.nb) + (b.limite_jour ? " / " + fmtN(b.limite_jour) : "")),
+        plein ? el("small",{style:"color:var(--orange)"}, "limite atteinte : reprise après minuit")
+          : aj.nb > aj.seuil ? el("small",{style:"color:var(--orange)"}, "le prix des attaques monte depuis " + fmtN(aj.seuil)) : null));
     for(const [nom, n] of Object.entries(b.achats || {})) ch.append(el("div",{class:"chiffre"}, el("small",{}, "Achats d'engins"), el("b",{}, String(n)),
         (b.arretes||{})[nom] ? el("small",{style:"color:var(--errtx)"}, "arrêté : " + b.arretes[nom]) : null));
     for(const [nom, n] of Object.entries(b.fabrications || {})) ch.append(el("div",{class:"chiffre"}, el("small",{}, "Fabrications"), el("b",{}, fmtN(n))));
@@ -4139,14 +4145,26 @@ function dessinerEtat(){
         (b.arretes||{})[nom] ? el("small",{style:"color:var(--errtx)"}, "arrêté : " + b.arretes[nom]) : null));
     }
   }
+  aideLimite();
   $("#b-demarrer").disabled = marche || attente; $("#b-arreter").disabled = !(marche || attente) || b.arret_demande;
   for(const f of tauxDirections.values()) f();       // réglage « distance par direction » : taux de réussite à jour
 }
 $("#l-pause").addEventListener("change", e => { $("#l-pause-sec").disabled = !e.target.checked; });
+/* limite d'attaques par jour (23/12) : ce que coûte une attaque au nombre choisi (même calcul que le jeu) */
+function aideLimite(){
+  const j = (serveur.bot || {}).attaques_jour || {}, seuil = j.seuil || 3500, h = j.hausse || 0.007, n = Number($("#l-limite").value), p = $("#l-limite-aide");
+  const cher = n > seuil, fois = Math.exp(Math.min(700, h * (n - seuil)));
+  p.style.color = cher ? "var(--orange)" : "";
+  p.textContent = (cher ? "À " + fmtN(n) + " attaques, une attaque coûte " + (fois < 1e6 ? "environ " + (fois < 10 ? String(Math.round(fois * 10) / 10).replace(".", ",") : fmtN(Math.round(fois))) : "plus d'un million de") + " fois plus de pièces : le prix monte dès " + fmtN(seuil) + " attaques par jour."
+    : "Le jeu augmente le prix des attaques à partir de " + fmtN(seuil) + " par jour : il double ensuite toutes les " + Math.round(Math.log(2) / h / 10) * 10 + " attaques environ.")
+    + (n >= 1 ? " Une fois la limite atteinte, plus aucun module n'attaque jusqu'à minuit ; le reste continue." : "")
+    + " Tes attaques à la main comptent aussi." + (j.nb != null ? " Aujourd'hui : " + fmtN(j.nb) + "." : "");
+}
+$("#l-limite").addEventListener("input", aideLimite);
 $("#b-demarrer").addEventListener("click", async () => {
   $("#l-erreurs").replaceChildren(); $("#l-msg").textContent = "";
   if(afficherBlocages()) return;
-  const corps = {modules:[...choixModules], duree:$("#l-duree").value.trim(), ecran_allume:$("#l-ecran").checked, relancer_coupure:$("#l-relance").checked, bloqueur_pub:$("#l-pub").checked, pause_joueur:$("#l-pause").checked, pause_secondes:$("#l-pause-sec").value.trim() || 60};
+  const corps = {modules:[...choixModules], duree:$("#l-duree").value.trim(), ecran_allume:$("#l-ecran").checked, relancer_coupure:$("#l-relance").checked, bloqueur_pub:$("#l-pub").checked, pause_joueur:$("#l-pause").checked, pause_secondes:$("#l-pause-sec").value.trim() || 60, limite_attaques:$("#l-limite").value.trim() || ($("#l-limite").validity.badInput ? "?" : null)};
   try{ await api("/api/demarrer", corps); $("#l-msg").textContent = "Démarré : regarde la fenêtre du bot."; }
   catch(e){ $("#l-erreurs").replaceChildren(...(e.erreurs||["Erreur"]).map(x => el("li",{},x))); }
   majEtat();
@@ -4337,6 +4355,7 @@ async function debut(){
   (l.modules || serveur.modules.map(m => m.nom)).forEach(m => { if(![...choixModules].some(x => conflit(x, m))) choixModules.add(m); });
   $("#l-duree").value = l.duree || ""; $("#l-ecran").checked = l.ecran_allume !== false; $("#l-relance").checked = l.relancer_coupure !== false; $("#l-pub").checked = l.bloqueur_pub !== false; $("#l-pause").checked = l.pause_joueur !== false;
   $("#l-pause-sec").value = l.pause_secondes || 60; $("#l-pause-sec").disabled = !$("#l-pause").checked;
+  $("#l-limite").value = l.limite_attaques || "";
   chargerFormulaires(); dessinerModules(); dessinerEtat(); dessinerCompte(); dessinerSessions();
   let page = "accueil"; try{ page = localStorage.getItem("gge-page") || "accueil"; }catch(e){}
   aller(TITRES[page] ? page : "accueil");
