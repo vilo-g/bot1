@@ -274,6 +274,7 @@ PAUSE_ACHAT = 600               # secondes avant de reessayer un achat refuse / 
 COMMANDANT_REFUSE = 180         # secondes : commandant refuse 2 fois de suite (sans doute pas au chateau) laisse de cote
 REFUS_MAX = 5                   # refus de suite (avec au moins 3 commandants differents) avant l'arret du module
 CODE_COMMANDANT_PRIS = 256       # LORD_IS_USED (code du jeu, ggs.dll) : le commandant est deja parti (a la main, autre appareil...)
+CODES_COMMANDANT_PRIS = (CODE_COMMANDANT_PRIS, 218)  # 23/12 : pour un envoi de soldats (cds), le jeu dit 218 (COMMANDER_IS_USED)
 COMMANDANT_PRIS = 600            # il est alors mis de cote 10 min ; la cible, elle, reste attaquable par les autres
 CIBLE_REFUSEE = (1800, 10800)   # cible ignoree par le serveur : laissee de cote 30 min, puis 3 h si elle est encore refusee
 ESSAIS_PAR_PASSAGE = 8          # cibles essayees au plus par passage (une cible refusee ne bloque pas le commandant)

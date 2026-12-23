@@ -236,7 +236,11 @@ vert, avec **un ou plusieurs commandants** (`2;3`). Dans `config.json` : `"comma
   qu'en dernier recours pour une attaque, et jamais pour un autre canto.
 - **Tous partis ailleurs** : les soldats attendent le premier qui revient s'il rentre **au moins 2 min avant l'attaque** ; sinon,
   ou s'il est en retard, ils partent tout de suite avec un autre. Un seul des commandants choisis est là : départ tout de
-  suite, le reste des soldats avec d'autres. Retour inconnu (parti à la main sans que le bot le sache, code 256) : pas d'attente.
+  suite, le reste des soldats avec d'autres. Retour inconnu (parti à la main sans que le bot le sache, code 218) : pas d'attente.
+- **Commandant refusé par le jeu** (23/12) : pour un envoi de soldats, le jeu répond 218 (`COMMANDER_IS_USED`), et non 256 comme
+  pour une attaque. Le bot le met de côté 10 min et prend le suivant, **toujours avec plumes**. Avant, il croyait que les plumes
+  étaient refusées et envoyait le commandant suivant sans plumes (1 h de trajet au lieu de quelques minutes). Sans plumes
+  seulement si le jeu refuse pour une autre raison. Même règle dans la défense du Khan.
 - **Gardés** : de la détection de l'attaque au départ des soldats, les autres modules ne prennent pas les commandants choisis
   pour ce château (`reservations["DEFENSE"]`).
 - **Le même pour plusieurs mondes** : permis ; le premier monde attaqué le prend, les autres utilisent ceux qui restent.
@@ -258,7 +262,7 @@ soldats** des châteaux choisis, pendant la durée choisie (**1 à 12 h**), puis
   même pour deux châteaux. Ordre : voir « Commandants en cas d'attaque ». Vide : ceux choisis en cas d'attaque, sans les
   attendre.
   - **Tous partis ailleurs à l'heure** : les soldats attendent au château le premier qui revient, aussi longtemps qu'il faut, et
-    les autres modules ne le reprennent pas entre-temps. Parti à la main sans que le bot le sache (code 256) : nouvel essai
+    les autres modules ne le reprennent pas entre-temps. Parti à la main sans que le bot le sache (code 218) : nouvel essai
     toutes les 2 min. Une vraie attaque pendant cette attente : les soldats partent avec les commandants choisis en cas
     d'attaque.
 - **Pause monde par monde** : les modules à soldats ne sont en pause que dans les mondes où un château est en canto. Le château
@@ -404,6 +408,8 @@ Puis l'ajouter à la liste `MODULES` en haut de `src/bot.py` : il apparaît dans
 
 ## À valider sur le vrai jeu
 
+- **Défense, commandant refusé (23/12)** : le journal doit dire « j'en prends un autre, toujours avec plumes », puis un trajet de
+  quelques minutes (pas 1 h).
 - Recrutement vérifié avant de lancer (23/12) : calculs contrôlés sur de vraies captures (190 soldats, 80 engins, réductions) et
   sur un faux jeu. Le contenu du message de connexion (`gbd` : `sce`, `gpc`) est lu dans le code du jeu, jamais vu dans une capture :
   si le stock n'arrive pas, la console le dit au démarrage (`stock du compte pas recu a la connexion`).
