@@ -32,6 +32,10 @@ Les pages se lisent sans effort : environ trois fois moins de texte d'aide qu'av
 Tours » (grisé) quand un module coché l'empêche ; « Au prochain démarrage » quand le bot tourne déjà. Le choix est gardé dans le
 navigateur (`localStorage`, clé `gge-modules`) jusqu'au démarrage réussi, qui l'écrit dans `config.json`.
 
+**Petite fenêtre** (moins de 820 pixels de large, par exemple la moitié de l'écran d'un portable) : le menu passe en haut de la
+page, avec un point de couleur par module (vert : coché ou actif, gris : prêt, orange : à régler ou modifié ; le mot s'affiche au
+survol). Avant, le menu disparaissait et on ne pouvait plus changer de page.
+
 Le menu dit où en est chaque module : **coché**, **prêt** (réglé, pas coché), **à régler**, **modifié** (pas enregistré), **actif** (le bot
 s'en occupe en ce moment). Page Événements : l'événement choisi affiche tout de suite ses réglages, sans volet à ouvrir.
 
