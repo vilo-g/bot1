@@ -51,8 +51,8 @@ deux `.bat` en même temps : le deuxième couperait la session du premier.
    veut repasser), puis le suivant. Deux modules ne parlent jamais au jeu en même temps.
 5. **Arrêt d'un module** (plus de soldat, 3 refus du serveur, commandants absents...) : les autres continuent.
    Si la connexion est coupée (le joueur s'est connecté ailleurs), tout s'arrête.
-6. **Coupure de la connexion internet** (wifi, box) : avec la case « Relancer le bot tout seul après une coupure de
-   connexion » (page d'accueil de l'interface, cochée par défaut), le bot voit la coupure, attend que la connexion revienne
+6. **Coupure de la connexion internet** (wifi, box) : avec la case « Relancer après une coupure
+   internet » (tableau de bord de l'interface, cochée par défaut), le bot voit la coupure, attend que la connexion revienne
    et tienne 20 s, puis se reconnecte et relance les mêmes modules. C'est la même session : durée, pièces et rubis comptés
    ensemble, compteurs d'attaques et limites qui continuent. Un module arrêté bien avant la coupure (niveau visé, plus de
    soldats...) n'est pas relancé. Jamais de relance après un arrêt demandé (bouton, Ctrl+C), ni quand le jeu ferme la
@@ -90,12 +90,12 @@ deux `.bat` en même temps : le deuxième couperait la session du premier.
 **Pause.** Dès ton premier clic (ou toucher, touche du clavier, molette) dans la page du jeu de la fenêtre Chrome du bot,
 les modules s'arrêtent **entre deux actions** : le module en cours finit l'action commencée (jamais une attaque à moitié
 préparée : si tu cliques pendant sa préparation, elle n'est pas envoyée) et plus rien ne part. Le **Khan** continue
-(à l'heure). Les modules reprennent **après le délai choisi depuis ton dernier clic** : champ « Reprise après mon dernier
-clic (secondes) » sur la page d'accueil, 60 s par défaut, **10 s au moins** (pour que ton action soit bien finie), 1 h au
+(à l'heure). Les modules reprennent **après le délai choisi depuis ton dernier clic** : champ « reprise après … s »
+du tableau de bord, 60 s par défaut, **10 s au moins** (pour que ton action soit bien finie), 1 h au
 plus.
 
 **Défense : soldats et engins de l'attaque** (06/12, page Défense, « Quand réagir ») : en plus du nombre de soldats, option
-« Tenir compte aussi des engins » avec un nombre d'engins et une condition :
+« Compter aussi les engins » avec un nombre d'engins et une condition :
 - **soldats OU engins** : le bot met les soldats à l'abri dès que l'attaque a au moins X soldats, ou au moins Y engins ;
 - **soldats ET engins** : seulement si elle a les deux à la fois.
 
@@ -116,7 +116,7 @@ apparue plus tôt reste à toi tant que tu joues (`le bot n'y touche pas tant qu
 modules, la défense reprend son travail normal sur toutes les attaques encore en route.
 Console : `PAUSE : tu joues dans la fenetre du jeu...` puis `REPRISE : ...` ; l'interface affiche « En pause : tu joues »
 avec l'heure de reprise prévue. Seuls les vrais clics comptent (ceux de la connexion faits par le bot sont oubliés au
-démarrage des modules). Case « Pause quand je joue dans la fenêtre du jeu » sur la page d'accueil de l'interface (cochée
+démarrage des modules). Case « Pause quand je joue » sur la page d'accueil de l'interface (cochée
 par défaut) ; décochée = `--sans-pause-joueur` : pas de pause, mais tes attaques à la main sont quand même reconnues.
 
 **Plus de fenêtres d'attaque.** Avant chaque attaque, le bot demande les infos de la cible (`adi` tours, `abi`
@@ -202,7 +202,7 @@ adresses seulement (`connexion_auto.DOMAINES_PUB`) ; Chrome les met en attente e
 - Jamais bloqués : goodgamestudios.com (le jeu), ggs-ep.com (le compte), www.google.com et gstatic.com (captcha),
   helpshift.com (support), facebook.com (connexion avec Facebook), les statistiques de Goodgame.
 - Seulement l'onglet du jeu, et seulement quand le bot y est attaché : bot arrêté = pubs de retour.
-- Case « Bloquer les pubs dans l'onglet du jeu » (tableau de bord, cochée par défaut) ; décochée : `--sans-bloqueur-pub`.
+- Case « Bloquer les pubs du jeu » (tableau de bord, cochée par défaut) ; décochée : `--sans-bloqueur-pub`.
   À décocher si une page du jeu ne s'affiche plus.
 - Console, seulement si Chrome refuse : `bloqueur de pub pas active (Chrome a refuse) : le jeu
   marche quand meme, avec les pubs.`
@@ -293,7 +293,7 @@ soldats** des châteaux choisis, pendant la durée choisie (**1 à 12 h**), puis
   restent au château (pas de nouvel envoi). Une vraie attaque sur un de ces châteaux pendant le canto : les soldats restés
   au château partent à l'abri comme d'habitude, et tout le monde est rappelé à la fin du canto.
 - **Fin** : rappel de tous les soldats à l'heure de fin ; les modules repartent quand ils sont rentrés.
-- **Bot lancé après l'heure** (2 min de tolérance) : sans la case « Si le bot est lancé après l'heure », pas de canto ce
+- **Bot lancé après l'heure** (2 min de tolérance) : sans la case « Bot lancé en retard », pas de canto ce
   jour-là (le prochain est le lendemain) ; avec la case, canto tout de suite jusqu'à l'heure de fin prévue. Une relance
   toute seule après une coupure internet, ou tes clics dans la fenêtre du jeu à l'heure du canto (la défense attend que tu
   aies fini), ne comptent pas comme un lancement après l'heure : le canto part dès que possible.
@@ -343,7 +343,7 @@ repris quand le jeu en annonce de nouveaux.
 
 ## Recrutement : la fête (09/12)
 
-Page Recrutement, carte « Fête (accélération du recrutement) » : interrupteur « Acheter la fête dès que possible » et fête
+Page Recrutement, carte « Fête » : interrupteur « Acheter la fête dès que possible » et fête
 achetée (seulement celles payées en nourriture ; par défaut +800 %, 6 h, 150 000 nourriture, niveau 70 et plus).
 - Il n'y a **qu'une fête pour tout le compte** (code du jeu : une seule fête, son type et son temps restant) : elle accélère
   le recrutement dans tous tes châteaux. Le château choisi dans la fenêtre du jeu ne sert qu'à payer la nourriture.

@@ -126,7 +126,7 @@ Ordre d'affichage du jeu = champ `VIS` de `gli.C` de la réponse `adi` (puis `ID
 
 ## Soldats dans la cour (30/11)
 
-Case « Remplir la cour au maximum à chaque attaque » (page Tours, réglage `"remplir_cour"` de la rubrique `"tours"`,
+Case « Remplir la cour à chaque attaque » (page Tours, réglage `"remplir_cour"` de la rubrique `"tours"`,
 désactivée par défaut). Comme pour les événements :
 
 - Places de la cour = formule du jeu (`combat.places_cour`, CombatConst.getMaxUnitsInReinforcementWave) :
@@ -175,11 +175,11 @@ Option `deplacement_accelere` (interface, module tours) : le bot achète le dép
 
 ## Vente automatique de l'équipement (09/12, option)
 
-Page Tours, carte « Vendre l'équipement et les gemmes automatiquement » : 6 cases, dans l'ordre et les couleurs du filtre du jeu
+Page Tours, carte « Vendre l'équipement et les gemmes » : 6 cases, dans l'ordre et les couleurs du filtre du jeu
 (relique bleu, unique rouge, légendaire orange, épique violet, rare vert, commun gris). Toutes les 10 minutes (après les
 attaques), le bot lit l'inventaire (`gei`) et vend un par un les objets des raretés cochées (`seq` avec `EID`, `LID: -1`,
 `LFID: -1`, comme le bouton de vente du jeu), 0,5 s entre deux ventes.
-- **Héros** (11/12) : case « Vendre aussi les héros (commandants et baillis) de ces raretés » (cochée par défaut) : les héros
+- **Héros** (11/12) : case « Vendre aussi les héros de ces raretés » (commandants et baillis ; cochée par défaut) : les héros
   de commandant et de bailli des raretés cochées sont vendus aussi, comme les pièces (même commande `seq`). Décochée : seules
   les pièces (casque, armure, arme, artefact...) sont vendues ;
 - Jamais : les objets portés par les commandants et baillis (ils ne sont pas dans l'inventaire), les objets avec une
