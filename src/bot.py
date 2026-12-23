@@ -80,6 +80,7 @@ DELAI_TEST = 3                          # s : sans reponse d'aucun d'eux dans ce
 VEILLE_RESEAU = 5                       # s entre deux tests d'internet pendant que le bot travaille (coupures courtes)
 FENETRE_COUPURE = 120                   # s : internet coupe dans les 2 min avant la fermeture du jeu = coupure de connexion
 RESEAU_STABLE = 20                      # s de connexion revenue (sans nouvelle coupure) avant de relancer
+CHROME_STABLE = 3                       # 23/12 : la meme attente quand c'est Chrome qui a lache (internet, lui, marche)
 RELANCES_MAX = 6                        # relances automatiques au plus en 1 h (wifi qui clignote : pas de boucle sans fin)
 RECONNEXIONS_RATEES_MAX = 3             # 10/12 : relance qui echoue alors qu'internet marche : nouvel essai, 3 fois de suite au plus
 ATTENTE_RECONNEXION = 30                # secondes avant ce nouvel essai
@@ -265,26 +266,36 @@ def texte_erreur(ex):
 
 LENTS_MAX = 5              # Chrome muet 5 passages de suite pour un module : ce module s'arrete
 PAUSE_LENT = 10            # secondes avant de reprendre apres une reponse trop lente de Chrome
-CHIEN_DE_GARDE = 120                    # secondes : un passage de module plus long est signale (et la connexion verifiee)
+CHIEN_DE_GARDE = 120                    # secondes : un passage de module plus long est signale
+GRACE_ARRET = 15                        # secondes laissees au passage en cours pour finir quand l'arret est demande
 
 
 async def passage_surveille(e, vivante=None, sortie=print, arret=None, garde=None):
-    """Fait passer le module ; si le passage dure plus de CHIEN_DE_GARDE s, le dit dans la console, verifie que la connexion
-    est vivante (sinon : SESSION COUPEE) et laisse l'arret demande depuis l'interface interrompre le passage."""
+    """Fait passer le module et surveille pendant ce temps. 23/12 : la connexion est verifiee toutes les VERIF_SESSION s (avant :
+    une coupure pendant un passage n'etait vue qu'au bout de 2 min) et l'arret demande depuis l'interface laisse GRACE_ARRET s au
+    passage pour finir (avant : jusqu'a 2 min). Passage plus long que CHIEN_DE_GARDE s : dit dans la console."""
     garde = garde or CHIEN_DE_GARDE
     tache = asyncio.ensure_future(e.module.cycle())
-    debut = time.monotonic()
+    debut = dit = verif = time.monotonic()
+    arret_vu = None
     try:
         while True:
-            fait, _ = await asyncio.wait({tache}, timeout=garde)
+            fait, _ = await asyncio.wait({tache}, timeout=min(garde, 1))
             if fait:
                 return tache.result()
-            sortie("[%s] ATTENTION : ce passage dure depuis %d min sans finir (le bot attend le jeu ?) ; je verifie la connexion."
-                   % (e.etiquette, round((time.monotonic() - debut) / 60)))
-            if vivante is not None and not await vivante():
-                raise ArretModule("SESSION COUPEE : la connexion au jeu ne repond plus (passage bloque). Tous les modules s'arretent.")
+            t = time.monotonic()
             if arret is not None and arret():
-                return 0                     # l'arret demande est traite tout de suite par la boucle
+                arret_vu = arret_vu or t
+                if t - arret_vu >= GRACE_ARRET:
+                    return 0                 # l'arret demande est traite tout de suite par la boucle
+            if t - dit >= garde:
+                dit = t
+                sortie("[%s] ATTENTION : ce passage dure depuis %d min sans finir (le bot attend le jeu ?)."
+                       % (e.etiquette, round((t - debut) / 60)))
+            if vivante is not None and t - verif >= min(garde, VERIF_SESSION):
+                if not await vivante() and not tache.done():
+                    raise ArretModule("SESSION COUPEE : la connexion au jeu est fermee (passage en cours). Tous les modules s'arretent.")
+                verif = time.monotonic()
     finally:
         if not tache.done():
             tache.cancel()
@@ -1021,7 +1032,7 @@ async def diagnostiquer_coupure(jeu, veilleur=None, test=None, horloge=time.time
     p = veilleur.panne_entre(t_ferme - FENETRE_COUPURE, t + 5) if veilleur is not None else None
     if p is not None:
         raisons.append("internet coupe a %s" % _heure(p))
-    return {"reseau": bool(raisons), "raisons": raisons, "code": f.get("code"), "t": t_ferme}
+    return {"reseau": bool(raisons), "raisons": raisons, "code": f.get("code"), "t": t_ferme, "texte": f.get("raison")}
 
 
 async def attendre_reseau(sortie=print, arret=None, test=None, horloge=time.time, dormir=asyncio.sleep, battement=None,
@@ -1092,7 +1103,7 @@ def est_coupure(texte):
 
 
 async def principal(args):
-    from session import SessionBot
+    from session import SessionBot, ArretDemande
     import connexion_bot
 
     async def lire_async(invite):
@@ -1136,7 +1147,7 @@ async def principal(args):
             nonlocal compteur, anciennes, relancer
             veilleur = None
             entrees = []
-            async with SessionBot(sortie=sortie, bloquer_pubs=not getattr(args, "sans_bloqueur_pub", False),
+            async with SessionBot(sortie=sortie, bloquer_pubs=not getattr(args, "sans_bloqueur_pub", False), arret=arret,
                                   demander_identifiants=lambda: connexion_bot.demander_identifiants_ecran(args.pseudo)) as jeu:
                 async def vivante():
                     return await connexion_bot._vivante(jeu)
@@ -1159,7 +1170,7 @@ async def principal(args):
                 if relancer:
                     veilleur = VeilleurReseau().demarrer()
                 coupee = None
-                chrome_perdu = False
+                chrome_perdu = page_muette = False
                 try:
                     entrees = await demarrer(jeu, a_lancer, args, sortie, lire_async)
                     if anciennes:
@@ -1204,6 +1215,7 @@ async def principal(args):
                         raise
                     coupee = "ERREUR : %s" % e
                     chrome_perdu = isinstance(e, tours.T.ConnexionChromePerdue)
+                    page_muette = isinstance(e, connexion_bot.PageMuette)
                 finally:
                     if veilleur is not None:
                         veilleur.arreter()
@@ -1214,12 +1226,17 @@ async def principal(args):
                     # ferme ou plante) : on relance aussi, Chrome est rouvert et le compte reconnecte
                     diag["reseau"] = True
                     diag["chrome"] = True
-                    diag["raisons"] = ["connexion du bot a Chrome perdue : PC en veille, Chrome ferme ou plante ?"]
+                    diag["raisons"] = ["la page du jeu ne repond plus : elle va etre rouverte"] if page_muette else [
+                        "connexion du bot a Chrome perdue : PC en veille, Chrome ferme ou plante ?"]
                 if not diag["reseau"]:
                     sortie("\n" + coupee + ("" if coupee.startswith("ERREUR") else
                                             " (internet marche : pas une coupure de connexion, pas de relance)" if relancer else ""))
+                    if diag["code"] is not None:              # 23/12 : pour reconnaitre un jour qui a ferme la connexion
+                        sortie("   fermeture par le jeu a %s : code %s%s." % (
+                            _heure(diag["t"]), diag["code"], " (%s)" % diag["texte"] if diag.get("texte") else ""))
                     return None
                 quoi = "%s a %s (%s%s)" % (
+                    "PAGE DU JEU BLOQUEE" if page_muette and diag.get("chrome") else
                     "CONNEXION A CHROME PERDUE" if diag.get("chrome") else "COUPURE DE LA CONNEXION INTERNET",
                     _heure(diag["t"]), ", ".join(diag["raisons"]), ", code %s" % diag["code"] if diag["code"] is not None else "")
                 if not relancer:
@@ -1237,7 +1254,7 @@ async def principal(args):
                 coupure = await une_connexion(a_lancer)
                 ratees = 0
             except (tours.T.ErreurCDP, asyncio.TimeoutError) as e:
-                if not (relancer and coupures) or arret():
+                if not (relancer and coupures) or arret() or isinstance(e, ArretDemande):
                     if isinstance(e, asyncio.TimeoutError):
                         raise tours.T.ErreurCDP("Chrome ne repond pas (pas de reponse a temps).") from e
                     raise
@@ -1246,7 +1263,7 @@ async def principal(args):
                     sortie("La reconnexion n'a pas abouti (%s) : nouvel essai." % texte)
                 elif not await internet_ok():
                     sortie("La reconnexion n'a pas abouti (%s) : internet est de nouveau coupe, j'attends qu'il revienne." % texte)
-                elif isinstance(e, connexion_auto.ErreurMonde) or "refuse" in texte.lower():
+                elif isinstance(e, (connexion_auto.ErreurMonde, connexion_auto.ErreurRefus)) or "refuse" in texte.lower():
                     raise                                                 # mauvais monde / mot de passe refuse : pas de nouvel essai
                 else:
                     # 10/12 : internet marche mais la relance a echoue (Chrome lent, onglet du jeu qui ne repond pas) : nouvel
@@ -1273,7 +1290,8 @@ async def principal(args):
                 ecrire_etat({"etat": "coupure", "pid": os.getpid(), "modules": modules, "debut": debut, "maj": time.time(),
                              "coupure": t_coupure})
             battre_coupure()
-            if not await attendre_reseau(sortie, arret, battement=battre_coupure, fin=fin_voulue):
+            if not await attendre_reseau(sortie, arret, battement=battre_coupure, fin=fin_voulue,
+                                         stable=CHROME_STABLE if coupure.get("chrome") else None):
                 break
             coupures.append(time.time())
             # modules a relancer : ceux qui tournaient ; pas ceux arretes bien avant la coupure (niveau vise, plus de soldats...)
@@ -1292,6 +1310,8 @@ async def principal(args):
             ecrire_etat({"etat": "connexion", "pid": os.getpid(), "modules": modules, "debut": debut, "maj": time.time()})
     except ArretModule as e:
         sortie("\n" + str(e))
+    except ArretDemande:
+        pass                                                     # deja dit pendant la connexion
     except tours.T.ErreurCDP as e:
         sortie("ERREUR : %s" % e)
     except (KeyboardInterrupt, asyncio.CancelledError):

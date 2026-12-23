@@ -15,6 +15,7 @@ import atexit
 import json
 import os
 import sys
+import threading
 import time
 import urllib.request
 
@@ -35,17 +36,29 @@ def fermer_onglet_sync(id_onglet):
         return False
 
 
-REPRISE_SANS_LLI = 10      # secondes : ecran du jeu charge sans demande de connexion -> session expiree
+REPRISE_SANS_LLI = 10      # secondes : ecran du jeu charge, session enregistree, mais pas de demande de connexion -> mot de passe
 REPRISE_CHARGEMENT_MAX = 240   # 04/12 : page du jeu encore en chargement a la fin du delai de reprise : on attend jusque-la
                                # (la session peut reprendre toute seule une fois la page chargee) avant le mot de passe
+RECHARGER_APRES = (60, 150)    # 23/12 : page toujours pas chargee apres ce nombre de secondes : on la recharge
+REGARD_PAGE = 0.25             # secondes entre deux regards sur la page (les messages du serveur, eux, sont vus tout de suite)
 GUET_PAUSE, GUET_SONDE = 3, 10  # pendant la connexion avec le mot de passe : regard toutes les 3 s, petite sonde toutes les 10 s
+REGARD_ARRET = 0.5             # secondes : arret demande (interface) vu pendant la connexion
+ONGLET_MUET = 6                # secondes : l'onglet du jeu ne repond pas du tout -> on en ouvre un neuf
+
+# etat d'une page (ou d'un de ses cadres) : champs de saisie du jeu, session enregistree par le jeu (oui / non seulement)
+JS_ETAT = ("(()=>{let n=0;try{n=document.querySelectorAll('input[id^=txt_input_]').length}catch(e){}"
+           "return {n:n,s:globalThis.__ggeSession===undefined?null:!!globalThis.__ggeSession}})()")
+
+
+class ArretDemande(T.ErreurCDP):
+    """23/12 : arret demande depuis l'interface pendant la connexion."""
 
 
 class SessionBot:
     def __init__(self, pseudo=None, mdp=None, sortie=print, url=None, delai_total=420, demander_identifiants=None,
-                 delai_reprise=60, bloquer_pubs=True):
+                 delai_reprise=60, bloquer_pubs=True, arret=None):
         """pseudo/mdp : fournis d'avance, ou demandes SEULEMENT si la session enregistree dans Chrome a expire,
-        via demander_identifiants() -> (pseudo, mdp)."""
+        via demander_identifiants() -> (pseudo, mdp). arret() -> True : arret demande, vu aussi pendant la connexion."""
         self.pseudo, self._mdp = pseudo, mdp
         self.demander_identifiants = demander_identifiants
         self.delai_reprise = delai_reprise
@@ -53,6 +66,7 @@ class SessionBot:
         self.url = url or C.URL_JEU
         self.delai_total = delai_total
         self.bloquer_pubs = bloquer_pubs          # 18/12 : bloqueur de pub dans l'onglet du jeu
+        self.arret = arret
         self.ws = None
         self.nav = None
         self.jeu = None
@@ -60,69 +74,73 @@ class SessionBot:
         self.id_onglet = None
         self.fermee = False
         self._handler_console = None
+        self._filet = None
         self._valide = False
+        self._script = None                       # script de depart de la page (C.js_depart), retire une fois connecte
 
     # ------------------------------------------------------------------ ouverture
     async def __aenter__(self):
+        """23/12 : la connexion se fait a part, pour voir l'arret demande (interface) a tout moment ; avant, il n'etait vu qu'une
+        fois connecte (jusqu'a plusieurs minutes si la page chargeait mal)."""
+        tache = asyncio.ensure_future(self._ouvrir())
+        try:
+            while True:
+                fait, _ = await asyncio.wait({tache}, timeout=REGARD_ARRET if self.arret else None)
+                if fait:
+                    return tache.result()
+                if self.arret():
+                    self.sortie("Arret demande : la connexion est abandonnee.")
+                    raise ArretDemande("arret demande pendant la connexion")
+        finally:
+            if not tache.done():
+                tache.cancel()
+                await asyncio.wait({tache})       # (_ouvrir deconnecte et ferme proprement)
+
+    async def _ouvrir(self):
         import websockets
         t0 = time.time()
         self.sortie("[1/4] Ouverture de Chrome...")
         profil = os.path.join(RACINE, "profil-chrome")
-        info = C.lancer_chrome(self.url, profil, lambda *_: None)
         try:
+            # 23/12 : Chrome s'ouvre sur une page vide ; le jeu n'est charge qu'une fois, quand le bot est pret a l'ecouter (avant : deux)
+            info = await asyncio.to_thread(C.lancer_chrome, "about:blank", profil, lambda *_: None)
             self.ws = await websockets.connect(info["webSocketDebuggerUrl"], max_size=None)
             self.nav = T.Navigateur(self.ws)
             await self.nav.demarrer()
-            self.page = await C.session_page(self.nav)
-            if self.page is None:
-                await self.nav.call("Target.createTarget", {"url": self.url})
-                await asyncio.sleep(3)
-                self.page = await C.session_page(self.nav)
-            self.id_onglet = next((tid for tid, sid in self.nav.attaches.items() if sid == self.page), None)
-            # 18/12 : pubs bloquees AVANT de recharger : le jeu charge sans elles (plus leger)
-            if self.bloquer_pubs:
-                if await C.bloquer_pubs(self.nav, self.page):
-                    self.sortie("   bloqueur de pub actif dans l'onglet du jeu (tant que le bot tourne ; case dans le tableau de bord de l'interface).")
-                else:
-                    self.sortie("   bloqueur de pub pas active (Chrome a refuse) : le jeu marche quand meme, avec les pubs.")
-            # 10/12 : onglet du jeu au premier plan (comme un clic dessus) AVANT de le recharger : en arriere-plan, Chrome le
+            await self._choisir_onglet()
+            await self.nav.call("Page.enable", {}, self.page)
+            # 18/12 : pubs bloquees AVANT de charger : le jeu charge sans elles (plus leger)
+            if self.bloquer_pubs and not await C.bloquer_pubs(self.nav, self.page):
+                self.sortie("   bloqueur de pub pas active (Chrome a refuse) : le jeu marche quand meme, avec les pubs.")
+            # 10/12 : onglet du jeu au premier plan (comme un clic dessus) AVANT de le charger : en arriere-plan, Chrome le
             # ralentit et le jeu charge mal. Tu peux changer d'onglet une fois le bot pret.
-            if await C.premier_plan(self.nav, self.page, self.id_onglet):
-                self.sortie("   onglet du jeu mis au premier plan pour qu'il charge bien (tu pourras changer d'onglet une fois le bot pret).")
-            await self.nav.ecouter_connexion()          # 23/12 : stock complet du compte, donne une seule fois, a la connexion
-            if "goodgamestudios" not in self.nav.infos.get(self.page, ("", ""))[1] and self.url == C.URL_JEU:
-                await self.nav.call("Page.navigate", {"url": self.url}, self.page)
-                await asyncio.sleep(3)
-            else:
-                await self.nav.call("Page.reload", {"ignoreCache": False}, self.page)   # repart de zero : flags de connexion propres
-                await asyncio.sleep(2)
-        except asyncio.TimeoutError:
-            # 10/12 : Chrome ne repond pas (onglet occupe, PC qui sort de veille) : erreur connue, la relance automatique reessaie
-            await self.deconnecter()
-            raise T.ErreurCDP("Chrome ne repond pas a l'ouverture de l'onglet du jeu (pas de reponse a temps).")
-        self._armer_filet()
-        self.jeu = T.Jeu(self.nav)
-        try:
-            self.sortie("[2/4] Reprise de la session deja enregistree dans Chrome (jusqu'a %d s)..." % self.delai_reprise)
+            await C.premier_plan(self.nav, self.page, self.id_onglet)
+            await self.nav.ecouter_connexion()          # 23/12 : messages de la connexion, dont le stock complet du compte
+            await self._charger()
+            self._armer_filet()
+            self.jeu = T.Jeu(self.nav)
+            self.sortie("[2/4] Chargement du jeu...")
             if await self._reprise_session():
                 self.sortie("   session reprise, pas de mot de passe necessaire.")
             else:
-                self.sortie("[2/4] Session expiree : connexion avec le mot de passe (NE TOUCHE PAS a Chrome, environ 30 s).")
+                self.sortie("[2/4] Connexion avec le mot de passe (ne touche pas a Chrome)...")
                 if self.demander_identifiants and not (self.pseudo and self._mdp):
-                    self.pseudo, self._mdp = self.demander_identifiants()
+                    self.pseudo, self._mdp = await self._demander()
                 if not (self.pseudo and self._mdp):
                     raise T.ErreurCDP("Session expiree et aucun identifiant fourni.")
                 await asyncio.wait_for(self._connexion(), self.delai_total * 3)
-            self.sortie("[3/4] Connecte. Detection du serveur...")
+            self.sortie("[3/4] Connecte.")
             await self._taille_normale()
             z = await self.jeu.detecter_zone()
             await self._fin_ecoute()
-            self.sortie("[4/4] PRET : serveur %s, pret en %d s. Ctrl+C = arret + deconnexion du compte."
-                        % (z or "EmpireEx_3 (par defaut)", time.time() - t0))
+            self.sortie("[4/4] PRET en %d s (serveur %s). Tu peux changer d'onglet et regarder le compte dans Chrome."
+                        % (round(time.time() - t0), z or "EmpireEx_3 par defaut"))
         except asyncio.TimeoutError:
+            # 10/12 : Chrome ne repond pas (onglet occupe, PC qui sort de veille) : erreur connue, la relance automatique reessaie
+            pret = self.jeu is not None
             await self.deconnecter()
-            raise T.ErreurCDP("La connexion prend trop de temps (%d s). Relance, ou lance outils\\lancer_chrome.bat "
-                              "et verifie la page." % self.delai_total)
+            raise T.ErreurCDP("La connexion prend trop de temps. Relance, et regarde la fenetre Chrome." if pret else
+                              "Chrome ne repond pas a l'ouverture de l'onglet du jeu (pas de reponse a temps).")
         except BaseException:
             await self.deconnecter()
             raise
@@ -130,15 +148,90 @@ class SessionBot:
             self._mdp = None            # le mot de passe ne reste pas en memoire une fois connecte
         return self.jeu
 
+    async def _demander(self):
+        """23/12 : pseudo et mot de passe demandes dans un fil a part : si le joueur doit les taper dans la fenetre noire, le bouton
+        Arreter marche quand meme (avant, tout attendait la saisie)."""
+        boucle = asyncio.get_running_loop()
+        attente = boucle.create_future()
+
+        def rendre(r, erreur):
+            if not attente.done():
+                attente.set_result((r, erreur))
+
+        def lire():
+            try:
+                r, erreur = self.demander_identifiants(), None
+            except BaseException as e:
+                r, erreur = None, e
+            try:
+                boucle.call_soon_threadsafe(rendre, r, erreur)
+            except RuntimeError:
+                pass                                       # le bot s'est arrete entre-temps
+        threading.Thread(target=lire, daemon=True).start()
+        r, erreur = await attente
+        if erreur is not None:
+            raise erreur
+        return r
+
+    async def _choisir_onglet(self):
+        """Onglet du jeu s'il est deja ouvert, sinon un onglet vide, sinon un neuf (une autre page ouverte par le joueur n'est jamais
+        remplacee). 23/12 : un onglet du jeu qui ne repond plus du tout (page bloquee) est ferme et remplace."""
+        cibles = [t for t in (await self.nav.call("Target.getTargets")).get("targetInfos", []) if t.get("type") == "page"]
+        jeu = [t for t in cibles if "goodgamestudios" in str(t.get("url", "")).split("?")[0]]
+        choix = (jeu or [t for t in cibles if C.adresse_vide(t.get("url"))] or [None])[0]
+        bloque = None
+        if choix is not None:
+            page = await self.nav.rattacher(choix)
+            try:
+                if page is not None:
+                    await self.nav.call("Runtime.evaluate", {"expression": "1"}, page, timeout=ONGLET_MUET)
+                    self._noter_onglet(page)
+            except asyncio.TimeoutError:
+                self.sortie("   l'onglet du jeu ne repond plus : j'en ouvre un neuf.")
+                bloque = choix["targetId"]
+        if self.page is None:                              # (l'onglet neuf d'abord : fermer le dernier fermerait Chrome)
+            r = await self.nav.call("Target.createTarget", {"url": "about:blank"})
+            if bloque:
+                await self.nav.fermer_onglet(bloque)
+            self._noter_onglet(await self.nav.rattacher({"targetId": r["targetId"], "type": "page", "url": "about:blank"}))
+        if self.page is None:
+            raise T.ErreurCDP("Chrome n'a pas pu ouvrir l'onglet du jeu.")
+        await self.nav.sessions()
+
+    def _noter_onglet(self, page):
+        self.page = page
+        self.id_onglet = next((tid for tid, sid in self.nav.attaches.items() if page is not None and sid == page), None)
+
+    async def _charger(self):
+        """Charge la page du jeu, avec le script de depart (C.js_depart)."""
+        if self._script is None:
+            instance = C.lire_instance(os.path.join(RACINE, "captures"), C.SERVEUR)
+            r = await self.nav.call("Page.addScriptToEvaluateOnNewDocument", {"source": C.js_depart(instance)}, self.page)
+            self._script = r.get("identifier")
+        self.nav.contextes[self.page] = {}                 # l'ancienne page de l'onglet ne compte plus
+        self.nav.suivi.nouvelle_page()
+        if self.jeu is not None:
+            self.jeu.session = None
+        r = await self.nav.call("Page.navigate", {"url": self.url}, self.page, timeout=30)
+        self.nav.infos[self.page] = ("page", self.url)
+        if r.get("errorText") and "ERR_ABORTED" not in r["errorText"]:
+            raise T.ErreurCDP("la page du jeu ne s'ouvre pas (%s) : internet coupe ?" % r["errorText"])
+
     async def _fin_ecoute(self, attente=8):
         """23/12 : le stock complet du compte est arrive (il suit la connexion) ? Quelques secondes au plus, jamais bloquant."""
         try:
             fin = time.time() + attente
             await self.jeu.relever()
             while not self.jeu.compte_lu and time.time() < fin:
-                await asyncio.sleep(0.5)
+                await asyncio.sleep(0.25)
                 await self.jeu.relever()
             await self.nav.finir_ecoute()
+            if self._script is not None:                   # (une page rechargee par le joueur est la sienne)
+                await self.nav.call("Page.removeScriptToEvaluateOnNewDocument", {"identifier": self._script}, self.page)
+                self._script = None
+                await self.nav.call("Page.disable", {}, self.page)
+        except T.ConnexionChromePerdue:
+            raise
         except (asyncio.TimeoutError, T.ErreurCDP):
             pass
         if not self.jeu.compte_lu:
@@ -149,68 +242,98 @@ class SessionBot:
         connexion, pour cliquer au bon endroit). Le jeu redevient visible normalement ; le bot, lui, ne clique plus."""
         try:
             await self.nav.call("Emulation.clearDeviceMetricsOverride", {}, self.page)
-            self.sortie("   fenetre du jeu remise a sa taille normale : tu peux regarder le compte dans Chrome.")
+        except T.ConnexionChromePerdue:
+            raise
         except Exception:
             pass                                      # jamais bloquant
 
+    async def _etat_page(self):
+        """-> (champs de saisie du jeu affiches, session enregistree par le jeu : True / False / None = pas encore lu)."""
+        n, session = 0, None
+        for s, ctx in list(self.nav.contextes.items()):
+            for cid in [c for c, (o, nom, d) in list(ctx.items()) if d]:
+                try:
+                    r = await self.nav.call("Runtime.evaluate", {"expression": JS_ETAT, "contextId": cid, "returnByValue": True},
+                                            s or None, timeout=5)
+                except T.ConnexionChromePerdue:
+                    raise
+                except (T.ErreurCDP, asyncio.TimeoutError):
+                    continue
+                v = r.get("result", {}).get("value")
+                if isinstance(v, dict):
+                    n = max(n, v.get("n") or 0)
+                    session = v["s"] if v.get("s") is not None else session
+        return n, session
+
     async def _reprise_session(self):
-        """Le jeu se reconnecte tout seul avec la session du profil Chrome : on attend de le voir connecte.
-        Si le jeu s'est connecte AVANT que le bot ecoute le socket, la reponse de connexion (lli) est deja passee : on pose
-        alors directement la question au jeu (petite demande de carte) au lieu d'attendre un message qui ne viendra pas."""
+        """Le jeu se reconnecte tout seul avec la session qu'il garde dans Chrome (jeton du jeu, « Retenir le mot de passe »).
+        -> True : connecte ; False : il faut le mot de passe.
+        23/12 : la reponse du serveur est lue dans les messages des qu'elle arrive (nav.suivi), et la page dit si le jeu a une session
+        enregistree : sans elle, le mot de passe est tape des que l'ecran de connexion est charge (avant : environ 15 s de plus)."""
+        suivi = self.nav.suivi
         debut = time.time()
         fin = debut + self.delai_reprise
         fin_chargement = debut + max(self.delai_reprise, REPRISE_CHARGEMENT_MAX)
-        prochaine_sonde = time.time() + 5
-        charge_depuis = None                          # ecran d'accueil du jeu charge depuis... (champs de saisie presents)
-        sondes_ratees = 0
-        prolonge = False
-        lli_en_cours = False                          # le jeu a demande la connexion, pas encore de reponse
-
-        def encore():
-            """04/12 : page encore en chargement a la fin du delai (connexion lente), ou tout juste chargee, ou demande de
-            connexion en cours : on attend encore (la session peut reprendre toute seule), au plus REPRISE_CHARGEMENT_MAX."""
-            t = time.time()
-            if t < fin:
+        charge = None                                 # ecran d'accueil du jeu charge depuis... (champs de saisie presents)
+        session = None                                # session enregistree dans la page (None : pas encore lu)
+        rechargements = list(RECHARGER_APRES)
+        sonde = 0
+        while True:
+            if self.nav.fermee:                       # Chrome ferme : inutile d'attendre (vu le 21/12 : 4 min pour rien)
+                raise T.ConnexionChromePerdue("connexion a Chrome fermee (%s)" % self.nav.fermee)
+            if suivi.connecte:
+                await self._accrocher()
                 return True
-            return t < fin_chargement and (charge_depuis is None or t - charge_depuis < REPRISE_SANS_LLI + 15 or lli_en_cours)
-        while encore():
-            if time.time() >= fin and not prolonge:
-                prolonge = True
-                self.sortie("   la page du jeu %s : j'attends encore (jusqu'a %d s de plus), la session peut reprendre toute "
-                            "seule..." % ("charge encore" if charge_depuis is None else "vient de charger",
-                                         fin_chargement - time.time()))
+            if suivi.code is not None:                # le serveur refuse cette session
+                if suivi.code in C.REFUS_SANS_MOT_DE_PASSE:
+                    raise C.ErreurRefus(suivi.code, suivi.attente)
+                return False
+            t = time.time()
             try:
                 if self.jeu.session is None:
-                    await asyncio.wait_for(self.jeu.connecter(), 15)
-                    prochaine_sonde = time.time() + 5
-                if await self.jeu.est_connecte():
-                    return True
-                code = await self.jeu.code_login()
-                if code not in (None, "0"):
-                    return False                      # le serveur a refuse la reprise : il faut le mot de passe
-                lli_en_cours = code is None and await self.jeu.lli_envoye()
-                if charge_depuis is None and await self.jeu.nb_champs_saisie() >= 4:
-                    charge_depuis = time.time()
-                    sondes_ratees = 0                 # seules comptent les sondes faites une fois l'ecran charge
-                if time.time() >= prochaine_sonde:
-                    if await self._sonde_connecte(3 if charge_depuis else 6):
+                    await self.jeu.connecter_vite()
+                n, vue = await self._etat_page()
+                session = vue if vue is not None else session
+                if n >= 4 and charge is None:
+                    charge = time.time()
+                if self.jeu.session is not None and not suivi.sockets and charge is not None:
+                    # Chrome ne montre pas les messages : traces laissees dans la page et petite sonde, comme avant
+                    if await self.jeu.est_connecte():
                         return True
-                    sondes_ratees += 1
-                    prochaine_sonde = time.time() + (3 if charge_depuis else 8)
-                # page chargee depuis REPRISE_SANS_LLI s, le jeu n'a pas demande de connexion et la sonde ne repond pas :
-                # c'est l'ecran de connexion (session expiree) -> inutile d'attendre la fin du delai
-                if (charge_depuis and time.time() - charge_depuis >= REPRISE_SANS_LLI and sondes_ratees >= 1
-                        and not await self.jeu.lli_envoye()):
-                    return False
+                    code = await self.jeu.code_login()
+                    if code not in (None, "0"):
+                        return False
+                    if t - sonde >= 3:
+                        sonde = t
+                        if await self._sonde_connecte(3):
+                            return True
+            except T.ConnexionChromePerdue:
+                raise
             except (asyncio.TimeoutError, T.ErreurCDP):
                 self.jeu.session = None
-            await asyncio.sleep(1.5)
-        try:                                          # derniere verification avant de demander le mot de passe
-            if self.jeu.session is None:
-                await asyncio.wait_for(self.jeu.connecter(), 15)
-            return await self.jeu.est_connecte() or await self._sonde_connecte()
-        except (asyncio.TimeoutError, T.ErreurCDP):
-            return False
+            t = time.time()
+            if charge is not None and suivi.demande is None:
+                if session is False:
+                    return False                      # le jeu n'a pas de session : ecran de connexion
+                if t - charge >= REPRISE_SANS_LLI:    # il en a une mais ne s'en sert pas
+                    return self.jeu.session is not None and await self._sonde_connecte(3)
+            elif charge is None and rechargements and t - debut >= rechargements[0]:
+                rechargements.pop(0)
+                self.sortie("   la page du jeu ne finit pas de charger : je la recharge...")
+                await self._charger()
+            if t >= fin_chargement or t >= fin and charge is not None and suivi.demande is None:
+                return False
+            await suivi.attendre(REGARD_PAGE)
+
+    async def _accrocher(self, delai=20):
+        """Le compte est connecte : accroche le socket du jeu pour la suite."""
+        fin = time.time() + delai
+        while self.jeu.session is None:
+            if time.time() > fin:
+                await asyncio.wait_for(self.jeu.connecter(), 30)
+            elif not await self.jeu.connecter_vite():
+                await asyncio.sleep(0.2)
+        await self.jeu._eval("globalThis.__ggeLogin=true")
 
     async def _sonde_connecte(self, delai=6, jeu=None):
         """Demande au jeu une toute petite zone de carte (13x13 cases en 0,0, royaume vert) : il ne repond correctement
@@ -233,82 +356,70 @@ class SessionBot:
             jeu.zone = ancienne                       # la vraie zone est detectee ensuite (etape 3/4)
 
     async def _connexion(self, essais=3, delai_reponse=35, delai_essai=200):
-        """Connexion avec protection : si le jeu ne reagit pas au clic sur « Se connecter » (bug du jeu), on
-        actualise la page et on recommence (jusqu'a `essais` fois). Un refus du serveur (mauvais mot de passe)
-        n'est JAMAIS retente : on s'arrete pour ne pas verrouiller le compte.
+        """Connexion avec protection : si le jeu ne reagit pas (bug du jeu, page lente), on actualise la page et on recommence
+        (jusqu'a `essais` fois). Un refus du serveur (mauvais mot de passe, compte banni...) n'est JAMAIS retente : on s'arrete
+        pour ne pas verrouiller le compte. Chrome ferme : on s'arrete tout de suite, tout le bot se reconnecte.
         04/12 : pendant chaque essai, on regarde aussi si le jeu s'est connecte tout seul (page lente qui finit de charger
         avec une session encore valide) : dans ce cas on arrete l'essai et on continue tout de suite."""
         dossier = os.path.join(RACINE, "captures")
         derniere = None
         for n in range(1, essais + 1):
             if n > 1:
-                self.sortie("   Le jeu n'a pas reagi : j'actualise la page et je recommence (essai %d/%d)..." % (n, essais))
+                self.sortie("   Le jeu n'a pas reagi (%s) : j'actualise la page et je recommence (essai %d/%d)..."
+                            % (derniere or "pas de reponse", n, essais))
                 self.jeu.session = None
             self._valide = False                        # (l'essai a-t-il deja valide le mot de passe ? voir _msg_connexion)
             essai = asyncio.ensure_future(asyncio.wait_for(
                 C.connexion(self.nav, self.jeu, self.pseudo, self._mdp, sortie=self._msg_connexion,
                             delai_jeu=delai_reponse, dossier_diag=dossier, calibrage=C.lire_calibrage(dossier),
-                            canevas=True, dossier_calib=dossier, recharger=n > 1,
+                            canevas=True, dossier_calib=dossier, recharger=n > 1, page=self.page,
                             deja_verifie=True), delai_essai))         # la reprise de session vient de verifier : pas connecte
             guet = asyncio.ensure_future(self._guetter_connexion())
             try:
-                fait, _ = await asyncio.wait({essai, guet}, return_when=asyncio.FIRST_COMPLETED)
-            except BaseException:
-                essai.cancel()
-                guet.cancel()
-                raise
-            if guet in fait and not guet.cancelled() and guet.exception() is None and guet.result():
-                essai.cancel()
-                try:
-                    await essai
-                except BaseException:
-                    pass
-                self.sortie("   connecte (mot de passe accepte) : je continue." if self._valide else
-                            "   le jeu s'est connecte tout seul pendant ce temps (la session etait encore valide) : je continue.")
-                if self.jeu.session is None:
-                    try:
-                        await asyncio.wait_for(self.jeu.connecter(), 15)
-                    except (asyncio.TimeoutError, T.ErreurCDP):
-                        pass
-                return
-            guet.cancel()
-            try:
-                await guet
-            except BaseException:
-                pass
-            try:
+                await asyncio.wait({essai, guet}, return_when=asyncio.FIRST_COMPLETED)
+                if not essai.done() and guet.exception() is None and guet.result():
+                    self.sortie("   le jeu s'est connecte tout seul pendant ce temps (la session etait encore valide) : je continue.")
+                    return await self._accrocher()
                 await essai
-                return
+                return await self._accrocher()
             except asyncio.TimeoutError as e:
                 derniere = e
-            except C.ErreurMonde:
-                raise                                   # mauvais monde : reessayer ne changerait rien, le message dit quoi faire
+            except (C.ErreurMonde, C.ErreurRefus, C.ErreurCookies, T.ConnexionChromePerdue):
+                raise                                   # reessayer ne changerait rien : le message dit quoi faire
             except T.ErreurCDP as e:
-                if "refuse" in str(e).lower():          # mauvais identifiants : pas de nouvel essai
-                    raise
                 derniere = e
+            finally:
+                for t in (essai, guet):
+                    t.cancel()
+                await asyncio.wait({essai, guet})
+                for t in (essai, guet):
+                    if not t.cancelled():
+                        t.exception()                   # (deja traitee : pas d'avertissement de Python)
         raise T.ErreurCDP("La connexion a echoue apres %d essais (%s). Regarde la fenetre Chrome et relance."
                           % (essais, derniere or "pas de reponse"))
 
     async def _guetter_connexion(self):
-        """Pendant un essai de connexion avec le mot de passe : -> True des que le compte est connecte (le jeu a fini de
-        charger et repris la session tout seul, ou la connexion avec le mot de passe a reussi). Ne fait que regarder (et une
-        toute petite demande de carte toutes les GUET_SONDE s, qui ne marche que connecte)."""
-        guet = T.Jeu(self.nav)                        # son propre acces au socket : rien n'est change pour l'essai en cours
+        """Pendant un essai avec le mot de passe, AVANT que le bot l'ait valide : -> True des que le jeu s'est connecte tout seul
+        (il a fini de charger et repris la session). Ne fait que regarder (et, si Chrome ne montre pas les messages, une toute
+        petite demande de carte toutes les GUET_SONDE s, qui ne marche que connecte)."""
+        suivi, guet = self.nav.suivi, T.Jeu(self.nav)   # son propre acces au socket : rien n'est change pour l'essai en cours
         derniere_sonde = time.time()
         while True:
-            await asyncio.sleep(GUET_PAUSE)
-            try:
-                if guet.session is None:
-                    await asyncio.wait_for(guet.connecter(), 8)
-                if await guet.est_connecte():
+            if not self._valide:
+                if suivi.connecte:
                     return True
-                if time.time() - derniere_sonde >= GUET_SONDE:
+                if not suivi.sockets and time.time() - derniere_sonde >= GUET_SONDE:
                     derniere_sonde = time.time()
-                    if await self._sonde_connecte(3, jeu=guet):
-                        return True
-            except (asyncio.TimeoutError, T.ErreurCDP):
-                guet.session = None                   # page rechargee entre-temps : socket recherche au tour suivant
+                    try:
+                        if guet.session is None:
+                            await guet.connecter_vite()
+                        if guet.session is not None and (await guet.est_connecte() or await self._sonde_connecte(3, jeu=guet)):
+                            return True
+                    except T.ConnexionChromePerdue:
+                        raise
+                    except (asyncio.TimeoutError, T.ErreurCDP):
+                        guet.session = None             # page rechargee entre-temps : socket recherche au tour suivant
+            await asyncio.sleep(0.5 if suivi.sockets else GUET_PAUSE)
 
     def _msg_connexion(self, texte):
         """Garde seulement les messages utiles pour l'utilisateur."""
@@ -317,7 +428,8 @@ class SessionBot:
             self._valide = True
         if t.startswith("CONNECTE") or t.startswith("Deja connecte"):
             return
-        if "ATTENTION" in t or "Calibrage" in t or "refuse" in t.lower() or "monde" in t.lower() or "prise en compte" in t:
+        if ("ATTENTION" in t or "Calibrage" in t or "refuse" in t.lower() or "monde" in t.lower() or "prise en compte" in t
+                or "cookies" in t.lower()):
             self.sortie("   " + t)
 
     # ------------------------------------------------------------------ surveillance
@@ -334,7 +446,8 @@ class SessionBot:
         if self.fermee:
             return
         self.fermee = True
-        self.sortie("Deconnexion du compte...")
+        dire = self.sortie if self.page is not None else (lambda *_: None)      # Chrome jamais ouvert : rien a deconnecter
+        dire("Deconnexion du compte...")
         try:
             if self.jeu is not None and self.jeu.session is not None:
                 try:
@@ -355,7 +468,7 @@ class SessionBot:
             except Exception:
                 pass
             self._desarmer_filet()
-        self.sortie("Compte deconnecte : tu peux te connecter normalement.")
+        dire("Compte deconnecte : tu peux te connecter normalement.")
 
     async def __aexit__(self, exc_type, exc, tb):
         await asyncio.shield(self.deconnecter())
@@ -382,6 +495,7 @@ class SessionBot:
 
     def _desarmer_filet(self):
         try:
-            atexit.unregister(self._filet)
+            if self._filet is not None:
+                atexit.unregister(self._filet)
         except Exception:
             pass

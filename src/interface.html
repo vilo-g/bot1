@@ -4476,7 +4476,7 @@ function classeLigne(t){
   if(/ATTAQUE \d+|HIT|-> forteresse|-> tour/.test(t) && /ATTAQUE/.test(t)) return "attaque";
   if(/REFUS|ERREUR|ATTENTION|ARRET DE CE MODULE|SESSION COUPEE|pas de reponse correcte|introuvable/i.test(t)) return "err";
   if(/reservation|pause : un module prioritaire|Duree demandee|Arret demande/i.test(t)) return "info";
-  if(/PRET :|session reprise|MODULES EN MARCHE|Configuration enregistree/i.test(t)) return "ok";
+  if(/PRET :|PRET en|session reprise|MODULES EN MARCHE|Configuration enregistree/i.test(t)) return "ok";
   return "";
 }
 function ligneHtml(brut){

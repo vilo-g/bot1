@@ -44,6 +44,7 @@ PAUSE_ENTRE_GAA = 0.4                  # secondes entre deux demandes de carte
 # sce (monnaies, composants, passe-temps), gcu (pieces, rubis), gpc (unites debloquees par chateau), sie (abonnement)
 MESSAGES_COMPTE = ("gbd", "gdr", "sce", "gcu", "gpc", "sie")
 RE_MSG = re.compile(r"^%xt%([^%]+)%(-?\d+)%(-?\d+)(?:%(.*))?%$", re.S)   # sans donnees : "%xt%kgt%1%114%" (refus)
+RE_ENVOI = re.compile(r"^%xt%([^%]{1,40})%([a-z_]{2,12})%")               # debut d'un message envoye par le jeu : zone, commande
 
 
 class ErreurCDP(Exception):
@@ -66,6 +67,82 @@ def connexion_fermee(ex):
     return any(c.__name__.startswith("ConnectionClosed") and c.__module__.startswith("websockets") for c in type(ex).__mro__)
 
 
+class SuiviConnexion:
+    """23/12 : ce que le jeu et le serveur se disent pendant la connexion, lu dans les messages des qu'ils passent. Avant, le bot
+    cherchait le socket dans toute la memoire de la page (environ 4 s a chaque fois, jeu fige) puis regardait toutes les 2 s.
+    De la demande de connexion du jeu (lli : elle contient le pseudo et le mot de passe) seule l'HEURE est gardee, rien d'autre."""
+
+    def __init__(self):
+        self.sockets = {}        # requestId -> adresse : sockets du jeu OUVERTS PENDANT l'ecoute (pas ceux d'une ancienne page)
+        self.adresse = None      # adresse du dernier socket du jeu (donne le monde)
+        self.zone = None         # ex. EmpireEx_3
+        self.demande = None      # heure de la demande de connexion (lli) du jeu
+        self.code = None         # reponse du serveur a cette demande : "0" = connecte, autre = refus
+        self.attente = None      # secondes a attendre donnees avec un refus (compte bloque, trop d'essais)
+        self.signal = asyncio.Event()
+
+    @property
+    def connecte(self):
+        return self.code == "0"
+
+    def oublier_essai(self):
+        """Avant un nouvel essai : la demande et la reponse precedentes ne comptent plus."""
+        self.demande = self.code = self.attente = None
+        self.signal.clear()
+
+    def nouvelle_page(self):
+        """La page du jeu est rechargee : les sockets de l'ancienne ne comptent plus."""
+        self.sockets.clear()
+        self.adresse = None
+        self.oublier_essai()
+
+    async def attendre(self, delai):
+        """Attend du nouveau, au plus `delai` secondes."""
+        try:
+            await asyncio.wait_for(self.signal.wait(), max(0.01, delai))
+        except asyncio.TimeoutError:
+            pass
+        self.signal.clear()
+
+    def ouvert(self, p):
+        adr = str(p.get("url") or "").split("?")[0]
+        if MOTIF_SOCKET in adr:
+            self.oublier_essai()
+            self.sockets[p.get("requestId")] = self.adresse = adr
+            self.signal.set()
+
+    def ferme(self, p):
+        if self.sockets.pop(p.get("requestId"), None) is not None:
+            self.signal.set()
+
+    def envoi(self, p):
+        if p.get("requestId") not in self.sockets:
+            return
+        m = RE_ENVOI.match(str((p.get("response") or {}).get("payloadData") or "")[:60])      # 60 caracteres : jamais le contenu
+        if not m:
+            return
+        if m.group(2) == "lli":
+            self.demande, self.code, self.attente = time.time(), None, None
+        if m.group(2) == "lli" or m.group(2) != "vck" and not m.group(2).startswith("core_"):
+            self.zone = m.group(1)
+        self.signal.set()
+
+    def recu(self, rid, texte):
+        if rid not in self.sockets:
+            return
+        if texte.startswith("%xt%lli%"):
+            m = RE_MSG.match(texte)
+            if m:
+                self.code = m.group(3)
+                d = json_ou_none(m.group(4) or "") if self.code != "0" else None
+                v = (d.get("CD") or d.get("RS")) if isinstance(d, dict) else None
+                self.attente = v if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 else None
+                self.signal.set()
+        elif texte.startswith("%xt%gbd%1%0%"):      # tout le compte : n'arrive qu'une fois connecte
+            self.code = "0"
+            self.signal.set()
+
+
 # ----------------------------------------------------------------------------- transport CDP
 class Navigateur:
     """Parle au Chrome par le protocole de debogage (meme principe qu'observer.py)."""
@@ -85,6 +162,8 @@ class Navigateur:
         self._refus = set()
         self.trames = []         # 23/12 : messages du compte (MESSAGES_COMPTE) recus pendant la connexion au jeu
         self.ecoute = False
+        self.suivi = SuiviConnexion()
+        self.a_fermer = set()    # onglets bloques que le bot vient de fermer (cible Chrome)
         self._reseau = set()     # sessions ou l'ecoute est active (Network.enable)
         self._ecoutes = set()
 
@@ -124,6 +203,7 @@ class Navigateur:
             texte = brut if r.get("opcode") == 1 else base64.b64decode(brut).decode("utf-8", "replace")
         except (ValueError, TypeError):
             return
+        self.suivi.recu(p.get("requestId"), texte)
         if texte.startswith("%xt%") and texte[4:7] in MESSAGES_COMPTE:
             self.trames.append(texte)
 
@@ -157,6 +237,9 @@ class Navigateur:
                     self._refuser_pub(m)
                 elif meth == "Network.webSocketFrameReceived":
                     self._garder_trame(m.get("params"))
+                elif self.ecoute and meth in ("Network.webSocketCreated", "Network.webSocketFrameSent", "Network.webSocketClosed"):
+                    {"Network.webSocketCreated": self.suivi.ouvert, "Network.webSocketFrameSent": self.suivi.envoi,
+                     "Network.webSocketClosed": self.suivi.ferme}[meth](m.get("params") or {})
                 if "id" in m:
                     f = self.attente.pop(m["id"], None)
                     if f and not f.done():
@@ -166,6 +249,7 @@ class Navigateur:
         finally:
             # connexion fermee : les demandes en cours echouent tout de suite (au lieu d'attendre 20 s chacune)
             self.fermee = self.fermee or "connexion fermee par Chrome"
+            self.suivi.signal.set()              # une attente en cours voit tout de suite que Chrome est parti
             for f in list(self.attente.values()):
                 if not f.done():
                     f.set_exception(ConnexionChromePerdue("connexion a Chrome fermee (%s)" % self.fermee))
@@ -216,26 +300,48 @@ class Navigateur:
             raise ErreurCDP(m["error"].get("message", str(m["error"])))
         return m.get("result", {})
 
+    async def rattacher(self, t):
+        """Se rattache a une cible de Chrome (Target.getTargets). -> sa session, ou None si elle ne repond pas."""
+        try:
+            a = await self.call("Target.attachToTarget", {"targetId": t["targetId"], "flatten": True}, timeout=DELAI_ONGLET)
+        except ConnexionChromePerdue:
+            raise
+        except (ErreurCDP, asyncio.TimeoutError):
+            return None
+        self.attaches[t["targetId"]] = a["sessionId"]
+        self.infos[a["sessionId"]] = (t.get("type"), str(t.get("url", "")).split("?")[0][:90])
+        return a["sessionId"]
+
+    async def fermer_onglet(self, cible):
+        """23/12 : ferme un onglet bloque et l'oublie tout de suite (il ne doit plus ralentir les autres appels)."""
+        self.a_fermer.add(cible)
+        sid = self.attaches.pop(cible, None)
+        for d in (self.contextes, self.infos):
+            d.pop(sid, None)
+        try:
+            await self.call("Target.closeTarget", {"targetId": cible}, timeout=5)
+        except ConnexionChromePerdue:
+            raise
+        except (ErreurCDP, asyncio.TimeoutError):
+            pass
+
     async def sessions(self):
         """Se rattache aux pages, iframes ET workers (le jeu peut vivre dans un worker).
         10/12 : un onglet qui ne repond pas (onglet en arriere-plan mis en veille par Chrome, page qui charge) est laisse de
         cote cette fois-ci (essaye de nouveau au prochain appel) au lieu d'arreter le bot."""
         r = await self.call("Target.getTargets")
+        nouveau = False                              # 23/12 : la pause de 0,6 s plus bas ne sert qu'aux nouveaux onglets
         for t in r.get("targetInfos", []):
-            if t.get("type") in ("page", "iframe", "worker", "shared_worker") and t["targetId"] not in self.attaches:
-                try:
-                    a = await self.call("Target.attachToTarget",
-                                        {"targetId": t["targetId"], "flatten": True}, timeout=DELAI_ONGLET)
-                    self.attaches[t["targetId"]] = a["sessionId"]
-                    self.infos[a["sessionId"]] = (t.get("type"), str(t.get("url", "")).split("?")[0][:90])
-                except (ErreurCDP, asyncio.TimeoutError) as ex:
-                    if isinstance(ex, ConnexionChromePerdue):
-                        raise
+            if (t.get("type") in ("page", "iframe", "worker", "shared_worker") and t["targetId"] not in self.attaches
+                    and t["targetId"] not in self.a_fermer):
+                nouveau = True
+                await self.rattacher(t)
         # workers lances par une page : on demande a chaque page/iframe de nous les rattacher
         for sid in list(self.attaches.values()):
             if sid in self.auto or self.infos.get(sid, ("",))[0] not in ("page", "iframe"):
                 continue
             self.auto.add(sid)
+            nouveau = True
             try:
                 await self.call("Target.setAutoAttach",
                                 {"autoAttach": True, "waitForDebuggerOnStart": False, "flatten": True}, sid, timeout=DELAI_ONGLET)
@@ -244,7 +350,8 @@ class Navigateur:
             except ErreurCDP as ex:
                 if isinstance(ex, ConnexionChromePerdue):
                     raise
-        await asyncio.sleep(0.6)
+        if nouveau:
+            await asyncio.sleep(0.6)
         # Runtime.enable : le navigateur nous liste alors tous les contextes (iframes du meme site comprises)
         for sid in list(self.attaches.values()):
             if sid not in self.runtime_actif:
@@ -337,7 +444,7 @@ function(motif) {
       }
     } catch (e) {}
     s.addEventListener('close', ev => {        // 30/11 : comment le socket du jeu s'est ferme (coupure ou fermeture par le jeu)
-      try { globalThis.__ggeFerme = {t: Date.now(), code: ev.code, propre: !!ev.wasClean, enLigne: navigator.onLine}; } catch (e) {}
+      try { globalThis.__ggeFerme = {t: Date.now(), code: ev.code, raison: String(ev.reason || '').slice(0, 80), propre: !!ev.wasClean, enLigne: navigator.onLine}; } catch (e) {}
     });
     s.addEventListener('message', async ev => {
       let d = ev.data;
@@ -497,7 +604,29 @@ class Jeu:
             p["contextId"] = self.contexte
         return await self.nav.call("Runtime.evaluate", p, self.session)
 
+    async def connecter_vite(self, motif=MOTIF_SOCKET):
+        """23/12 : le socket note par la page a sa creation (connexion_auto.js_depart, mis en place avant le chargement du jeu) :
+        immediat, sans fouiller la memoire de la page. -> son adresse, ou None (page pas chargee par le bot, pas encore ouvert)."""
+        expr = "(()=>{const l=globalThis.__ggeSocks;return l&&l.length?(%s).call(l,%s):null})()" % (JS_TROUVER.strip(), json.dumps(motif))
+        for s, ctx in list(getattr(self.nav, "contextes", {}).items()):
+            for cid in [c for c, (o, n, d) in list(ctx.items()) if d]:
+                try:
+                    r = await self.nav.call("Runtime.evaluate", {"expression": expr, "contextId": cid, "returnByValue": True},
+                                            s or None, timeout=5)
+                except ConnexionChromePerdue:
+                    raise
+                except (ErreurCDP, asyncio.TimeoutError):
+                    continue
+                v = r.get("result", {}).get("value")
+                if isinstance(v, dict) and v.get("choisi"):
+                    self.session, self.contexte = s or None, cid
+                    return v["choisi"]
+        return None
+
     async def connecter(self, motif=MOTIF_SOCKET):
+        adr = await self.connecter_vite(motif)
+        if adr:
+            return adr
         vus = []
         for s in await self.nav.sessions():
             infos = getattr(self.nav, "infos", {}).get(s, ("?", "?"))
@@ -524,6 +653,8 @@ class Jeu:
                     if valeur.get("choisi"):
                         self.session, self.contexte = s, cid
                         return valeur["choisi"]
+                except ConnexionChromePerdue:
+                    raise
                 except (ErreurCDP, asyncio.TimeoutError, KeyError):
                     continue
         raise ErreurCDP("WebSocket du jeu introuvable. Contextes lus (type+adresse de l'onglet, origine du contexte, WebSockets) :\n  "
@@ -553,6 +684,10 @@ class Jeu:
     async def detecter_zone(self, attente=45):
         """La zone (ex. EmpireEx_3) se lit dans les messages que le jeu envoie lui-meme (pin toutes les 60 s)."""
         if self.zone:
+            return self.zone
+        suivi = getattr(self.nav, "suivi", None)         # 23/12 : lue dans la demande de connexion acceptee (avant : jusqu'a 45 s)
+        if suivi is not None and suivi.connecte and suivi.zone:
+            self.zone = suivi.zone
             return self.zone
         fin = time.time() + attente
         while time.time() < fin:
