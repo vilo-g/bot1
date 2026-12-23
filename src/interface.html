@@ -990,13 +990,21 @@ header{flex-wrap:wrap;gap:8px 12px;padding:12px 16px}header>div:first-child{flex
       <section class="page" id="page-transferts">
         <div class="carte">
           <h2>Envois entre royaumes</h2>
-          <p class="aide">Envoie chaque ressource là où elle manque, d'abord ce que Matériaux utilise.</p>
+          <p class="aide">Envoie chaque ressource là où elle manque, surtout ce que Matériaux utilise.</p>
           <div class="grille g3">
             <label class="champ">Quantité minimum par envoi<input type="number" id="r-min" min="1"></label>
           </div>
           <label class="interrupteur" style="margin-top:18px"><input type="checkbox" id="r-acc"><i></i>Accélérer avec des passe-temps</label>
           <div id="r-passes-zone" style="margin-top:12px"><div id="r-quand"></div><div class="choix-passes" id="r-passes" style="margin-top:12px"></div></div>
           <p class="aide" id="r-info" style="margin:12px 0 0"></p>
+        </div>
+        <div class="carte">
+          <h2>En cas de pénurie</h2>
+          <p class="aide">Un royaume qui perd de la nourriture, du miel ou de l'hydromel est rempli en premier, par un autre qui en a assez.</p>
+          <div class="grille g3">
+            <label class="champ" title="Le même % pour les trois ressources et tous les royaumes.">Envoyer quand il reste (%)<input type="number" id="r-pen" min="0" max="90" placeholder="30" aria-describedby="r-pen-aide"></label>
+          </div>
+          <p class="aide" id="r-pen-aide" style="margin:8px 0 0"></p>
         </div>
         <div class="barre"><div class="msg" id="r-msg">Aucune modification.</div>
           <button class="bouton" id="r-annuler">Annuler</button><button class="bouton principal" id="r-enregistrer">Enregistrer</button></div>
@@ -1444,7 +1452,8 @@ const BON_A_SAVOIR = [
     ["Porte de secours : ", "elle coûte des rubis, de plus en plus cher. Elle ne s'ouvre que si tu coches l'option."]]],
   ["Transferts", false, [
     ["Un seul envoi à la fois ", "vers un même royaume : c'est le jeu qui l'impose."],
-    ["", "Bois et pierre partent ensemble. Charbon, huile, verre et fer aussi, mais dans un autre envoi."]]],
+    ["", "Partent ensemble : bois, pierre et nourriture ; ou charbon, huile, verre et fer ; ou miel et hydromel."],
+    ["En cas de pénurie, ", "l'envoi arrive toujours au château principal du royaume, jamais dans un avant-poste."]]],
   ["Bérimond", false, [
     ["Rubis : ", "seulement pour les bâtiments que tu choisis, jamais plus que le total affiché."],
     ["Bois et pierre : ", "ceux du camp. S'il en manque, le bot attend : les attaques en rapportent."],
@@ -2529,24 +2538,35 @@ $("#d-enregistrer").addEventListener("click", async () => {
 });
 /* ------------------------------------------------------------------ module transferts */
 const PASSES = [["MS5","1 h"],["MS4","30 min"],["MS3","10 min"],["MS2","5 min"],["MS1","1 min"]];
-function etatTransferts(c){ c = copie(c); c = c || {}; return {min_envoi: String(c.min_envoi || 10000), accelerer: !!c.accelerer, toujours: c.toujours === true, passes: Array.isArray(c.passes) ? [...c.passes] : ["MS5"]}; }
+function etatTransferts(c){ c = copie(c); c = c || {}; return {min_envoi: String(c.min_envoi || 10000), penurie: String(c.penurie ?? 30), accelerer: !!c.accelerer, toujours: c.toujours === true, passes: Array.isArray(c.passes) ? [...c.passes] : ["MS5"]}; }
+const penurieOk = r => /^\d+$/.test(String(r.penurie).trim()) && +r.penurie <= 90;
+function aidePenurie(){
+  const r = etat.transferts, a = $("#r-pen-aide"), bon = penurieOk(r);
+  a.textContent = !bon ? "Indique un nombre entre 0 et 90." : +r.penurie === 0 ? "Pas d'envoi d'urgence."
+    : !r.accelerer && +r.penurie < 50 ? "L'envoi risque d'arriver trop tard : mets plutôt 50." : "En % de la place de stockage. 0 : jamais.";
+  a.style.color = bon ? "" : "var(--orange)";
+}
 function erreursTransferts(r){
   const e = (/^\d+$/.test(String(r.min_envoi).trim()) && +r.min_envoi >= 1) ? [] : ["Indique la quantité minimum par envoi (1 ou plus)."];
   if(r.accelerer && !r.passes.length) e.push("Choisis au moins un passe-temps pour accélérer les envois.");
+  if(!penurieOk(r)) e.push("En cas de pénurie : indique un % entre 0 et 90.");
   return e;
 }
 function dessinerTransferts(){
   const r = etat.transferts; if(!r) return;
   if(document.activeElement !== $("#r-min")) $("#r-min").value = r.min_envoi;
+  if(document.activeElement !== $("#r-pen")) $("#r-pen").value = r.penurie;
+  aidePenurie();
   $("#r-acc").checked = r.accelerer;
   $("#r-passes-zone").hidden = !r.accelerer;
   $("#r-quand").replaceChildren(segment([[false,"Seulement si besoin"],[true,"À chaque envoi"]], r.toujours, v => { r.toujours = v; changer("transferts"); }));
   $("#r-info").textContent = !r.accelerer ? "Sans passe-temps, un envoi met 1 h 36 à 2 h." : r.toujours ? "Chaque envoi arrive tout de suite."
-    : "Un passe-temps seulement quand Matériaux va manquer de ressources.";
+    : "Un passe-temps seulement si Matériaux va s'arrêter ou si une réserve va être vide.";
   $("#r-passes").replaceChildren(...PASSES.map(([c, t]) => el("label",{class:"passe" + (r.passes.includes(c) ? " on" : "")},
     el("input",{type:"checkbox", checked:r.passes.includes(c), onchange:e => { r.passes = e.target.checked ? [...r.passes, c] : r.passes.filter(x => x !== c); changer("transferts"); }}), t)));
 }
 $("#r-min").addEventListener("input", e => { etat.transferts.min_envoi = e.target.value.trim(); changer("transferts", false); });
+$("#r-pen").addEventListener("input", e => { etat.transferts.penurie = e.target.value.trim(); changer("transferts", false); aidePenurie(); });
 $("#r-acc").addEventListener("change", e => { etat.transferts.accelerer = e.target.checked; changer("transferts"); });
 $("#r-annuler").addEventListener("click", () => { etat.transferts = etatTransferts(serveur.config.transferts); sale.transferts = false; dessinerTransferts(); marquer("transferts"); pastilles(); $("#r-erreurs").replaceChildren(); });
 $("#r-enregistrer").addEventListener("click", async () => {
@@ -2554,7 +2574,7 @@ $("#r-enregistrer").addEventListener("click", async () => {
   const r = etat.transferts, err = erreursTransferts(r);
   if(err.length){ marquer("transferts", "Pas enregistré : corrige les points ci-dessous.", "err"); liste.replaceChildren(...err.map(x => el("li",{}, x))); return; }
   try{
-    const rep = await api("/api/config/transferts", {min_envoi: +r.min_envoi, accelerer: r.accelerer, toujours: r.toujours, passes: r.passes});
+    const rep = await api("/api/config/transferts", {min_envoi: +r.min_envoi, penurie: +r.penurie, accelerer: r.accelerer, toujours: r.toujours, passes: r.passes});
     serveur.config.transferts = rep.config; sale.transferts = false; marquer("transferts", "Enregistré.", "ok"); pastilles(); dessinerModules();
   }catch(ex){
     marquer("transferts", "Pas enregistré : corrige les points ci-dessous.", "err");
