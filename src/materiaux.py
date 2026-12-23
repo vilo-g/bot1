@@ -11,7 +11,9 @@ Pour chaque partie, le joueur remplit 6 cases (materiau + manuel court 1 h ou lo
 de role dans les emplacements libres, au plus haut niveau de manuel debloque.
 23/12 : les ressources sont verifiees AVANT chaque lancement, rien n'est essaye (aucune demande refusee). Une case sans assez de
 ressources est sautee, les autres continuent. Si AUCUNE case n'a ses ressources, le bot choisit un autre materiau du meme batiment
-(raffinerie, outilleur) dont toutes les ressources sont la : celui dont le compte a le moins, avec le manuel des cases.
+(raffinerie, outilleur) dont toutes les ressources sont la : celui dont le compte a le moins, avec le manuel des cases ; sauf si
+ce qui manque est en chemin (module transferts) et arrive avant que le batiment n'ait plus rien a faire : la place attend.
+Le module annonce aussi au module transferts ce que ses cases vont depenser (besoins).
 
 Messages du jeu (captures du 08/11 et 13/11) :
   crin {} -> {"CAI": [{"CBI": [{"KID","AID","OID": batiment,"CQID": 1 raffinerie / 2 outilleur / 3 butin du dragon,
@@ -65,6 +67,7 @@ PAS_FONCTIONNEL = (0, 1, 2, 5, 6)       # etats d'un batiment en construction ou
 # jetons et materiaux legendaires, que le joueur garde peut-etre pour autre chose
 AUTOMATIQUES = ("raffinerie", "outilleur")
 PAUSE = 300
+ATTENTE_ENVOI = 300                     # un envoi est attendu s'il arrive au moins 5 min avant la fin des fabrications
 PAUSE_REFUS = 3600                      # refus du jeu malgre les verifications (ne devrait pas arriver)
 
 
@@ -136,6 +139,20 @@ def lire_file(cbi):
             "payants_actifs": prod + att, "payants": PAYANTS_PRODUCTION + PAYANTS_ATTENTE}
 
 
+def lignes(cbi, recettes):
+    """Bloc d'un batiment -> secondes avant que chaque ligne de production n'ait plus rien a faire, file d'attente comprise."""
+    def duree_de(crid):
+        return (recettes.get(crid) or {}).get("duree") or 3600
+    ps, qs = cbi["PS"], cbi["QS"]
+    reste = [x if isinstance(x, (int, float)) and x >= 0 else None for x in ps.get("RCT") or []]
+    fins = [reste[i] if i < len(reste) and reste[i] is not None else duree_de(c) for i, c in enumerate(ps.get("CRID") or [])]
+    fins += [0] * (1 + lire_file(cbi)["production"] - len(fins))
+    for c in qs.get("CRID") or []:
+        fins.sort()
+        fins[0] += duree_de(c)
+    return sorted(fins)
+
+
 def config_valide(cfg):
     try:
         un = False
@@ -190,6 +207,7 @@ class ModuleMateriaux:
         self.nb_fabrications = 0
         if isinstance(getattr(jeu, "ecouteurs", None), list):
             jeu.ecouteurs.append(self._ecouter)
+        self.partage.besoins[self.NOM_MODULE] = self.besoins
 
     # ------------------------------------------------------------------ outils
     def _dire_une_fois(self, cle, texte, sujet=None):
@@ -275,7 +293,7 @@ class ModuleMateriaux:
             if not manque:
                 return (rid, nom, rang), sans
             sans[nom] = manque
-        if sans and p in AUTOMATIQUES:
+        if sans and p in AUTOMATIQUES and not self._en_chemin(sans, b):
             for manuel in dict.fromkeys(c["manuel"] for c in cases):      # avec les manuels choisis par le joueur
                 bons = []
                 for g, (partie, cle, _) in MATERIAUX.items():
@@ -287,25 +305,73 @@ class ModuleMateriaux:
                     return (rid, "%s (%s)" % (nom_mat(g), manuel), None), sans
         return None, sans
 
+    def _en_chemin(self, sans, b):
+        """23/12 : un envoi apporte ce qui manque a une case choisie avant que le batiment n'ait plus rien a faire
+        -> noms de ces ressources ("" sinon)."""
+        attendus = self.partage.arrivages.get(b.get("KID")) or {}
+        if not attendus or lire_file(b) is None:
+            return ""
+        maintenant = self.horloge()                         # une arrivee passee ne compte plus : ce qu'elle apportait est deja la
+        limite = maintenant + min(lignes(b, self.recettes)) - ATTENTE_ENVOI
+        for manque in sans.values():
+            if manque and all(k in attendus and dispo is not None and maintenant < attendus[k][0] <= limite
+                              and dispo + attendus[k][1] >= q for k, (dispo, q) in manque.items()):
+                return ", ".join(NOMS_STOCK.get(k, k) for k in manque)
+        return ""
+
     def _en_cours(self, groupe, b):
         """Quantite de ce materiau deja en fabrication ou en attente dans le batiment."""
         crids = [x for f in ("PS", "QS") for x in (b.get(f) or {}).get("CRID") or []] + self.faits
         return sum(self.recettes[x]["gain"] for x in crids if x in self.recettes and self.recettes[x]["groupe"] == groupe)
 
-    # ------------------------------------------------------------------ cycle
-    async def cycle(self):
+    async def _batiments(self):
+        """Etat des batiments (crin) -> {craftingQueueId: bloc}, None si pas recu."""
         rep = await self._demander("crin", {}, delai=10)
         d = T.json_ou_none(rep[2]) if rep and rep[1] == 0 else None
         if not isinstance(d, dict) or not isinstance(d.get("CAI"), list):
-            self._dire_une_fois("crin", "   etat des fabrications pas recu : nouvel essai dans 1 min.")
-            return 60
-        self.dits.pop("crin", None)
+            return None
         self.debloquees = lire_debloquees(d["CAI"]) or self.debloquees
         batiments = {}
         for bloc in d["CAI"]:
             for b in (bloc or {}).get("CBI") or [] if isinstance(bloc, dict) else []:
                 if isinstance(b, dict) and isinstance(b.get("CQID"), int):
                     batiments[b["CQID"]] = b
+        return batiments
+
+    async def besoins(self):
+        """Pour le module transferts (23/12) : ce que les prochaines fabrications choisies depenseront dans leur chateau.
+        -> [{"nom", "royaume", "chateau", "fins": voir lignes(), "suite": [({ressource: cout}, duree), ...] dans l'ordre des cases}] ;
+        None si le jeu n'a pas repondu. Une case qui manque d'une monnaie du compte n'y est pas : un envoi n'y changerait rien."""
+        batiments = await self._batiments()
+        if batiments is None:
+            return None
+        res = []
+        for p, cq in PARTIES.items():
+            cases, b = [c for c in (self.cfg.get(p) or {}).get("cases") or [] if c], batiments.get(cq)
+            if not cases or lire_file(b) is None or b.get("S") in PAS_FONCTIONNEL or self.refus.get(p, 0) > self.horloge():
+                continue
+            suite = []
+            for i in range(len(cases)):
+                case = cases[(self.tour.get(p, 0) + i) % len(cases)]
+                rid = self.recette(case["groupe"], case["manuel"])
+                if rid is None or self._bloquee(rid):
+                    continue
+                r = self.recettes[rid]
+                if any((self._stock(k, b.get("AID")) or 0) < q for k, q in r["couts"].items() if k not in RESSOURCES_CHATEAU):
+                    continue
+                suite.append(({k: q for k, q in r["couts"].items() if k in RESSOURCES_CHATEAU}, max(60, r["duree"])))
+            if any(couts for couts, _ in suite):
+                res.append({"nom": NOMS_PARTIES[p], "royaume": b.get("KID"), "chateau": b.get("AID"),
+                            "fins": lignes(b, self.recettes), "suite": suite})
+        return res
+
+    # ------------------------------------------------------------------ cycle
+    async def cycle(self):
+        batiments = await self._batiments()
+        if batiments is None:
+            self._dire_une_fois("crin", "   etat des fabrications pas recu : nouvel essai dans 1 min.")
+            return 60
+        self.dits.pop("crin", None)
         self.ressources, self.simules = {}, {}
         for p, cq in PARTIES.items():
             if self.partage.urgence_prioritaire(self.NOM_MODULE):
@@ -433,7 +499,11 @@ class ModuleMateriaux:
                                 % (NOMS_PARTIES[p], texte), sujet)
         elif not sans:
             self.dits.pop((p, "auto"), None)
-        if libres > 0 and manques:
+        chemin = self._en_chemin(sans, b) if libres > 0 and manques else ""
+        if chemin:
+            self._dire_une_fois((p, "sans"), "   %s : %d emplacement(s) libre(s), gardes pour tes cases : un envoi apporte bientot : %s."
+                                % (NOMS_PARTIES[p], libres, chemin), "chemin")
+        elif libres > 0 and manques:
             self._dire_une_fois((p, "sans"), "   %s : %d emplacement(s) libre(s) mais pas assez de ressources (%s) ; rien n'est demande au "
                                 "jeu, le bot reprend quand il y a assez." % (NOMS_PARTIES[p], libres, texte), sujet)
         elif lances:

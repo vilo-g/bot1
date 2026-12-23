@@ -67,9 +67,9 @@ le reste est caché par les cartes. `sceneDe(page)` choisit la scène, `majFond(
 
 ## Fenêtre « Bon à savoir » (18/12)
 
-Bouton **Bon à savoir** en haut à droite, sur toutes les pages : une fenêtre de six rubriques repliables (jouer pendant que
-le bot tourne, ce que tu envoies à la main, défense et canto, Bérimond, vente d'équipement et de gemmes, problèmes). « Ce que tu envoies à la main » est
-ouverte au départ. Fermer : ×, Échap ou clic à côté. Le texte est dans `BON_A_SAVOIR` (`src/interface.html`) : à mettre à
+Bouton **Bon à savoir** en haut à droite, sur toutes les pages : une fenêtre de sept rubriques repliables (jouer pendant que
+le bot tourne, ce que tu envoies à la main, défense et canto, transferts, Bérimond, vente d'équipement et de gemmes, problèmes). « Ce que tu envoies à la
+main » est ouverte au départ. Fermer : ×, Échap ou clic à côté. Le texte est dans `BON_A_SAVOIR` (`src/interface.html`) : à mettre à
 jour quand une de ces règles change.
 
 ## Enregistrer
