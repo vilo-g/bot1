@@ -2,7 +2,9 @@
 """
 maj.py : MISES A JOUR du bot depuis GitHub (depot public vilo-g/bot1), pour le bouton « Mettre a jour » de l'interface.
 
-- La version installee est dans version.json (a la racine du bot) ; celle du depot est lue sur GitHub.
+- La version installee est dans version.json (a la racine du bot) ; celle du depot est lue sur GitHub. "version" est un compteur
+  entier (+1 a chaque publication) qui sert a savoir laquelle est la plus recente ; "nom" est la version affichee (« 1.2 »,
+  23/12). Le compteur ne doit jamais baisser : les bots deja installes ne verraient plus les mises a jour.
 - Mettre a jour = telecharger le depot (zip), verifier qu'il est complet et plus recent, garder une copie de la version
   actuelle (captures/sauvegardes/), puis remplacer SEULEMENT le programme : src/, outils/, docs/, README.md, version.json et
   les donnees du jeu (captures/items.json). Jamais touches : config.json (reglages, pseudo), captures/ (mot de passe chiffre,
@@ -13,6 +15,7 @@ Bibliotheque standard seulement.
 import io
 import json
 import os
+import re
 import shutil
 import time
 import urllib.request
@@ -47,13 +50,14 @@ def _telecharger(url, delai=DELAI_RESEAU):
 
 
 def lire_version(texte_ou_dict):
-    """{'version': entier >= 1, 'date': ..., 'nouveautes': [...]} ou None si illisible."""
+    """{'version': entier >= 1, 'nom': '1.2', 'date': ..., 'nouveautes': [...]} ou None si illisible. Sans nom : le compteur."""
     try:
         d = json.loads(texte_ou_dict) if isinstance(texte_ou_dict, (str, bytes)) else texte_ou_dict
         v = d.get("version")
         if isinstance(v, int) and not isinstance(v, bool) and v >= 1:
             notes = d.get("nouveautes") if isinstance(d.get("nouveautes"), list) else []
-            return {"version": v, "date": str(d.get("date") or ""), "nouveautes": [str(n) for n in notes][:30]}
+            nom = d.get("nom") if isinstance(d.get("nom"), str) and re.fullmatch(r"\d{1,4}(\.\d{1,4}){0,3}", d["nom"]) else str(v)
+            return {"version": v, "nom": nom, "date": str(d.get("date") or ""), "nouveautes": [str(n) for n in notes][:30]}
     except (ValueError, AttributeError, TypeError):
         pass
     return None
@@ -124,7 +128,7 @@ def sauvegarder(racine, locale):
     chemin, n = None, 0
     while chemin is None or os.path.exists(chemin):      # deux mises a jour dans la meme seconde : on numerote
         n += 1
-        chemin = os.path.join(dossier, "%s-%02d-version-%s.zip" % (horo, n, locale["version"] if locale else "inconnue"))
+        chemin = os.path.join(dossier, "%s-%02d-version-%s.zip" % (horo, n, locale["nom"] if locale else "inconnue"))
     with zipfile.ZipFile(chemin, "w", zipfile.ZIP_DEFLATED) as z:
         for haut in DOSSIERS_PROGRAMME + DOSSIERS_AJOUT:
             for d, sous, noms in os.walk(os.path.join(racine, haut)):
@@ -145,7 +149,7 @@ def sauvegarder(racine, locale):
 
 
 def installer(racine, bot_en_marche=False, telecharger=_telecharger):
-    """Installe la derniere version du depot. Renvoie {'ok', 'version', 'avant', 'sauvegarde', 'fichiers', 'supprimes'}."""
+    """Installe la derniere version du depot. Renvoie {'ok', 'version', 'nom', 'avant', 'sauvegarde', 'fichiers', 'supprimes'}."""
     if bot_en_marche:
         raise ErreurMaj("Arrete d'abord le bot (bouton Arreter), puis relance la mise a jour.")
     locale = version_locale(racine)
@@ -163,7 +167,7 @@ def installer(racine, bot_en_marche=False, telecharger=_telecharger):
     if nouvelle is None:
         raise ErreurMaj("Le fichier de version du depot est illisible : rien n'a ete change.")
     if locale and nouvelle["version"] <= locale["version"]:
-        return {"ok": True, "deja": True, "version": nouvelle["version"], "avant": locale["version"]}
+        return {"ok": True, "deja": True, "version": nouvelle["version"], "nom": nouvelle["nom"], "avant": locale["version"]}
     a_ecrire = {rel: b for rel, b in fichiers.items() if _a_installer(rel)}
     sauvegarde = sauvegarder(racine, locale)
     # 1) ecriture dans des fichiers temporaires, 2) remplacement : un probleme au milieu ne laisse pas de fichier a moitie ecrit
@@ -199,5 +203,5 @@ def installer(racine, bot_en_marche=False, telecharger=_telecharger):
                         supprimes.append(rel)
                     except OSError:
                         pass
-    return {"ok": True, "deja": False, "version": nouvelle["version"], "avant": locale["version"] if locale else None,
+    return {"ok": True, "deja": False, "version": nouvelle["version"], "nom": nouvelle["nom"], "avant": locale["version"] if locale else None,
             "nouveautes": nouvelle["nouveautes"], "sauvegarde": sauvegarde, "fichiers": len(a_ecrire), "supprimes": supprimes}
