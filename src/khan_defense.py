@@ -683,6 +683,9 @@ class DefenseKhan:
                                 "pour %d h." % (n, pos, a["x"], a["y"], HEURES_SOUTIEN))
                     break
                 essais += 1
+                if rep and rep[1] in tours.CODES_COMMANDANT_PRIS:   # 23/12 : commandant deja utilise : le suivant, toujours avec plumes
+                    self.m.partage.libre_a[pos] = self.m.horloge() + tours.COMMANDANT_PRIS
+                    break
                 if ptt == 1:
                     ptt = 0
                 else:

@@ -117,7 +117,7 @@ CONDITIONS_ENGINS = ("ou", "et")
 # deux chateaux).
 CANTO_DUREE_MAX = 12
 RELAIS_MARGE = ATTENTE_RETOURS + 180   # relais entre deux horaires : temps garde avant une vraie attaque, retour compris
-COMMANDANT_ABSENT = 120              # commandant du canto deja parti d'apres le jeu (code 256) : redemande toutes les 2 min
+COMMANDANT_ABSENT = 120              # commandant du canto deja parti d'apres le jeu (code 218) : redemande toutes les 2 min
 CANTO_GRACE = 120                   # bot lance jusqu'a 2 min apres l'heure : pas "en retard"
 FICHIER_CANTO = os.path.join(tours.DOSSIER_CAPTURES, "etat_canto.json")   # canto en cours (reprise apres une relance)
 FICHIER_PORTES = os.path.join(tours.DOSSIER_CAPTURES, "etat_portes.json")   # portes ouvertes par le bot (limite par jour)
@@ -576,7 +576,7 @@ class ModuleDefense:
         self.canto_fait = set()                 # (debut, chateau) deja traites (fait ou saute)
         self.canto_ecrit = None
         self.attente_cmd = {}                   # chateau -> retour annonce dans le message d'attente d'un commandant choisi
-        self.retour_inconnu = {}                # commandant -> libre_a mis au hasard (code 256 : parti, retour pas connu)
+        self.retour_inconnu = {}                # commandant -> libre_a mis au hasard (code 218 : parti, retour pas connu)
         self.partage.reservations[self.NOM_MODULE] = self.commandants_gardes
         self.fichier_canto = None if simulation else FICHIER_CANTO
         if not hasattr(self.partage, "royaumes_attaques"):
@@ -1523,7 +1523,10 @@ class ModuleDefense:
                     break                                          # ce commandant est parti : le suivant complete
                 raison = "code %s" % rep[1] if rep else "pas de reponse"
                 essais += 1
-                if rep and rep[1] == tours.CODE_COMMANDANT_PRIS:       # deja parti (a la main, autre appareil...)
+                if rep and rep[1] in tours.CODES_COMMANDANT_PRIS:
+                    # deja parti (a la main, autre appareil...). 23/12 : le code 218 etait pris pour « plumes refusees », et les
+                    # soldats partaient avec un autre commandant SANS plumes (1 h de trajet au lieu de quelques minutes) : c'est
+                    # le commandant qui est refuse, le suivant part avec plumes.
                     t = self.horloge()
                     attendus = self._commandants_attendus(cid, t)
                     canto = self._canto_seul(cid, t) and pos in attendus
@@ -1536,6 +1539,8 @@ class ModuleDefense:
                                         % (self._nom_chateau(cid), pos, duree(COMMANDANT_ABSENT)))
                         self.attente_cmd[cid] = t + COMMANDANT_ABSENT
                         return False
+                    self._noter("   commandant %d : le jeu dit qu'il est deja utilise (%s) : j'en prends un autre, toujours avec plumes."
+                                % (pos, raison))
                     break                                          # attaque : le suivant, tout de suite
                 if interdits and any(w in interdits for w, _ in armee):          # unite qui ne voyage pas sur ce monde
                     n_int = sum(n for w, n in reste if w in interdits)
