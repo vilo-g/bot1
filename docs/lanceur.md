@@ -345,11 +345,12 @@ repris quand le jeu en annonce de nouveaux.
 
 ## Recrutement : la fête (09/12)
 
-Page Recrutement, carte « Fête » : interrupteur « Acheter la fête dès que possible » et fête
+Page Recrutement, carte « Fête » : interrupteur « Racheter la fête quand il reste moins de 3 jours » et fête
 achetée (seulement celles payées en nourriture ; par défaut +800 %, 6 h, 150 000 nourriture, niveau 70 et plus).
 - Il n'y a **qu'une fête pour tout le compte** (code du jeu : une seule fête, son type et son temps restant) : elle accélère
   le recrutement dans tous tes châteaux. Le château choisi dans la fenêtre du jeu ne sert qu'à payer la nourriture.
-- Chaque achat **s'ajoute** au temps restant : le bot en achète une **dès qu'il peut**, plusieurs d'affilée tant qu'il y a
+- Chaque achat **s'ajoute** au temps restant. **Au moins 3 jours de fête restants : rien n'est acheté** (24/12 ; avant, le bot
+  achetait sans fin : 301 jours d'avance). Moins de 3 jours : il en achète jusqu'à repasser 3 jours, tant qu'il y a
   la nourriture. Il prolonge la fête en cours avec **son** type (comme le bouton « Prolonger » du jeu), ou achète la fête
   choisie s'il n'y en a pas (`boi` pour lire la fête, `bfs` pour l'acheter). Une fête en rubis en cours n'est jamais prolongée.
 - **Qui paie** : le château principal d'un royaume choisi dans le module **Tours**, seulement si sa **production nette de
