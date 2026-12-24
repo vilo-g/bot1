@@ -31,7 +31,8 @@ Messages du jeu (capture du 13/11) :
          offensiveToolsCostsReduction des objets du chantier poses dans CE chateau. Verifie sur une capture : 80 engins, 80 composants
   gpc -> {"A": [{"AID", "KID", "U": {"U": [unites debloquees], "L": [verrouillees]}}]}
 Fete (09/12, option "fete") : la fete accelere le recrutement de TOUT le compte (une seule fete en cours, que l'on prolonge :
-  les achats s'empilent, le bot achete seulement s'il reste moins de 3 jours de fete (24/12) ; le jeu limite le temps cumule et refuse alors l'achat) ;
+  les achats s'empilent, le bot en garde jusqu'a 30 jours d'avance, puis n'achete plus
+  rien jusqu'a moins de 3 jours (24/12) ; le jeu peut limiter le temps cumule et refuser l'achat) ;
   le chateau choisi ne sert qu'a payer la nourriture. Code du jeu (Game.bundle.js) :
   boi {} -> {..., "bfs": {"T": type de fete, "RT": secondes restantes}} (pas de "bfs" : pas de fete en cours)
   bfs {"T": type, "CID": chateau qui paie, "KID": son royaume, "PO": -1, "PWR": 0} -> {"T", "RT"} (prolonge la fete en cours)
@@ -70,7 +71,8 @@ CODES = {CODE_SANS_BATIMENT: "batiment ou niveau requis absent", 88: "trop d'uni
 NOMS_MONNAIES = {**{cle: nom for _, cle, nom in materiaux.MATERIAUX.values()}, "C1": "pieces", "C2": "rubis", "W": "bois", "S": "pierre",
                  "?": "cout inconnu"}
 FETE_DEFAUT = 8                            # 09/12 : fete achetee par defaut (+800 %, 6 h, 150 000 nourriture, niveau 70 et plus)
-FETE_AVANCE = 3 * 86400                    # 24/12 : rien n'est achete tant qu'il reste au moins 3 jours de fete
+FETE_PLEINE = 30 * 86400                   # 24/12 : reserve de fete ; une fois atteinte, plus aucun achat...
+FETE_BASSE = 3 * 86400                     # ... jusqu'a ce qu'il reste moins de 3 jours : la reserve est alors refaite
 FETE_ATTENTE = 900                         # pas achetee (nourriture, production negative) : nouvel essai 15 min apres
 FETE_REFUS = 3600                          # achat refuse par le jeu (limite de temps cumule atteinte ?) : nouvel essai 1 h apres
 MEMOIRE_NIVEAU = 7 * 86400                 # un niveau appris est reessaye plus haut au bout de 7 jours
@@ -359,7 +361,7 @@ def resume_config(cfg):
         lignes.append("%s - %s" % (nom_monde(k) + " (chateau principal)" if isinstance(k, int) else nom_lieu(k), " ; ".join(morceaux)))
     lignes.append("plus haut niveau debloque, emplacements remplis au maximum, aide de l'alliance demandee a chaque fois")
     f = fete_cfg(cfg)
-    lignes.append(("fete : type %d achetee s'il en reste moins de 3 jours, payee par le chateau d'un royaume du module "
+    lignes.append(("fete : type %d achetee jusqu'a 30 jours d'avance, puis plus rien jusqu'a moins de 3 jours, payee par le chateau d'un royaume du module "
                    "Tours dont la production de nourriture est positive et qui a la nourriture (sinon pas d'achat)" % f.get("type", FETE_DEFAUT))
                   if f else "fete : pas achetee par le bot")
     return lignes
@@ -427,6 +429,7 @@ class ModuleRecrutement:
         self.fete_fin = 0                       # fin de la fete en cours (heure), d'apres le jeu
         self.fete_type = None
         self.fete_prochaine = 0                 # prochain passage de la fete
+        self.fete_pleine = lire_memoire(memoire).get("fete_pleine") is True if memoire else False   # reserve atteinte : on attend FETE_BASSE
         self.nb_fetes = 0
 
     # ------------------------------------------------------------------ memoire (niveaux deja acceptes dans chaque chateau)
@@ -447,7 +450,8 @@ class ModuleRecrutement:
     def _sauver_memoire(self):
         if not self.fichier_memoire:
             return
-        d = {"niveaux": {"%d:%s" % k: [w, self.dates_niveau.get(k, self.horloge())] for k, w in self.connu.items()}}
+        d = {"niveaux": {"%d:%s" % k: [w, self.dates_niveau.get(k, self.horloge())] for k, w in self.connu.items()},
+             "fete_pleine": self.fete_pleine}
         try:
             os.makedirs(os.path.dirname(self.fichier_memoire), exist_ok=True)
             with open(self.fichier_memoire + ".tmp", "w", encoding="utf-8") as f:
@@ -610,7 +614,7 @@ class ModuleRecrutement:
         return await self._ateliers(attaques)
 
     async def _fete(self):
-        """Achete / prolonge la fete s'il en reste moins de FETE_AVANCE (24/12 ; les fetes s'empilent ; le jeu limite le temps cumule et refuse alors
+        """Achete / prolonge la fete jusqu'a FETE_PLEINE, puis plus rien avant FETE_BASSE (24/12 ; les fetes s'empilent ; le jeu peut refuser
         l'achat). Payee par le chateau principal d'un royaume du module Tours dont la production de nourriture est positive et
         qui a la nourriture. -> secondes avant le prochain passage de la fete, ou None si l'option n'est pas cochee."""
         f = fete_cfg(self.cfg)
@@ -626,10 +630,14 @@ class ModuleRecrutement:
         typ, reste = lu or (None, 0)
         if self.fete_fin - t > reste:                      # deja connue (achat du bot, ou message du jeu)
             typ, reste = self.fete_type if typ is None else typ, self.fete_fin - t
-        if reste >= FETE_AVANCE:
-            attente = min(3600, reste - FETE_AVANCE + 1)
+        pleine = reste >= FETE_PLEINE or (self.fete_pleine and reste >= FETE_BASSE)
+        if pleine != self.fete_pleine:
+            self.fete_pleine = pleine
+            self._sauver_memoire()                         # garde apres un arret du bot
+        if pleine:
+            attente = min(3600, reste - FETE_BASSE + 1)
             self._dire_une_fois("fete", "FETE : encore %s, rien a acheter (rachat a moins de %s)."
-                                % (texte_reste(reste), texte_reste(FETE_AVANCE)), "avance")
+                                % (texte_reste(reste), texte_reste(FETE_BASSE)), "avance")
             self.fete_prochaine = t + attente
             return attente
         typ = typ if reste > 0 and typ in self.fetes else f.get("type", FETE_DEFAUT)    # en cours : on la prolonge
@@ -697,7 +705,7 @@ class ModuleRecrutement:
         self.sortie("FETE %s : %s, payee par le chateau %s (production de nourriture +%s/h, %s -> %s en stock) ; fin dans %s."
                     % (action.upper(), texte_fete(fete), ROYAUMES.get(kid, kid), fmt_n(net), fmt_n(stock),
                        fmt_n(stock - fete["nourriture"]), texte_reste(self.fete_fin - t)))
-        self.fete_prochaine = t + 5                        # toujours moins de 3 jours et assez de nourriture ? une autre
+        self.fete_prochaine = t + 5                        # reserve pas atteinte et assez de nourriture ? une autre
         return 5
 
     def _fete_attendre(self, t, texte, attente=FETE_ATTENTE):
@@ -970,7 +978,7 @@ async def lanceur_demarrer(jeu, cfg, ressources, args, partage, sortie=print, li
     payeurs = {}
     if fete_cfg(cfg):                                   # 09/12 : la fete est payee par un chateau des royaumes du module Tours
         payeurs = chateaux_principaux(chateaux, royaumes_tours())
-        sortie("FETE : achetee s'il en reste moins de 3 jours (%s), payee par %s s'il produit plus de nourriture qu'il n'en "
+        sortie("FETE : achetee jusqu'a 30 jours d'avance, puis plus rien jusqu'a moins de 3 jours (%s), payee par %s s'il produit plus de nourriture qu'il n'en "
                "consomme et en a assez." % (texte_fete(ressources["fetes"][cfg["fete"].get("type", FETE_DEFAUT)])
                                             if cfg["fete"].get("type", FETE_DEFAUT) in ressources.get("fetes", {}) else "type inconnu",
                                             " ou ".join("le chateau %s" % ROYAUMES[k] for k in sorted(payeurs)) or "AUCUN chateau "
