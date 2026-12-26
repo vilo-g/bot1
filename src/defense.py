@@ -1009,6 +1009,12 @@ class ModuleDefense:
         reprises = set(self.reprises)
         return lambda cid: cid in reprises
 
+    def activite(self):
+        """Pour l'interface : attaques en route vers les chateaux du joueur."""
+        t = self.horloge()
+        n = sum(1 for a in list(self.attaques.values()) if a["arrivee"] > t)
+        return {"texte": "%d attaque%s vers toi" % (n, "s" if n > 1 else "") if n else "surveille : rien en vue"}
+
     def reprend_la_main(self):
         """Lanceur, pendant que le joueur joue : True si le bot doit quand meme passer (attaque apparue au dernier moment :
         envoi, porte ou rappel des soldats sur ce chateau)."""

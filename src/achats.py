@@ -194,6 +194,12 @@ class ModuleAchats:
     def _noter(self, texte):
         self.sortie(texte)
 
+    def activite(self):
+        """Pour l'interface : ce que le module attend."""
+        p = self.partage.pieces
+        return {"texte": "" if self.plan else "attend de connaître tes pièces" if p is None else
+                "attend assez de pièces" if p < self.cfg["seuil"] else ""}
+
     def _attente_msg(self, cle, texte):
         t = self.horloge()
         if cle != self._dernier_msg[0] or t - self._dernier_msg[1] > 1800:

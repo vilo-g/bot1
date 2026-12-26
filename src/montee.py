@@ -345,6 +345,9 @@ class ModuleMontee(tours.ModuleTours):
                 "attaques": self.nb_attaques, "passes": {c: n for c, n in self.utilises.items() if n}, "fini": self.fini,
                 "pause": self.texte_preparation() or (self.raison_pause if self.horloge() < self.pause_jusqua else "")}
 
+    def _texte_pause(self):
+        return self.raison_pause if self.horloge() < self.pause_jusqua else ""
+
     # ------------------------------------------------------------------ reservations
     def commandants_gardes(self):
         """Commandants que les AUTRES modules ne prennent pas : tous ceux de la montee, sauf ceux que le module forteresses
@@ -744,6 +747,7 @@ class ModuleMontee(tours.ModuleTours):
             self.derniere_arrivee = max(self.derniere_arrivee, arrivee)
             self.libre_a[pos] = t + 2 * tt + 15          # borne de securite, remplacee par le vrai retour (message cat)
             self.royaume_du_commandant[pos] = kid
+            self.partage.module_du_commandant[pos] = self.NOM_MODULE
             self.nb_attaques += 1
             self.refus_de_suite = 0
             self.salve["lances"] += 1

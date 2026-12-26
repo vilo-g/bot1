@@ -45,7 +45,7 @@ nav{background:var(--nav);border-right:1px solid var(--line);display:flex;flex-d
 .menu button.actif{background:var(--accentbg);color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
 .menu button svg{width:22px;height:22px;flex:none}
 .menu .pastille{margin-left:auto;white-space:nowrap;font-size:11px;padding:1px 7px;border-radius:calc(20px*var(--rk));background:var(--panel3);color:var(--muted)}
-.menu .pastille.ok{background:var(--okbg);color:var(--ok)}.menu .pastille.gris{background:none}
+.menu .pastille.ok{background:var(--okbg);color:var(--ok)}.menu .pastille.gris{background:none}.menu .pastille.err{background:var(--errbg);color:var(--errtx)}
 @media (max-height:980px){.menu{padding:6px 10px;gap:2px}.menu button{padding:6px 12px}.menu .titre{margin:8px 12px 3px}}      /* tout le menu sans défiler */
 .pied{padding:14px 16px;border-top:1px solid var(--line);font-size:12px;color:var(--muted);display:flex;align-items:center;gap:8px}
 .point{width:9px;height:9px;border-radius:var(--rond);background:var(--dim);flex:none}
@@ -133,6 +133,9 @@ input.faux{border-color:var(--err)}
 .bloc-royaume{border:1px solid var(--line);border-left:3px solid var(--c);border-radius:calc(12px*var(--rk));background:var(--panel);margin-top:14px}
 .bloc-royaume>summary{list-style:none;cursor:pointer;padding:14px 18px;display:flex;align-items:center;gap:10px;font-weight:600}
 .bloc-royaume>summary::-webkit-details-marker{display:none}
+.bloc-royaume>summary::after{content:"";flex:none;width:7px;height:7px;margin:0 3px;border:solid var(--muted);border-width:0 2px 2px 0;transform:rotate(45deg) translate(-2px,-2px)}.bloc-royaume[open]>summary::after{transform:rotate(225deg) translate(-2px,-2px)}
+.bloc-royaume>summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:calc(12px*var(--rk))}
+@media (max-width:560px){.bloc-royaume>summary{flex-wrap:wrap}.bloc-royaume>summary::after{order:1;margin-left:auto}.bloc-royaume>summary .resume{order:2;flex-basis:100%;margin-left:0}}
 .bloc-royaume>summary .resume{color:var(--muted);font-weight:400;font-size:13px;margin-left:auto}
 .bloc-royaume .corps{padding:4px 18px 18px;display:grid;gap:18px}
 .ligne{display:grid;grid-template-columns:170px 1fr;gap:14px;align-items:center}
@@ -279,6 +282,12 @@ button.rarete{font:inherit;color:inherit;text-align:left}button.rarete:focus-vis
   display:flex;align-items:center;gap:14px;backdrop-filter:blur(6px);box-shadow:0 10px 30px rgba(0,0,0,.35)}
 .barre .msg{flex:1;font-size:13px;color:var(--muted)}
 .barre .msg.err{color:var(--errtx)}.barre .msg.ok{color:var(--ok)}.barre .msg.sale{color:var(--accent)}
+.etat-modules{list-style:none;margin:16px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(330px,100%),1fr));gap:2px 24px;font-size:13px}.etat-modules:empty{display:none}
+.etat-modules li{display:flex;gap:8px;align-items:baseline;padding:4px 0;min-width:0}.etat-modules li>i{flex:none;width:8px;height:8px;border-radius:var(--rond);background:var(--ok)}
+.etat-modules b{flex:none;font-weight:600}.etat-modules span{color:var(--muted);min-width:0;font-variant-numeric:tabular-nums}
+.etat-modules .attend>i{background:var(--dim)}.etat-modules .repos>i{background:var(--orange)}.etat-modules .arrete>i{background:var(--errtx)}.etat-modules .arrete span{color:var(--errtx)}
+.alertes{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:8px;font-size:13px}.alertes:empty{display:none}
+.alertes li{border:1px solid color-mix(in srgb,var(--errtx) 40%,transparent);background:var(--errbg);color:var(--errtx);border-radius:calc(10px*var(--rk));padding:9px 12px;overflow-wrap:anywhere}
 .erreurs{margin:10px 0 0;padding-left:18px;color:var(--errtx);font-size:13px}.erreurs:empty,.chiffres:empty,.aide:empty{display:none}.carte>.aide:last-child{margin-bottom:0}
 /* tableau de bord */
 .etat{display:flex;align-items:center;gap:18px}
@@ -552,22 +561,28 @@ body.sans-defilement{overflow:hidden}
 .l{display:flex;gap:10px;padding:2px 10px;border-radius:calc(6px*var(--rk));white-space:pre-wrap;word-break:break-word}
 .l:hover{background:var(--survol)}
 .l .h{color:var(--dim);flex:none}
-.l .tag{flex:none;font-size:11px;padding:0 6px;border-radius:calc(5px*var(--rk));height:18px;line-height:18px;margin-top:1px}
+.l .tag{background:var(--panel3);color:var(--muted);flex:none;font-size:11px;padding:0 6px;border-radius:calc(5px*var(--rk));height:18px;line-height:18px;margin-top:1px}
 .tag.TOURS{background:rgba(98,177,94,.16);color:var(--vert)}.tag.FORT{background:rgba(199,116,58,.2);color:var(--orange4)}
 .l.attaque .t{color:var(--orange5)}.l.err .t{color:var(--errtx)}.l.info .t{color:var(--bleu4)}.l.ok .t{color:var(--vert)}.l.vide{height:8px}
+.l-jour{color:var(--muted);font-weight:600;padding:12px 10px 4px}
 .l.defense .t{color:var(--bleu3)}.l.defense .h{color:var(--bleu5)}
-.journal-page{background:var(--journal);border:1px solid var(--line);border-radius:var(--r);height:calc(100vh - 210px);display:flex;flex-direction:column}
+.journal-page{background:var(--journal);border:1px solid var(--line);border-radius:var(--r);flex:1;min-height:300px;display:flex;flex-direction:column}
+#page-journal.visible{display:flex;flex-direction:column;height:calc(100% + 96px)}
 .outils-journal{display:flex;gap:10px;align-items:center;margin-bottom:14px;flex-wrap:wrap}
 .outils-journal input[type=text]{max-width:300px}
+@media (max-width:820px){#j-source{flex-wrap:nowrap;overflow:auto hidden;max-width:100%;scrollbar-width:none}#j-source button{flex:none}}
 .vide-msg{color:var(--dim);padding:30px;text-align:center;font-family:inherit}
 .bascule{all:unset;cursor:pointer;color:var(--muted);padding:6px;border-radius:calc(8px*var(--rk))}
 .bascule:hover{color:var(--text);background:var(--panel2)}
 @media (max-width:820px){.g2,.g3,.g4{grid-template-columns:1fr}.ligne{grid-template-columns:1fr}.part{grid-template-columns:1fr 110px}
 /* petite fenêtre (23/12) : le menu passe en haut (avant, il disparaissait) et la barre du titre tient sur deux lignes, dans tous les styles */
 :root:root:root .app{display:flex;flex-direction:column}main{flex:1}:root:root:root nav{flex:none;display:block;border:0;border-bottom:1px solid var(--line)}
-:root:root:root :is(.marque,nav .pied,.menu .titre,.menu button svg){display:none}:root:root:root .menu{flex-flow:row wrap;align-items:center;gap:3px;padding:6px 10px;overflow:visible}
-:root:root:root .menu button{width:auto;height:auto;gap:6px;padding:5px 10px;font-size:13px;border-radius:calc(10px*var(--rk))}
-:root:root:root .menu .pastille{position:static;margin:0;padding:0;width:8px;height:8px;font-size:0;background:var(--orange)}:root:root:root .menu .pastille.ok{background:var(--ok)}:root:root:root .menu .pastille.gris{background:var(--dim)}
+:root:root:root :is(.marque,nav .pied,.menu .titre,.menu button svg){display:none}:root:root:root .menu{flex-flow:row nowrap;align-items:center;gap:3px;padding:6px 10px;overflow:auto hidden;scrollbar-width:none;overscroll-behavior-x:contain}.menu::-webkit-scrollbar{display:none}
+/* 26/12 : une seule ligne qui défile ; un bord fondu dit qu'il y a une suite (data-suite, voir bordsMenu) */
+.menu[data-suite=droite]{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 36px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 36px),transparent)}.menu[data-suite=gauche]{-webkit-mask-image:linear-gradient(270deg,#000 calc(100% - 36px),transparent);mask-image:linear-gradient(270deg,#000 calc(100% - 36px),transparent)}
+.menu[data-suite=deux]{-webkit-mask-image:linear-gradient(90deg,transparent,#000 36px calc(100% - 36px),transparent);mask-image:linear-gradient(90deg,transparent,#000 36px calc(100% - 36px),transparent)}
+:root:root:root .menu button{flex:none;white-space:nowrap;width:auto;height:auto;gap:6px;padding:7px 10px;font-size:13px;border-radius:calc(10px*var(--rk))}
+:root:root:root .menu .pastille{position:static;margin:0;padding:0;width:8px;height:8px;font-size:0;background:var(--orange)}:root:root:root .menu .pastille.ok{background:var(--ok)}:root:root:root .menu .pastille.err{background:var(--errtx)}:root:root:root .menu .pastille.gris{background:var(--dim)}
 header{flex-wrap:wrap;gap:8px 12px;padding:12px 16px}header>div:first-child{flex:1;min-width:0}#puce-etat{order:1}header .espace{flex:0 0 100%;order:2;margin-bottom:-8px}header #lancer-module{order:3;margin-left:0}#b-savoir{order:4;margin-left:auto}}
 /* ---------- styles de l'interface (22/12) : choisis dans le tableau de bord, posés sur <html> (data-style, data-couleur) ; sans data-style = style de base.
    Un style ne change que les variables de :root et quelques formes : toute nouvelle couleur de la page doit passer par une variable */
@@ -609,11 +624,11 @@ header{flex-wrap:wrap;gap:8px 12px;padding:12px 16px}header>div:first-child{flex
 @media (min-width:761px){:root[data-style=glacier] .app{grid-template-columns:84px 1fr}}
 :root[data-style=glacier] nav{border:0}:root[data-style=glacier] .marque{padding:18px 0;justify-content:center;border:0}:root[data-style=glacier] :is(.marque>div:last-child,.menu .titre,#pied-texte){display:none}:root[data-style=glacier] nav .pied{justify-content:center;border:0}
 :root[data-style=glacier] .menu{align-items:center;padding:4px 0;gap:3px}:root[data-style=glacier] .menu button{position:relative;font-size:0;gap:0;width:min(44px,5vh);height:min(44px,5vh);padding:0;justify-content:center;border-radius:50%;flex:none}:root[data-style=glacier] .menu button.actif{background:var(--accent);color:var(--sur);box-shadow:none}
-:root[data-style=glacier] .menu .pastille{position:absolute;right:3px;top:3px;margin:0;padding:0;width:9px;height:9px;font-size:0;background:var(--orange)}:root[data-style=glacier] .menu .pastille.ok{background:var(--ok)}:root[data-style=glacier] .menu .pastille.gris{background:var(--dim)}:root[data-style=glacier] .carte{border:0}:root[data-style=glacier] .bouton{border-radius:99px}
+:root[data-style=glacier] .menu .pastille{position:absolute;right:3px;top:3px;margin:0;padding:0;width:9px;height:9px;font-size:0;background:var(--orange)}:root[data-style=glacier] .menu .pastille.ok{background:var(--ok)}:root[data-style=glacier] .menu .pastille.err{background:var(--errtx)}:root[data-style=glacier] .menu .pastille.gris{background:var(--dim)}:root[data-style=glacier] .carte{border:0}:root[data-style=glacier] .bouton{border-radius:99px}
 /* Braise : menu en haut, coins coupés */
 :root[data-style=braise] .app{display:flex;flex-direction:column}:root[data-style=braise] nav{flex:none;flex-direction:row;align-items:center;border-right:0;border-bottom:2px solid var(--accent)}:root[data-style=braise] main{flex:1}
 :root[data-style=braise] .marque{border:0;padding:8px 14px}:root[data-style=braise] :is(.marque small,.menu .titre,.menu button svg,.menu .pastille){display:none}:root[data-style=braise] .menu{flex-direction:row;flex-wrap:wrap;padding:6px 0;gap:2px}
-:root[data-style=braise] .menu button{padding:6px 11px}:root[data-style=braise] .menu button.actif{background:var(--accent);color:var(--sur);box-shadow:none;clip-path:polygon(8px 0,100% 0,calc(100% - 8px) 100%,0 100%)}:root[data-style=braise] nav .pied{border:0;white-space:nowrap}
+:root[data-style=braise] .menu .pastille.err{display:inline;margin-left:7px}:root[data-style=braise] .menu button{padding:6px 11px}:root[data-style=braise] .menu button.actif{background:var(--accent);color:var(--sur);box-shadow:none;clip-path:polygon(8px 0,100% 0,calc(100% - 8px) 100%,0 100%)}:root[data-style=braise] nav .pied{border:0;white-space:nowrap}
 :root[data-style=braise] .carte{border:0;border-left:3px solid var(--accent);clip-path:polygon(0 0,calc(100% - 18px) 0,100% 18px,100% 100%,0 100%)}:root[data-style=braise] .carte:has(.grille-engins,.pop-def){clip-path:none}
 :root[data-style=braise] .bouton{border-color:transparent;background:var(--panel3);clip-path:polygon(9px 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%,0 9px)}:root[data-style=braise] .bouton:is(.principal,.on){background:var(--accent)}:root[data-style=braise] .bouton:focus-visible{clip-path:none}
 :root[data-style=braise] .contenu{padding-top:18px}:root[data-style=braise] .page{margin:0 auto}:root[data-style=braise] .journal-page{height:calc(100vh - 270px)}
@@ -699,8 +714,9 @@ header{flex-wrap:wrap;gap:8px 12px;padding:12px 16px}header>div:first-child{flex
             <div><h3 id="etat-titre">Bot arrêté</h3><p id="etat-detail">Coche les modules, puis démarre.</p></div>
             <button type="button" class="bouton" id="b-style" aria-haspopup="dialog"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c1.500 0 2-1 2-2 0-1.500-1-1.500-1-2.500s.8-1.500 2-1.500h2a4 4 0 0 0 4-4c0-4.500-4-8-9-8z"/><path d="M7.500 11.500v.1M10 7.500v.1M15 7.500v.1"/></svg>Style</button>
           </div>
+          <ul class="alertes" id="etat-alertes"></ul>
+          <ul class="etat-modules" id="etat-modules"></ul>
           <div class="chiffres" id="chiffres"></div>
-          <ul class="erreurs" id="etat-alertes"></ul>
         </div>
         <div class="carte">
           <h2>Lancer le bot</h2>
@@ -1046,7 +1062,7 @@ header{flex-wrap:wrap;gap:8px 12px;padding:12px 16px}header>div:first-child{flex
           <p class="aide" id="rc-ap-aide"></p>
           <div class="royaumes" id="rc-aps"></div>
         </div>
-        <div id="rc-blocs"></div>
+        <div id="rc-blocs" style="margin-bottom:18px"></div>
         <div class="carte">
           <h2>Fête</h2>
           <p class="aide">Tu recrutes plus vite dans tous tes châteaux. Payée en nourriture, jamais en rubis. À 30 jours d'avance, le bot arrête d'acheter et recommence quand il reste moins de 3 jours.</p>
@@ -1117,7 +1133,7 @@ function choixCotes(valeur, choisir){
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
 const nomCheval = c => (CHEVAL.find(x => x[0] === c) || ["", "?"])[1].toLowerCase();
-const VERSION = "2026-12-24-bonus1";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2026-12-26-journal1";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
 const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null, berimond:null};      // formulaires en cours
 const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false, berimond:false};
@@ -1150,9 +1166,19 @@ const TITRES = {accueil:["Tableau de bord","Lance le bot et suis ce qu'il fait"]
   berimond:["Bérimond","Construit ton camp et attaque les tours"], forteresses:["Forteresses","Attaque les forteresses les plus proches"], achats:["Achats","Dépense tes pièces en trop en engins"],
   defense:["Défense","Met tes soldats à l'abri quand on t'attaque"], transferts:["Transferts","Partage les ressources entre tes royaumes"], recrutement:["Recrutement","Remplit la caserne et l'atelier"],
   materiaux:["Matériaux","Fabrique les matériaux des engins"], journal:["Journal","Ce que fait le bot, en direct"], "khan-direct":["Khan en direct","La défense de ton château, relue chaque minute"]};
+/* 26/12 : petite fenêtre : le menu tient sur une ligne qui défile ; la page ouverte y reste visible */
+function bordsMenu(){ const m = $("#menu"), reste = m.scrollWidth - m.clientWidth, g = m.scrollLeft > 4, d = m.scrollLeft < reste - 4;
+  m.dataset.suite = !matchMedia("(max-width:820px)").matches || reste < 5 ? "" : g && d ? "deux" : g ? "gauche" : "droite"; }
+function montrerMenu(page){ const m = $("#menu"), b = m.querySelector('[data-page="' + page + '"]');
+  if(b && matchMedia("(max-width:820px)").matches) m.scrollLeft += b.getBoundingClientRect().left - m.getBoundingClientRect().left - (m.clientWidth - b.offsetWidth) / 2;
+  bordsMenu(); }
+$("#menu").addEventListener("scroll", bordsMenu, {passive:true});
+$("#menu").addEventListener("wheel", e => { const m = $("#menu"); if(m.scrollWidth > m.clientWidth + 4 && Math.abs(e.deltaY) > Math.abs(e.deltaX)){ m.scrollLeft += e.deltaY; e.preventDefault(); } }, {passive:false});
+addEventListener("resize", () => { const b = document.querySelector("#menu .actif"); if(b) montrerMenu(b.dataset.page); });
 function aller(page){
   document.querySelectorAll(".page").forEach(p => p.classList.toggle("visible", p.id === "page-"+page));
   document.querySelectorAll("#menu button").forEach(b => b.classList.toggle("actif", b.dataset.page === page));
+  montrerMenu(page);
   $("#titre").textContent = TITRES[page][0]; $("#sous-titre").textContent = TITRES[page][1];
   try{ localStorage.setItem("gge-page", page); }catch(e){}
   majFond(page);                                           // chaque module a son paysage
@@ -1424,8 +1450,7 @@ function dessinerTours(){
       if(k === 0 && !on && s.chateaux[0] == null && !(serveur.chateaux && !serveur.chateaux.avant_postes.length)) ouvrirDepart(departTours()); });
     zone.append(t);
   }
-  // une carte garde son état (ouverte ou repliée) ; celle d'un royaume qu'on vient de cocher s'ouvre
-  const blocs = $("#t-blocs"), replies = new Set([...blocs.querySelectorAll("details:not([open])")].map(d=>d.dataset.k)); blocs.replaceChildren();
+  const blocs = $("#t-blocs"), ouvert = plis(blocs); blocs.replaceChildren();
   for(const k of s.royaumes){
     const b = s.reglages[k];
     const resume = (b.mode === "auto" ? texteCotes(b.cotes) : "présélections") + " · " + nomCheval(b.cheval) + " · " + b.rayon + " cases"
@@ -1435,12 +1460,19 @@ function dessinerTours(){
     const corps = el("div",{class:"corps"}, lignes,
       el("div",{class:"ligne haut"}, el("span",{}, b.mode === "presets" ? "Unité de remplacement" : "Soldats"), choixSoldats(b)),
       el("div",{class:"ligne"}, el("span",{},"Distance maximale"), curseur(10, 500, 10, b.rayon, "cases", (v, fin) => { b.rayon = v; changer("tours", fin); })));
-    const d = el("details",{class:"bloc-royaume", style:"--c:"+COULEURS[k], "data-k":k, open: !replies.has(String(k))},
+    const d = el("details",{class:"bloc-royaume", style:"--c:"+COULEURS[k], "data-k":k, open: ouvert(k)},
       el("summary",{}, drapeau(k), "Royaume " + NOMS[k], el("span",{class:"resume"}, resume)), corps);
     blocs.append(d);
   }
   if(!s.royaumes.length) blocs.append(el("p",{class:"aide", style:"margin-top:14px"}, "Coche au moins un royaume."));
   pastilles();
+}
+/* 26/12 : royaumes repliés à l'ouverture de la page (le résumé reste visible) ; ensuite chaque carte garde son état, et celle d'un
+   royaume qu'on vient de cocher s'ouvre */
+function plis(blocs){
+  const avant = new Map([...blocs.children].filter(d => d.tagName === "DETAILS").map(d => [d.dataset.k, d.open])), premier = !blocs.dataset.vu;
+  blocs.dataset.vu = "1";
+  return k => avant.has(String(k)) ? avant.get(String(k)) : !premier;
 }
 /* verification des commandants pendant la frappe : 1 a 50, separes par des ; sans doublon */
 const CMD_MAX = 50;   // 35, jusqu'a 50 avec une recherche du jeu (18/12)
@@ -2233,7 +2265,7 @@ function dessinerFort(){
     const t = tuileRoyaume(k, on, 0, () => { s.royaumes = on ? s.royaumes.filter(x=>x!==k) : [...s.royaumes, k]; changer("forteresses"); });
     zone.append(t);
   }
-  const blocs = $("#f-blocs"); const ouverts = new Set([...blocs.querySelectorAll("details[open]")].map(d=>d.dataset.k)); blocs.replaceChildren();
+  const blocs = $("#f-blocs"), ouvert = plis(blocs); blocs.replaceChildren();
   for(const k of s.royaumes){
     const b = s.reglages[k];
     const texteResume = () => (b.mode === "auto" ? texteCotes(b.cotes) : "présélections") + " · " + (b.vagues_remplies >= 4 ? "toutes les vagues" : pl(b.vagues_remplies, "vague"))
@@ -2250,7 +2282,7 @@ function dessinerFort(){
     const corps = el("div",{class:"corps"}, lignesCommunes("forteresses", b, false), vagues,
       b.par_direction ? null : el("div",{class:"ligne"}, el("span",{},"Distance maximale"), curseur(10, 500, 5, b.distance_max, "cases", (v, fin) => { b.distance_max = v; changer("forteresses", fin); })),
       dir, b.par_direction ? panneauDirections(k, b, () => { resume.textContent = texteResume(); }) : null);
-    blocs.append(el("details",{class:"bloc-royaume", style:"--c:"+COULEURS[k], "data-k":k, open: ouverts.size ? ouverts.has(String(k)) : true},
+    blocs.append(el("details",{class:"bloc-royaume", style:"--c:"+COULEURS[k], "data-k":k, open: ouvert(k)},
       el("summary",{}, drapeau(k), "Royaume " + NOMS[k], resume), corps));
   }
   if(!s.royaumes.length) blocs.append(el("p",{class:"aide", style:"margin-top:14px"}, "Coche au moins un royaume."));
@@ -2712,12 +2744,14 @@ function dessinerRecrutement(){
       return el("label",{class:"recrue" + (e ? " on" : "")}, cb, u.image ? el("img",{src:"/images/" + u.image, alt:"", loading:"lazy"}) : null, el("b",{}, u.nom));
     }) : [el("p",{class:"aide"}, "Liste des unités introuvable (captures/items.json).")]));
   };
-  $("#rc-blocs").replaceChildren(...clesChoisies(r).map(k => el("div",{class:"carte", style:"border-left:3px solid " + (typeof k === "number" ? COULEURS[k] : COULEURS[0])},
-    el("h2",{}, nomRc(k)),
-    el("h3",{class:"sous-titre", style:"margin:12px 0 8px"}, "Caserne"),
-    grille(k, "soldats", true),
-    el("h3",{class:"sous-titre", style:"margin:16px 0 8px"}, "Atelier"),
-    grille(k, "engins", false))));
+  const ouvert = plis($("#rc-blocs")), choisis = k => ["soldats", "engins"].flatMap(cle => r.reglages[k][cle].map(x => (((serveur.recrutement || {})[cle] || []).find(u => u.type === x.type) || {}).nom).filter(Boolean));
+  $("#rc-blocs").replaceChildren(...clesChoisies(r).map(k => { const noms = choisis(k);
+    return el("details",{class:"bloc-royaume", style:"--c:" + (typeof k === "number" ? COULEURS[k] : COULEURS[0]), "data-k":k, open: ouvert(k)},
+      el("summary",{}, typeof k === "number" ? drapeau(k) : null, nomRc(k), el("span",{class:"resume", title:noms.join(", "), style: noms.length ? "" : "color:var(--orange)"},
+        noms.length ? noms.slice(0, 2).join(", ") + (noms.length > 2 ? " et " + pl(noms.length - 2, "autre") : "") : "rien de choisi")),
+      el("div",{class:"corps"},
+        el("div",{}, el("h3",{class:"sous-titre", style:"margin:4px 0 8px"}, "Caserne"), grille(k, "soldats", true)),
+        el("div",{}, el("h3",{class:"sous-titre", style:"margin:0 0 8px"}, "Atelier"), grille(k, "engins", false)))); }));
   dessinerFete();
 }
 // 09/12 : fête (une seule pour tout le compte), payée par un château des royaumes du module Tours à production de nourriture positive
@@ -4251,8 +4285,9 @@ function pastilles(){
     const p = $("#p-"+nom); if(!p || !serveur) continue;
     const sl = sale[nom];
     const ok = configOk(nom), b = serveur.bot || {}, marche = b.etat === "en_marche" && (b.modules || []).includes(nom), coche = marche || choixModules.has(nom);
-    p.textContent = sl ? "modifié" : marche ? "actif" : !ok ? "à régler" : coche ? "coché" : "prêt";
-    p.className = "pastille" + (sl || !(ok || marche) ? "" : coche ? " ok" : " gris");
+    const lance = b.etat === "en_marche", arrete = lance && (probleme(nom, b) || (b.sans_commandant || []).includes(nom)), fini = lance && termine(nom, b);
+    p.textContent = sl ? "modifié" : arrete ? ((b.arretes || {})[nom] ? "arrêté" : "pas démarré") : fini ? "terminé" : marche ? "actif" : !ok ? "à régler" : coche ? "coché" : "prêt";
+    p.className = "pastille" + (sl ? "" : arrete ? " err" : fini ? " gris" : !(ok || marche) ? "" : coche ? " ok" : " gris");
     const bouton = p.parentElement; bouton.title = bouton.title.split(" : ")[0] + " : " + p.textContent;      // Glacier, petite fenêtre : l'état n'est qu'un point
   }
 }
@@ -4309,6 +4344,29 @@ function dessinerModules(){
   }
 }
 function depuis(t){ const s = Math.max(0, Date.now()/1000 - t); return s < 90 ? Math.round(s)+" s" : s < 5400 ? Math.round(s/60)+" min" : dureeTxt(s); }
+/* 26/12 : une ligne par module (« Tours : 3 commandants en route, retour dans 4 min »), à partir de bot_etat.json */
+const nomsLances = b => [...new Set([...(b.modules || []), ...Object.keys(b.non_demarres || {})])];
+const FINI = /NIVEAU VISE|\(limite : |est finie|objectif/i;          // le module a fait ce qu'on lui demandait : pas un problème
+const termine = (n, b) => FINI.test((b.arretes || {})[n] || "");
+const probleme = (n, b) => termine(n, b) ? "" : (b.arretes || {})[n] || (b.non_demarres || {})[n] || "";
+function raisonCourte(t){ const e = /^erreur inattendue \((.*?)\)/i.exec(t); if(e) return "Erreur imprévue (" + e[1] + "). Relance le bot pour le remettre en marche.";
+  t = String(t).replace(/\s*-? ?envoie ces lignes.*$/i, "").replace(/^Module \S+ : /, "").trim(); t = t[0].toUpperCase() + t.slice(1); return t.length > 260 ? t.slice(0, 257) + "…" : t; }
+const dans = t => dureeTxt(Math.max(1, t - Date.now() / 1000));
+const ATTAQUANTS = ["tours", "montee", "evenements", "khan", "berimond", "forteresses"];
+function activite(nom, b, enPause){                                   // [classe, texte]
+  const a = (b.activites || {})[nom] || {}, aj = b.attaques_jour || {}, be = nom === "berimond" && b.berimond;
+  if(termine(nom, b)) return ["attend", "terminé"];
+  if((b.arretes || {})[nom]) return ["arrete", "arrêté"];
+  if((b.non_demarres || {})[nom] || (b.sans_commandant || []).includes(nom)) return ["arrete", "pas démarré"];
+  if(a.repos) return ["repos", "erreur, reprend dans " + dans(a.repos)];
+  const enRoute = a.dehors ? pl(a.dehors, "commandant") + " en route, retour dans " + dans(a.retour) : "";
+  if(enPause && !["khan", "defense"].includes(nom)) return ["repos", ["en pause", enRoute].filter(Boolean).join(" · ")];
+  if(b.limite_jour && aj.nb >= b.limite_jour && ATTAQUANTS.includes(nom)) return ["repos", ["limite du jour atteinte", enRoute].filter(Boolean).join(" · ")];
+  if(be) return [be.attend ? "attend" : "", texteBerimond(be)[0] || "au travail"];
+  const texte = enRoute && /retour d'un commandant|^attaque$/.test(a.texte || "") ? "" : a.texte;
+  if(enRoute || texte) return [enRoute || !/^(attend|aucun|plus de|commandants gard|l'événement|le jeu ne)/.test(texte) ? "" : "attend", [enRoute, texte].filter(Boolean).join(" · ")];
+  return a.prochain && a.prochain - Date.now() / 1000 > 15 ? ["attend", "prochain passage dans " + dans(a.prochain)] : ["", "au travail"];
+}
 function dessinerEtat(){
   const b = serveur.bot || {etat:"arrete"};
   const marche = b.etat === "en_marche", coupure = b.etat === "coupure", attente = b.etat === "connexion" || b.etat === "demarrage" || coupure;
@@ -4318,7 +4376,7 @@ function dessinerEtat(){
   const delaiPause = typeof b.pause_delai === "number" ? (b.pause_delai % 60 ? b.pause_delai + " s" : b.pause_delai / 60 + " min") : "1 min";
   $("#etat-detail").textContent = enPause ? "Reprise " + delaiPause + " après ton dernier clic (vers " + new Date(b.pause * 1000).toLocaleTimeString("fr-FR") + ")."
       + ((b.modules || []).includes("khan") ? " Le Khan continue." : "")
-    : marche ? "Depuis " + depuis(b.debut) + " · " + (b.modules||[]).map(nomM).join(", ")
+    : marche ? "Depuis " + depuis(b.debut)
     : coupure ? "Internet coupé depuis " + depuis(b.coupure || b.maj) + " : le bot se relance tout seul dès qu'il revient."
     : attente ? ((serveur.compte || {}).mdp_enregistre ? "Quelques secondes…" : "Si la fenêtre noire demande ton mot de passe, écris-le dedans.")
     : (b.remarque ? "(" + b.remarque + ") " : "") + "Coche les modules, puis démarre.";
@@ -4327,7 +4385,10 @@ function dessinerEtat(){
   $("#pied-texte").textContent = libelle;
   const pe = $("#puce-etat"); pe.textContent = enPause ? "Pause" : marche ? "Travaille" : coupure ? "Coupure" : attente ? "Connexion" : "Arrêté"; pe.className = "puce" + (enPause ? " or" : marche ? " ok" : attente ? " or" : "");
   const ch = $("#chiffres"); ch.replaceChildren();
-  $("#etat-alertes").replaceChildren(...(marche ? Object.entries(b.verrouilles || {}) : []).map(([nom, l]) => el("li",{},
+  $("#etat-modules").replaceChildren(...(marche ? nomsLances(b) : []).map(nom => { const [genre, texte] = activite(nom, b, enPause);
+    return el("li",{class:genre}, el("i"), el("b",{}, nomM(nom)), el("span",{}, texte)); }));
+  $("#etat-alertes").replaceChildren(...(marche ? nomsLances(b).filter(n => probleme(n, b)) : []).map(n =>
+    el("li",{}, el("b",{}, nomM(n) + " " + ((b.arretes || {})[n] ? "s'est arrêté" : "n'a pas démarré") + ". "), raisonCourte(probleme(n, b)))), ...(marche ? Object.entries(b.verrouilles || {}) : []).map(([nom, l]) => el("li",{},
     (NOMS_MODULES[nom] || nom[0].toUpperCase() + nom.slice(1)) + " : commandant" + (l.length > 1 ? "s " : " ") + l.join(", ") + " pas débloqué" + (l.length > 1 ? "s" : "") + ", ton compte en a " + b.nb_commandants + ". "
     + ((b.modules || []).includes(nom) && (b.sans_commandant || []).includes(nom) ? "Aucun autre choisi : le module n'a pas démarré." : nom === "defense" ? "Les soldats partiront avec d'autres commandants." : "Le bot attaque avec les autres."))));
   if(marche){
@@ -4336,33 +4397,28 @@ function dessinerEtat(){
     if(aj.nb != null) ch.append(el("div",{class:"chiffre"}, el("small",{}, "Attaques du jour"), el("b",{}, fmtN(aj.nb)), b.limite_jour ? el("small",{}, "sur " + fmtN(b.limite_jour) + " au plus") : null,
         plein ? el("small",{style:"color:var(--orange)"}, "limite atteinte : reprise après minuit")
           : aj.nb > aj.seuil ? el("small",{style:"color:var(--orange)"}, "le prix des attaques monte depuis " + fmtN(aj.seuil)) : null));
-    for(const [nom, n] of Object.entries(b.achats || {})) ch.append(el("div",{class:"chiffre"}, el("small",{}, "Achats d'engins"), el("b",{}, String(n)),
-        (b.arretes||{})[nom] ? el("small",{style:"color:var(--errtx)"}, "arrêté : " + b.arretes[nom]) : null));
+    for(const [nom, n] of Object.entries(b.achats || {})) ch.append(el("div",{class:"chiffre"}, el("small",{}, "Achats d'engins"), el("b",{}, String(n))));
     for(const [nom, n] of Object.entries(b.fabrications || {})) ch.append(el("div",{class:"chiffre"}, el("small",{}, "Fabrications"), el("b",{}, fmtN(n))));
     for(const [nom, n] of Object.entries(b.recrutements || {})) ch.append(el("div",{class:"chiffre"}, el("small",{}, "Recrutements"), el("b",{}, fmtN(n))));
     for(const [nom, n] of Object.entries(b.transferts || {})) ch.append(el("div",{class:"chiffre"}, el("small",{}, "Transferts"),
         el("b",{}, fmtN(n)), el("small",{}, (n > 1 ? "envois" : "envoi") + " de ressources")));
     for(const [nom, v] of Object.entries(b.defense || {})) ch.append(el("div",{class:"chiffre"}, el("small",{}, "Défense"),
-        el("b",{}, String(v[1])), el("small",{}, pl(v[0], "attaque vue") + ", " + pl(v[1], "mise") + " à l'abri"),
-        (b.arretes||{})[nom] ? el("small",{style:"color:var(--errtx)"}, "arrêté : " + b.arretes[nom]) : null));
+        el("b",{}, String(v[1])), el("small",{}, pl(v[0], "attaque vue") + ", " + pl(v[1], "mise") + " à l'abri")));
     for(const [nom, p] of Object.entries(b.evenements || {})) ch.append(p.evenement === "khan" ? el("div",{class:"chiffre"}, el("small",{}, "Khan : rage"),
         el("b",{}, (p.rage ?? "?") + " / " + (p.rage_max ?? "?")),
         el("small",{}, pl(p.attaques, "attaque") + ", " + p.en_route + " en route" + (p.niveau ? " · camp niveau " + p.niveau : "")),
         p.declencher ? el("small",{}, "Khan déclenché " + p.declenchements + " fois" + (p.objectif_declenchements ? " sur " + p.objectif_declenchements : "") + ", " + (p.khan_en_route ?? 0) + " / " + p.en_cours + " en route") : null,
         p.declencher ? el("small",{}, pl(p.defenses || 0, "défense") + " · " + fmtN(p.points) + (p.objectif_points ? " / " + fmtN(p.objectif_points) : "") + " points nomades") : null,
         p.fin ? el("small",{style:"color:var(--orange)"}, "objectif atteint : fin des défenses en cours") : null,
-        p.pause ? el("small",{style:"color:var(--orange)"}, "en pause : " + p.pause) : null,
-        (b.arretes||{})[nom] ? el("small",{style:"color:var(--errtx)"}, "arrêté : " + b.arretes[nom]) : null)
+        p.pause ? el("small",{style:"color:var(--orange)"}, "en pause : " + p.pause) : null)
       : p.evenement === "corbeaux" ? el("div",{class:"chiffre"}, el("small",{}, "Corbeaux de sang : attaques"),
         el("b",{}, String(p.attaques) + (p.max_attaques ? " / " + p.max_attaques : "")),
         el("small",{}, p.en_route + " en route · " + pl(p.arrivees, "arrivée") + " · " + pl(p.camps, "camp") + " sur la carte"),
-        p.pause ? el("small",{style:"color:var(--orange)"}, "en pause : " + p.pause) : null,
-        (b.arretes||{})[nom] ? el("small",{style:"color:var(--errtx)"}, "arrêté : " + b.arretes[nom]) : null)
+        p.pause ? el("small",{style:"color:var(--orange)"}, "en pause : " + p.pause) : null)
       : el("div",{class:"chiffre"}, el("small",{}, p.evenement === "samourais" ? "Samouraïs : jetons gagnés" : "Nomades : tablettes gagnées"),
         el("b",{}, String(p.tablettes).replace(/\B(?=(\d{3})+(?!\d))/g, " ")),
         el("small",{}, pl(p.attaques, "attaque") + ", " + pl(p.victoires_gagnees, "victoire") + (p.niveau ? " · camp niveau " + p.niveau : "") + " · " + p.en_route + " en route"),
-        p.pause ? el("small",{style:"color:var(--orange)"}, "en pause : " + p.pause) : null,
-        (b.arretes||{})[nom] ? el("small",{style:"color:var(--errtx)"}, "arrêté : " + b.arretes[nom]) : null));
+        p.pause ? el("small",{style:"color:var(--orange)"}, "en pause : " + p.pause) : null));
     if(b.berimond){ const p = b.berimond, fin = (b.arretes||{}).berimond;
       ch.append(el("div",{class:"chiffre large"}, el("small",{}, p.voie && !p.attend ? "Bérimond : rubis gagnés" : "Bérimond"), el("b",{}, p.attend ? "en attente" : p.voie ? fmtN(p.rubis) : p.camp_pret ? "camp terminé" : "en cours"),
         el("small",{}, texteBerimond(p).join(" · ")),
@@ -4371,9 +4427,7 @@ function dessinerEtat(){
         el("b",{}, p.niveau != null ? p.niveau + " / " + p.niveau_vise : "…"),
         el("small",{}, (p.victoires != null ? p.victoires + " / " + p.victoires_visees + " victoires · " : "") + pl(p.attaques, "attaque") + ", " + p.en_route + " en route"
           + (Object.keys(p.passes || {}).length ? " · passe-temps : " + Object.entries(p.passes).map(([c, n]) => n + " × " + nomPasse(c)).join(", ") : "")),
-        p.pause ? el("small",{style:"color:var(--orange)"}, "pause : " + p.pause) : null,
-        (b.arretes||{})[nom] ? el("small",{style:(p.fini && /NIVEAU VISE/.test(b.arretes[nom]) ? "color:var(--vert)" : "color:var(--errtx)")},
-          (p.fini && /NIVEAU VISE/.test(b.arretes[nom]) ? "terminé : " : "arrêté : ") + b.arretes[nom]) : null));
+        p.pause ? el("small",{style:"color:var(--orange)"}, "pause : " + p.pause) : null));
     for(const [nom, n] of Object.entries(b.attaques || {})){
       // forteresses : dans chaque royaume, vrais combats gagnés (ceux qui rapportent des rubis) sur combien d'attaques envoyées
       // (01/12) ; sans combat = forteresse déjà battue par un autre joueur juste avant l'arrivée (pas de rubis)
@@ -4398,8 +4452,7 @@ function dessinerEtat(){
       const sansCombat = Object.values(pr).some(v => v[5]);
       ch.append(el("div",{class:"chiffre" + (lignes.length ? " large" : "")}, el("small",{}, "Attaques " + nom), el("b",{}, String(n)),
         lignes.length ? el("div",{class:"par-royaume"}, ...lignes) : null,
-        sansCombat ? el("small",{class:"note-fort"}, "sans combat : déjà battue par un autre joueur, pas de rubis") : null,
-        (b.arretes||{})[nom] ? el("small",{style:"color:var(--errtx)"}, "arrêté : " + b.arretes[nom]) : null));
+        sansCombat ? el("small",{class:"note-fort"}, "sans combat : déjà battue par un autre joueur, pas de rubis") : null));
     }
   }
   $("#l-aide").textContent = marche || attente ? "Le bot tourne : ce que tu changes ici comptera au prochain démarrage." : "Coche ce que le bot doit faire.";
@@ -4458,8 +4511,10 @@ $("#c-effacer").addEventListener("click", async () => {
 });
 
 /* ------------------------------------------------------------------ journal */
-const journaux = {bot:{pos:-1, lignes:[]}, tours:{pos:-1, lignes:[]}, forteresses:{pos:-1, lignes:[]}};
-let source = "bot";
+// 26/12 : un bouton par module et « Problèmes » ; le tri est fait par l'interface (interface.py) sur tout le journal gardé
+const ETIQUETTES = {tours:"TOURS", montee:"LEVMAX", evenements:"EVENEMENTS", khan:"KHAN", berimond:"BERIMOND", forteresses:"FORT", achats:"ACHATS", defense:"DEFENSE", transferts:"TRANSF", recrutement:"RECRUT", materiaux:"MATER"};
+const journaux = Object.fromEntries(["", "problemes", ...Object.values(ETIQUETTES)].map(f => [f, {pos:-1, lignes:[]}]));
+let filtreJournal = "";
 function classeLigne(t){
   if(/^\[DEFENSE\]/.test(t)) return "defense";        // 04/12 : toute ligne du module Défense en bleu clair (même ses erreurs)
   if(/ATTAQUE \d+|HIT|-> forteresse|-> tour/.test(t) && /ATTAQUE/.test(t)) return "attaque";
@@ -4472,13 +4527,13 @@ function ligneHtml(brut){
   const m = /^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d)  ?(.*)$/.exec(brut);
   const heure = m ? m[2] : "", texte = (m ? m[3] : brut).replace(/^\s+/, "");
   if(!texte.trim()) return el("div",{class:"l vide"});
-  const t = /^\[(TOURS|FORT)\] (.*)$/.exec(texte);
-  return el("div",{class:"l " + classeLigne(texte)}, el("span",{class:"h"}, heure), t ? el("span",{class:"tag " + t[1]}, t[1] === "FORT" ? "FORT" : "TOURS") : null,
+  const t = /^\[([A-Z]+)\] ?(.*)$/.exec(texte);
+  return el("div",{class:"l " + classeLigne(texte)}, el("span",{class:"h"}, heure), t ? el("span",{class:"tag " + t[1]}, t[1]) : null,
     el("span",{class:"t"}, (t ? t[2] : texte).replace(/^\s+/, "")));
 }
 async function lire(src){
   const j = journaux[src];
-  const d = await api("/api/journal?source=" + src + "&pos=" + j.pos);
+  const d = await api("/api/journal?filtre=" + src + "&pos=" + j.pos);
   if(j.pos === -1 || d.pos < j.pos) j.lignes = [];
   j.pos = d.pos; j.lignes.push(...d.lignes); if(j.lignes.length > 3000) j.lignes.splice(0, j.lignes.length - 3000);
   if(d.bot && serveur){ serveur.bot = d.bot; dessinerEtat(); }
@@ -4488,15 +4543,19 @@ function remplir(conteneur, lignes, filtre, suivre){
   const bas = conteneur.scrollHeight - conteneur.scrollTop - conteneur.clientHeight < 40;
   const f = (filtre || "").toLowerCase();
   const vues = f ? lignes.filter(l => l.toLowerCase().includes(f)) : lignes;
-  conteneur.replaceChildren(...(vues.length ? vues.slice(-1500).map(ligneHtml) : [el("div",{class:"vide-msg"}, f ? "Aucune ligne ne correspond." : "Rien pour l'instant. Le journal se remplit quand le bot tourne.")]));
+  let jour = "";                                             // la date, une fois par jour
+  const avecJours = l => { const d = /^(\d{4})-(\d\d)-(\d\d) /.exec(l); if(!d || d[0] === jour) return [ligneHtml(l)];
+    jour = d[0]; return [el("div",{class:"l-jour"}, new Date(+d[1], d[2] - 1, +d[3]).toLocaleDateString("fr-FR", {weekday:"long", day:"numeric", month:"long"})), ligneHtml(l)]; };
+  conteneur.replaceChildren(...(vues.length ? vues.slice(-1500).flatMap(avecJours) : [el("div",{class:"vide-msg"}, f ? "Aucune ligne ne correspond." : filtreJournal === "problemes" ? "Aucun problème noté." : filtreJournal ? "Rien de ce module pour l'instant." : "Rien pour l'instant. Le journal se remplit quand le bot tourne.")]));
   if(suivre && (bas || conteneur.dataset.premier !== "1")){ conteneur.scrollTop = conteneur.scrollHeight; conteneur.dataset.premier = "1"; }
 }
 async function rafraichirJournal(force){
   if(!$("#page-journal").classList.contains("visible")) return;
-  try{ const n = await lire(source); if(n || force) remplir($("#j-lignes"), journaux[source].lignes, $("#j-filtre").value, $("#j-suivre").checked); }catch(e){}
+  try{ const n = await lire(filtreJournal), v = journaux[filtreJournal].lignes; if(n || force) remplir($("#j-lignes"), v, $("#j-filtre").value, $("#j-suivre").checked); }catch(e){}
 }
-$("#j-source").replaceChildren(...[["bot","Console du bot"],["tours","Journal tours"],["forteresses","Journal forteresses"]].map(([v,t]) =>
-  el("button",{type:"button", class: v === source ? "on" : "", "data-v":v, onclick:() => { source = v; $("#j-lignes").dataset.premier = ""; document.querySelectorAll("#j-source button").forEach(b => b.classList.toggle("on", b.dataset.v === v)); rafraichirJournal(true); }}, t)));
+$("#j-source").replaceChildren(...[["", "Tout"], ["problemes", "Problèmes"], ...Object.entries(ETIQUETTES).map(([n, e]) => [e, nomM(n)])].map(([v, t]) =>
+  el("button",{type:"button", class: v === filtreJournal ? "on" : "", "aria-pressed":String(v === filtreJournal), "data-v":v, onclick:() => { filtreJournal = v; $("#j-lignes").dataset.premier = "";
+    document.querySelectorAll("#j-source button").forEach(b => { const on = b.dataset.v === v; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); }); rafraichirJournal(true); }}, t)));
 $("#j-filtre").addEventListener("input", () => rafraichirJournal(true));
 
 /* ------------------------------------------------------------------ boucle */

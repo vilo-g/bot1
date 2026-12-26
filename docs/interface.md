@@ -13,7 +13,7 @@ coupe pas le bot.
 | Tours | commandants, royaumes (vert, sables, glacier, feu) et pour chacun : mode, côtés ou présélections, échelles, cheval, **soldats** (images, fenêtre de choix, ordre modifiable), distance maximale (multiples de 10) ; au vert, **château de départ** (20/12) : un bouton ouvre une fenêtre (château principal ou avant-poste 1 à 3), ouverte toute seule la première fois que le vert est coché ; depuis le 21/12 chaque module a le sien (Tours lev max, Nomades, Samouraïs, Corbeaux de sang, Khan, Achats), dans sa page ; **vente automatique** de l'équipement (raretés) et des gemmes (relique, unique, niveaux 1 à 13, 20/12) ; cliquer sur une rareté ouvre la fenêtre des **bonus à garder** (24/12), liste donnée par `src/vente.py` |
 | Forteresses | commandants, réservation des commandants communs (secondes, maximum), royaumes (sables, glacier, feu) et pour chacun : mode, côtés ou présélections, cheval, vagues à remplir, distance maximale, ou **distance par direction** (02/12 : 4 quarts autour du château, arcs à faire glisser sur un dessin avec les forteresses déjà lues, taux de réussite par quart) |
 | Bérimond | (22/12) **entrer dans l'événement** (camp de départ), puis trois parties avec un interrupteur chacune : **camp** (au choix, **par nombre et niveau** : tentes normales et premium, autres bâtiments, agrandir ; ou **avec mon dessin** : fenêtre « Camp fictif » où l'on pose les bâtiments comme dans le jeu, à la case près, avec « Ranger au mieux » qui emboîte tout pour regrouper la place libre ; passe-temps, **total de rubis** calculé pendant la saisie), **recharge** (château de départ, soldats, soldats pain du départ choisis dans une fenêtre, seuil, passe-temps, rachat des engins en pièces), **attaques** (début de l'événement en haut ou en bas jusqu'à 700 soldats, auxiliaires ; objectif : toujours les mêmes tours, ou « Rubis, puis un nombre de points » avec deux armées ; commandants ; par armée : remplissage automatique, **vague par vague** (grille comme dans le jeu : clic sur une case pour choisir l'engin ou le soldat et sa quantité, copier une vague, ajouter, retirer, cour) ou présélections du jeu, vagues, soldats, engins, cheval). En haut : le camp vu par le bot et ce qu'il fait en ce moment. Le total de rubis affiché est envoyé avec les réglages : si le camp a changé entre-temps et que le vrai prix est plus haut, rien n'est enregistré et le nouveau total s'affiche. Voir `docs/module-berimond.md` |
-| Journal | console du bot, journal tours, journal forteresses ; filtre, suivi automatique. Toutes les lignes `[DEFENSE]` sont en bleu clair (04/12) |
+| Journal | (26/12) un bouton par module, **Tout** et **Problèmes** (erreurs, refus, coupures, modules arrêtés) ; filtre par mot, suivi automatique. Toutes les lignes `[DEFENSE]` sont en bleu clair (04/12) |
 
 Le journal (attaques en or, erreurs en rouge, réservation / priorité en bleu ; étiquettes `TOURS` / `FORT`) est dans la
 page **Journal**. En haut à droite : l'état du bot (**Arrêté**, **Connexion**, **Travaille**, **Pause** quand tu joues dans
@@ -35,6 +35,16 @@ navigateur (`localStorage`, clé `gge-modules`) jusqu'au démarrage réussi, qui
 **Petite fenêtre** (moins de 820 pixels de large, par exemple la moitié de l'écran d'un portable) : le menu passe en haut de la
 page, avec un point de couleur par module (vert : coché ou actif, gris : prêt, orange : à régler ou modifié ; le mot s'affiche au
 survol). Avant, le menu disparaissait et on ne pouvait plus changer de page.
+
+**Sur le téléphone ou en petite fenêtre** (26/12), le menu tient sur une seule ligne qui défile ; la page ouverte y reste visible.
+
+**Une ligne par module** (26/12), en haut du tableau de bord quand le bot tourne : « Tours : 3 commandants en route, retour dans
+4 min », « Événements : l'événement n'a pas commencé »… Elle vient de `activites` dans `captures/bot_etat.json` : chaque module peut
+donner `activite()` (`dehors`, `retour`, `texte`), le lanceur ajoute son prochain passage. Un module arrêté ou pas démarré est en rouge
+ici et dans le menu (**arrêté**, **pas démarré**), avec la raison au-dessus ; un module qui a fini son travail est **terminé**.
+
+**Royaumes repliés** (26/12) dans Tours, Forteresses et Recrutement : seul le résumé se voit à l'ouverture de la page ; un royaume
+qu'on vient de cocher s'ouvre.
 
 Le menu dit où en est chaque module : **coché**, **prêt** (réglé, pas coché), **à régler**, **modifié** (pas enregistré), **actif** (le bot
 s'en occupe en ce moment). Page Événements : l'événement choisi affiche tout de suite ses réglages, sans volet à ouvrir.

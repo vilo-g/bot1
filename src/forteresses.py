@@ -1029,7 +1029,10 @@ class ModuleForteresses(tours.ModuleTours):
         gardes = set(dispo[:min(maximum, dues)])
         vus = tuple(sorted(gardes))
         if vus != self._gardes_vus or (vus and lecture != self._gardes_lecture):
-            if vus and lecture:
+            famille = "reservation-lecture" if vus and lecture else "reservation" if vus else "reservation-levee"
+            if not self._routine_a_dire(famille):
+                pass                                       # 26/12 : la reserve change a chaque commandant qui rentre
+            elif vus and lecture:
                 self._noter("   reservation : commandant(s) %s gardes pour les forteresses pendant la lecture de la carte (%d %% lus) : "
                             "les autres modules prennent leurs autres commandants." % (";".join(str(p) for p in vus),
                                                                                        self.avancement_lecture() or 0))

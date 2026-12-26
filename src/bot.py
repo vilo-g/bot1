@@ -40,6 +40,7 @@ import asyncio
 import collections
 import json
 import os
+import re
 import sys
 import time
 import traceback
@@ -85,6 +86,10 @@ RELANCES_MAX = 6                        # relances automatiques au plus en 1 h (
 RECONNEXIONS_RATEES_MAX = 3             # 10/12 : relance qui echoue alors qu'internet marche : nouvel essai, 3 fois de suite au plus
 ATTENTE_RECONNEXION = 30                # secondes avant ce nouvel essai
 PAUSE_ATTENTE = 2                       # s entre deux tests d'internet pendant la coupure
+
+JOURS_JOURNAL = 7                       # 26/12 : jours gardes dans les journaux (captures/journal_*.txt)
+DATE_JOURNAL = re.compile(rb"\d{4}-\d\d-\d\d$")
+_jour_console = [None]                  # jour de la derniere ligne ecrite
 
 # Pause quand le joueur joue dans la fenetre du jeu (04/12)
 PAUSE_JOUEUR = 60                       # s sans clic ni touche du joueur dans la page du jeu avant la reprise des modules
@@ -838,8 +843,9 @@ def lire_args(argv=None):
     return p.parse_args(argv)
 
 
-async def preparer(args, lire_sync=None, sortie=print, modules=None):
-    """AVANT la connexion : modules choisis, configuration et fichiers de chacun -> [(module python, cfg, ressources)]."""
+async def preparer(args, lire_sync=None, sortie=print, modules=None, rates=None):
+    """AVANT la connexion : modules choisis, configuration et fichiers de chacun -> [(module python, cfg, ressources)].
+    rates (dict) : recoit les modules choisis qui ne peuvent pas demarrer -> raison (interface)."""
     choix = choisir_modules(args, lire_sync, sortie, modules)
     choix = choix + sous_modules(choix, modules)
     table = par_nom(modules)
@@ -857,6 +863,8 @@ async def preparer(args, lire_sync=None, sortie=print, modules=None):
             if len(choix) == 1:
                 raise
             sortie("[%s] MODULE NON DEMARRE : %s" % (m.LANCEUR_ETIQUETTE, ex))   # les autres modules demarrent quand meme
+            if rates is not None:
+                rates[nom] = str(ex)
     if not prets:
         raise ArretModule("Aucun module pret : arret.")
     return prets
@@ -911,6 +919,7 @@ async def demarrer(jeu, prets, args, sortie=print, lire=None):
             module = await m.lanceur_demarrer(jeu, cfg, res, args, partage, sortie_prefixee(m.LANCEUR_ETIQUETTE, sortie), lire)
         except ArretModule as ex:                                # ex. preselection pas debloquee : les autres modules demarrent
             sortie("[%s] MODULE NON DEMARRE : %s" % (m.LANCEUR_ETIQUETTE, ex))
+            partage.non_demarres[m.LANCEUR_NOM] = str(ex)
             partage.commandants.pop(m.LANCEUR_CLE, None)
             continue
         except (tours.T.ErreurCDP, asyncio.TimeoutError):
@@ -922,6 +931,7 @@ async def demarrer(jeu, prets, args, sortie=print, lire=None):
                    % (m.LANCEUR_ETIQUETTE, type(ex).__name__, ex))
             for ligne in texte_erreur(ex):
                 sortie("[%s]   %s" % (m.LANCEUR_ETIQUETTE, ligne))
+            partage.non_demarres[m.LANCEUR_NOM] = "erreur inattendue (%s: %s)" % (type(ex).__name__, ex)
             partage.commandants.pop(m.LANCEUR_CLE, None)
             partage.reservations.pop(m.LANCEUR_CLE, None)
             continue
@@ -982,10 +992,52 @@ async def verifier_armees(entrees, sortie=print):
         e.demander(lambda: e.module.verifier_en_route(armees), None)
 
 
+def alleger_journal(chemin, jours=JOURS_JOURNAL):
+    """26/12 : ne garde que les `jours` derniers jours ecrits dans ce journal (jours ou le bot a tourne). Renvoie les octets enleves."""
+    dates, places, place = [], [], 0
+    with open(chemin, "rb") as f:
+        for ligne in f:
+            d = ligne[:10]
+            if DATE_JOURNAL.match(d) and (not dates or d > dates[-1]):
+                dates.append(d)
+                places.append(place)
+            place += len(ligne)
+        if len(dates) <= jours:
+            return 0
+        debut = places[-jours]
+        f.seek(debut)
+        reste = f.read()
+    tmp = chemin + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(reste)
+    os.replace(tmp, chemin)
+    return debut
+
+
+def alleger_journaux(dossier=None):
+    """Tous les journaux de captures/ (journal_bot.txt, journal_tours.txt...). Un fichier occupe sera allege le lendemain."""
+    dossier, enleve = dossier or tours.DOSSIER_CAPTURES, 0
+    try:
+        noms = os.listdir(dossier)
+    except OSError:
+        return 0
+    for nom in noms:
+        if nom.startswith("journal_") and nom.endswith(".txt"):
+            try:
+                enleve += alleger_journal(os.path.join(dossier, nom))
+            except OSError:
+                pass
+    return enleve
+
+
 def ecrire_console(texte, fichier=None):
     """Affiche ET garde la ligne dans captures/journal_bot.txt (avec l'heure) : l'interface la montre en direct."""
     print(texte)
     try:
+        jour = time.strftime("%Y-%m-%d")
+        if fichier is None and _jour_console[0] != jour:       # 26/12 : au lancement, puis une fois par jour
+            _jour_console[0] = jour
+            alleger_journaux(os.path.dirname(FICHIER_CONSOLE))
         chemin = fichier or FICHIER_CONSOLE
         os.makedirs(os.path.dirname(chemin), exist_ok=True)
         with open(chemin, "a", encoding="utf-8") as f:
@@ -1007,7 +1059,7 @@ def ecrire_etat(etat, fichier=None):
         pass
 
 
-def battement_etat(modules, debut, horloge=time.time, fichier=None, tous_les=3, compteur=None):
+def battement_etat(modules, debut, horloge=time.time, fichier=None, tous_les=3, compteur=None, rates=None):
     """Fonction appelee a chaque tour de l'ordonnanceur : met a jour captures/bot_etat.json (au plus toutes les 3 s)
     et l'historique des sessions (pieces et rubis gagnes)."""
     dernier, connus = [float("-inf")], {}
@@ -1016,6 +1068,13 @@ def battement_etat(modules, debut, horloge=time.time, fichier=None, tous_les=3, 
         """Etat donne par un module ; une erreur chez lui (26/12) : la derniere valeur connue, le bot continue."""
         connus[(e.nom, nom)] = e.demander(getattr(e.module, nom), connus.get((e.nom, nom)))
         return connus[(e.nom, nom)]
+
+    def activite(e, t):
+        """26/12 : ce que fait le module en ce moment : ses commandants partis, ce qu'il attend, son prochain passage."""
+        a = dict(lire(e, "activite") or {}) if hasattr(e.module, "activite") else {}
+        a["prochain"] = e.prochain if e.prochain > t else None
+        a["repos"] = e.repos_jusqua if e.repos_jusqua > t else None
+        return a
 
     def tous(nom, choix):
         res = {e.nom: lire(e, nom) for e in entrees_vues[0] if hasattr(e.module, nom) and choix(e)}
@@ -1054,6 +1113,8 @@ def battement_etat(modules, debut, horloge=time.time, fichier=None, tous_les=3, 
                      "recrutements": {e.nom: e.module.nb_recrutements for e in entrees if hasattr(e.module, "nb_recrutements")},
                      "transferts": {e.nom: e.module.nb_transferts for e in entrees if hasattr(e.module, "nb_transferts")},
                      "defense": {e.nom: [e.module.nb_detectees, e.module.nb_abris] for e in entrees if hasattr(e.module, "nb_abris")},
+                     "activites": {e.nom: activite(e, t) for e in entrees if not e.arrete},
+                     "non_demarres": {**(rates or {}), **(getattr(partage, "non_demarres", None) or {})},
                      "arretes": {e.nom: e.arrete for e in entrees if e.arrete}}, fichier)
     return battre
 
@@ -1244,7 +1305,8 @@ async def principal(args):
     anciennes = []                                   # modules de la connexion precedente (leurs compteurs continuent)
     modules = []
     try:
-        prets = await preparer(args, sortie=sortie)
+        rates = {}
+        prets = await preparer(args, sortie=sortie, rates=rates)
         modules = [m.LANCEUR_NOM for m, _, _ in prets]
         ecrire_etat({"etat": "connexion", "pid": os.getpid(), "modules": modules, "debut": debut, "maj": time.time()})
         eveil.console_sans_selection()                         # un clic dans la fenetre du bot ne le met plus en pause
@@ -1299,7 +1361,7 @@ async def principal(args):
                     entrees = await demarrer(jeu, a_lancer, args, sortie, lire_async)
                     if anciennes:
                         reprendre_compteurs(anciennes, entrees)
-                    battre = battement_etat(modules, debut, compteur=compteur)
+                    battre = battement_etat(modules, debut, compteur=compteur, rates=rates)
                     if entrees:
                         entrees[0].module.partage.signe_de_vie = lambda: battre(entrees)   # aussi pendant un long passage
                     pause = None

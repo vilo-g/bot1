@@ -1650,6 +1650,7 @@ class ModuleCorbeaux(tours.ModuleTours):
                 self._compter(kid, cle)
                 self.libre_a[pos] = self.horloge() + 2 * tt + 15
                 self.royaume_du_commandant[pos] = kid
+                self.partage.module_du_commandant[pos] = self.NOM_MODULE
                 self.en_route[cle] = (pos, self.horloge() + tt)
                 self.engagees[cle] = self.horloge() + tt + self.ATTENTE_APRES_ATTAQUE
                 self.refus_commandant.pop(pos, None)

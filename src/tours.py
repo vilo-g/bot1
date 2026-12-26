@@ -1565,6 +1565,8 @@ class Partage:
         self.reservations = {}
         self.commandants = {}
         self.verrouilles = {}
+        self.module_du_commandant = {}     # 26/12 : commandant -> NOM_MODULE de sa derniere attaque (interface)
+        self.non_demarres = {}             # lanceur (26/12) : module choisi mais pas demarre -> raison
         self.nb_commandants = None         # commandants du joueur, lu au demarrage (None : pas lu)
         self.routeur = None
         self.priorites = {}
@@ -1659,6 +1661,24 @@ class Partage:
         return res
 
 
+# 26/12 : ce que le module attend, pour l'interface (une ligne par module), et les lignes d'attente du journal : ces raisons-la
+# changent sans arret (une ligne par tour libre en plus ou en moins), elles ne sont donc ecrites qu'une fois tous les REDIRE_ROUTINE
+REDIRE_ROUTINE = 900
+ATTENTES = {"commandants": "attend le retour d'un commandant", "gardes": "commandants gardés pour un autre module",
+            "aucune-tour": "aucune tour libre pour l'instant", "tours-libres": "attaque", "forteresses": "attaque",
+            "lecture": "lit la carte", "minuteurs": "lit la carte", "prochaine": "attend la prochaine forteresse",
+            "aucune-forteresse": "aucune forteresse dans la distance choisie",
+            "pause-prioritaire": "laisse passer un module prioritaire"}
+AUTRES_ATTENTES = {"sans-soldats": "attend des soldats", "aucun-soldat": "plus de soldats", "carte-muette": "attend la carte du jeu",
+                   "defense": "château attaqué : attend", "khan_plein": "attend les attaques du Khan",
+                   "khan_credit": "attend une attaque du Khan"}
+
+
+def famille_attente(cle, familles):
+    """"tours-libres-vert 3" -> "tours-libres" (None : pas une de ces familles)."""
+    return next((f for f in familles if cle == f or cle.startswith(f + "-")), None)
+
+
 class ModuleTours:
     CMD_INFO = "adi"               # demande d'infos avant l'attaque : adi (tour) ; abi (forteresse)
     NOM_CIBLE = "tour"             # mot affiche devant les coordonnees de la cible
@@ -1714,6 +1734,8 @@ class ModuleTours:
         self.par_royaume = {}      # royaume -> [attaques lancees, cibles differentes touchees] (tableau de bord, 14/11)
         self.echecs = 0
         self._dernier_msg = ("", 0)
+        self._routine = {}        # famille de messages d'attente -> heure ou elle a ete ecrite (REDIRE_ROUTINE)
+        self.attend_quoi = ""     # ce que le module attend (interface)
         self.cache = {}            # royaume -> {zone: (instant de lecture, {(x, y): entree})} : zones deja lues (les tours ne bougent pas)
         self.cran = {}             # royaume -> nombre de couronnes deja lues
         self.zones_a_reprendre = {}    # 26/12 : (royaume, zone) sans reponse a la lecture de sa couronne -> instant ou la redemander
@@ -1908,9 +1930,37 @@ class ModuleTours:
         t = self.horloge()
         if self.attend_soldats and cle != "aucun-soldat":
             return                                        # 26/12 : deja dit ; ses essais toutes les 10 min n'ecrivent rien
+        famille = famille_attente(cle, ATTENTES)
+        if famille:
+            self.attend_quoi = ATTENTES[famille]
+            if self._routine_a_dire(famille):
+                self.sortie(texte)
+            return
+        self.attend_quoi = AUTRES_ATTENTES.get(famille_attente(cle, AUTRES_ATTENTES), self.attend_quoi)
         if cle != self._dernier_msg[0] or t - self._dernier_msg[1] > redire:
             self.sortie(texte)
             self._dernier_msg = (cle, t)
+
+    def _routine_a_dire(self, famille):
+        """Cette famille de messages n'a pas ete ecrite depuis REDIRE_ROUTINE ? (et la note comme ecrite)"""
+        t = self.horloge()
+        if t - self._routine.get(famille, float("-inf")) < REDIRE_ROUTINE:
+            return False
+        self._routine[famille] = t
+        return True
+
+    def activite(self):
+        """Pour l'interface (bot_etat.json) : {"dehors": commandants partis pour ce module, "retour": heure du 1er retour,
+        "texte": ce que le module attend}. Ne demande rien au jeu."""
+        t = self.horloge()
+        a_moi = {p for p, nom in self.partage.module_du_commandant.items() if nom == self.NOM_MODULE}
+        a_moi |= {pos for pos, _ in self.en_route.values()}
+        retours = [self.libre_a[p] for p in a_moi if self.libre_a.get(p, 0) > t]
+        return {"dehors": len(retours), "retour": min(retours) if retours else None,
+                "texte": self.texte_preparation() or self._texte_pause() or self.attend_quoi}
+
+    def _texte_pause(self):
+        return ""
 
     # ---------------------------------------------------------------- retour des commandants
     def _compter(self, kid, cle):
@@ -2426,6 +2476,7 @@ class ModuleTours:
             # borne haute de securite (aller + retour identiques) ; remplacee par la vraie duree des l'arrivee (message cat)
             self.libre_a[pos] = self.horloge() + 2 * tt + 15
             self.royaume_du_commandant[pos] = kid
+            self.partage.module_du_commandant[pos] = self.NOM_MODULE
             self.en_route[cle] = (pos, self.horloge() + tt)
             if info.get("bilan"):
                 self.bilans[cle] = info["bilan"]

@@ -18,6 +18,7 @@ import argparse
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -53,7 +54,7 @@ DOSSIER_IMAGES = os.path.join(ICI, "images")
 NOMS_UNITES = {215: "Vierge à bouclier", 2069: "Guerrier à arc court relique", 2029: "Guerrier à hache relique",
                6: "Frondeur vétéran", 35: "Lanceur de kunai renégat",
                10: "Horreur mortelle vétéran", 9: "Horreur démoniaque vétéran"}     # noms avec accents pour la page
-VERSION = "2026-12-24-bonus1"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
+VERSION = "2026-12-26-journal1"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
 ETAT_PERIME = 30            # secondes : sans nouvelle du bot depuis plus longtemps, on le considere arrete
 JOURNAUX = {"bot": lambda: bot.FICHIER_CONSOLE, "tours": lambda: tours.FICHIER_JOURNAL,
             "forteresses": lambda: forteresses.FICHIER_JOURNAL}
@@ -799,7 +800,40 @@ def etat_bot(maintenant=None):
     return e
 
 
-def lire_journal(source, pos=-1, max_lignes=400):
+# 26/12 : bouton « Problemes » du journal : erreurs, refus, coupures, modules arretes (pas les refus d'une action faite a la main, ni les delais
+# normaux des forteresses)
+PROBLEME = re.compile(r"REFUS|ERREUR|ATTENTION|ARRET DE CE MODULE|SESSION COUPEE|NON DEMARRE|PERDUE?\b|COUPURE DE|BLOQUEE|refuse|"
+                      r"introuvable|illisible|erreur dans ce passage|n'a pas repondu|a mis plus de|pas de reponse|n'a pas abouti", re.A)
+PAS_UN_PROBLEME = re.compile(r"refuse une demande faite dans la page du jeu|relue lui donne un delai|deja actif aujourd'hui")
+LIGNE_JOURNAL = re.compile(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d  (?:\[([A-Z]+)\] ?)?(.*)$")
+LUS_FILTRES = 8000000                                      # octets relus au plus pour un bouton du journal
+
+
+def filtrer_journal(lignes, filtre):
+    """filtre : "problemes" ou l'etiquette d'un module (TOURS, FORT...). Le detail d'une erreur imprevue suit sa 1re ligne."""
+    if not filtre:
+        return lignes
+    res, suite = [], None
+    for l in lignes:
+        m = LIGNE_JOURNAL.match(l)
+        etiquette, texte = (m.group(1), m.group(2)) if m else (None, l)
+        if filtre != "problemes":
+            if etiquette == filtre:
+                res.append(l)
+            continue
+        if suite is not None and etiquette == suite[0] and texte.startswith("  ") and suite[1] > 0:
+            res.append(l)
+            suite = (etiquette, suite[1] - 1)
+            continue
+        suite = None
+        if PROBLEME.search(texte) and not PAS_UN_PROBLEME.search(texte):
+            res.append(l)
+            if "ERREUR INATTENDUE" in texte:
+                suite = (etiquette, 12)
+    return res
+
+
+def lire_journal(source, pos=-1, max_lignes=400, filtre=""):
     """Lignes ajoutees au journal depuis l'octet `pos` (-1 = les dernieres lignes). Renvoie (nouvelle position, lignes)."""
     chemin = JOURNAUX[source]()
     try:
@@ -807,19 +841,19 @@ def lire_journal(source, pos=-1, max_lignes=400):
     except OSError:
         return 0, []
     if pos < 0 or pos > taille:                       # debut, ou fichier recommence
-        pos = max(0, taille - 120000)
+        pos = max(0, taille - (LUS_FILTRES if filtre else 120000))
         debut = True
     else:
         debut = False
     with open(chemin, "rb") as f:
         f.seek(pos)
-        brut = f.read(min(taille - pos, 2000000))
+        brut = f.read(min(taille - pos, LUS_FILTRES))
     fin = brut.rfind(b"\n") + 1                        # seulement des lignes completes
     texte = brut[:fin].decode("utf-8", errors="replace")
     lignes = texte.splitlines()
     if debut and pos > 0 and lignes:
         lignes = lignes[1:]                            # premiere ligne coupee
-    return pos + fin, lignes[-max_lignes:]
+    return pos + fin, filtrer_journal(lignes, filtre)[-max_lignes:]
 
 
 def arguments_lancement(lanceur):
@@ -1650,7 +1684,10 @@ class Gestionnaire(BaseHTTPRequestHandler):
                 pos = int((q.get("pos") or ["-1"])[0])
             except ValueError:
                 pos = -1
-            pos, lignes = lire_journal(source, pos)
+            filtre = (q.get("filtre") or [""])[0]
+            if filtre and not re.fullmatch(r"problemes|[A-Z]{3,12}", filtre):
+                return self._json(400, {"erreurs": ["Filtre inconnu."]})
+            pos, lignes = lire_journal(source, pos, filtre=filtre)
             return self._json(200, {"pos": pos, "lignes": lignes, "bot": etat_bot()})
         self._json(404, {"erreurs": ["Page inconnue."]})
 

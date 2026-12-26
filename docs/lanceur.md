@@ -530,3 +530,11 @@ Puis l'ajouter à la liste `MODULES` en haut de `src/bot.py` : il apparaît dans
   après être devenue attaquable au milieu d'une série de tours ; la 2e partie 0,4 s après, avec le commandant gardé).
 - Démarrage plus rapide (23/12) : testé en partie simulée seulement (avec aussi la limite du jour, la pause du joueur, des
   réponses perdues et le module forteresses qui s'arrête).
+
+## Un journal qui ne grossit plus (26/12)
+
+- `captures/journal_*.txt` gardent les **7 derniers jours où le bot a tourné** (`JOURS_JOURNAL`). Le ménage se fait au lancement du bot,
+  puis une fois par jour ; si Windows refuse (fichier occupé), il est refait au lancement ou au jour suivant.
+- Les lignes d'attente (tours libres, commandants gardés, prochaine forteresse, réservations…) sont écrites **une fois par quart
+  d'heure au plus** pour chaque raison (`REDIRE_ROUTINE`, `ATTENTES` dans `tours.py`). L'état en direct se lit dans le tableau de bord.
+- Les attaques, les arrivées et les erreurs sont toujours toutes écrites.
