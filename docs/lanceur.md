@@ -231,6 +231,25 @@ adresses seulement (`connexion_auto.DOMAINES_PUB`) ; Chrome les met en attente e
   temps de les renvoyer.
 - Essayé avec un faux jeu (440 parties au hasard, attaques calées sur les retours), pas encore sur le vrai jeu.
 
+## Défense : revue de la mise à l'abri (26/12)
+
+| Problème trouvé | Maintenant |
+|---|---|
+| Aucune attaque connue : la défense ne lisait pas elle-même les messages du jeu. Vue seulement quand un autre module parlait au jeu, jamais avec la défense seule | Lus à chaque passage (3 s) |
+| Attaque déjà en route au lancement : pas forcément vue | Liste des mouvements (`gam`) demandée au lancement, puis toutes les 2 min |
+| Message lu en retard : arrivée de l'attaque calculée trop tard | Heure de réception gardée |
+| Relance du bot : soldats à l'abri oubliés | Gardés dans `captures/etat_canto.json` (`abris`, `attaques`, `muets`), rappelés quand plus rien n'arrive |
+| Rappel (`mcm`) refusé ou sans réponse : abandonné | 6 essais, un toutes les 10 s ; code 108 : déjà rentrés |
+| Envoi (`cds`) sans réponse : pris pour un refus des plumes, soldats jamais rappelés | Reconnu à sa réponse en retard ou dans la liste des mouvements |
+| Allié refusé par le jeu : réessayé sans fin | Un autre membre protégé, 10 min |
+| Avant-poste pris ou déplacé pendant que le bot tourne : ignoré | Ajouté dès qu'une attaque le vise |
+| Aucun commandant libre d'après le bot (retours estimés) : rien n'était envoyé | Les 5 premiers à rentrer sont proposés au jeu |
+| Une erreur imprévue, ou Chrome muet 5 fois, arrêtait la défense | Elle ne s'arrête jamais (`JAMAIS_ARRETE`), nouveau passage 2 s après ; une erreur sur un château ne bloque pas les autres |
+| Long passage d'un autre module | Coupé (`a_couper`) après 10 s d'attente si l'attaque arrive dans moins de 2 min, 1 min sinon |
+
+- **Pas défendu** : les mouvements d'un autre type que l'attaque normale (extraterrestres, siège...) ; écrits une fois dans le journal.
+- Essayé avec un faux jeu (38 cas et 1 800 parties au hasard avec pannes), pas encore sur le vrai jeu.
+
 ## Défense : commandants en cas d'attaque (20/12)
 
 Page Défense, carte « Commandants en cas d'attaque » : une case par monde (vert, sables, glacier, feu) et par avant-poste du

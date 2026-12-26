@@ -234,11 +234,13 @@ class Entree:
         self.arrete_t = None        # heure de cet arret (relance apres une coupure : un module arrete avant n'est pas relance)
         self.urgence_ignoree_jusqua = float("-inf")
         self.lents = 0              # reponses trop lentes de Chrome de suite (voir ordonnancer)
+        self.tenace = bool(getattr(module, "JAMAIS_ARRETE", False))     # 26/12 : defense : aucune erreur ne l'arrete
+        self.erreurs = {}           # texte d'une erreur imprevue -> heure ou elle a ete ecrite
 
     def urgent(self, t):
         """Le module a une attaque a faire TOUT DE SUITE (ex. forteresse attaquable + commandant libre) ?"""
         f = getattr(self.module, "urgence", None)
-        return f is not None and t >= self.urgence_ignoree_jusqua and bool(f())
+        return f is not None and (t >= self.urgence_ignoree_jusqua or self.tenace) and bool(f())
 
 
 def sortie_prefixee(etiquette, sortie=print):
@@ -266,14 +268,16 @@ def texte_erreur(ex):
 
 LENTS_MAX = 5              # Chrome muet 5 passages de suite pour un module : ce module s'arrete
 PAUSE_LENT = 10            # secondes avant de reprendre apres une reponse trop lente de Chrome
+PAUSE_TENACE = 2           # ... et pour la defense (aussi apres une erreur imprevue)
 CHIEN_DE_GARDE = 120                    # secondes : un passage de module plus long est signale
 GRACE_ARRET = 15                        # secondes laissees au passage en cours pour finir quand l'arret est demande
 
 
-async def passage_surveille(e, vivante=None, sortie=print, arret=None, garde=None):
+async def passage_surveille(e, vivante=None, sortie=print, arret=None, garde=None, a_couper=None):
     """Fait passer le module et surveille pendant ce temps. 23/12 : la connexion est verifiee toutes les VERIF_SESSION s (avant :
     une coupure pendant un passage n'etait vue qu'au bout de 2 min) et l'arret demande depuis l'interface laisse GRACE_ARRET s au
-    passage pour finir (avant : jusqu'a 2 min). Passage plus long que CHIEN_DE_GARDE s : dit dans la console."""
+    passage pour finir (avant : jusqu'a 2 min). Passage plus long que CHIEN_DE_GARDE s : dit dans la console.
+    a_couper (26/12) : fonction () -> True si ce passage doit laisser la place tout de suite (la defense attend trop)."""
     garde = garde or CHIEN_DE_GARDE
     tache = asyncio.ensure_future(e.module.cycle())
     debut = dit = verif = time.monotonic()
@@ -288,6 +292,9 @@ async def passage_surveille(e, vivante=None, sortie=print, arret=None, garde=Non
                 arret_vu = arret_vu or t
                 if t - arret_vu >= GRACE_ARRET:
                     return 0                 # l'arret demande est traite tout de suite par la boucle
+            if a_couper is not None and a_couper() and not tache.done():
+                sortie("[%s] passage coupe : une attaque arrive, la defense passe d'abord." % e.etiquette)
+                return 1
             if t - dit >= garde:
                 dit = t
                 sortie("[%s] ATTENTION : ce passage dure depuis %d min sans finir (le bot attend le jeu ?)."
@@ -662,7 +669,8 @@ async def ordonnancer(entrees, horloge=time.time, dormir=asyncio.sleep, vivante=
         if max_attaques:
             e.module.max_attaques = e.module.nb_attaques + (max_attaques - total)      # le module s'arrete pile au total demande
         try:
-            attente = await passage_surveille(e, vivante, sortie, arret)
+            attente = await passage_surveille(e, vivante, sortie, arret, a_couper=next(
+                (x.module.a_couper for x in actives if x is not e and hasattr(x.module, "a_couper")), None))
             e.lents = 0
         except asyncio.TimeoutError:
             # Chrome n'a pas repondu a temps (page du jeu occupee, PC charge) : ce n'est pas un bug du module. On verifie que
@@ -670,7 +678,7 @@ async def ordonnancer(entrees, horloge=time.time, dormir=asyncio.sleep, vivante=
             e.lents += 1
             if vivante is not None and not await vivante():
                 raise ArretModule("SESSION COUPEE : Chrome ne repond plus ou le jeu est deconnecte. Tous les modules s'arretent.")
-            if e.lents >= LENTS_MAX:
+            if e.lents >= LENTS_MAX and not e.tenace:
                 texte = ("Chrome n'a pas repondu a temps %d fois de suite (page du jeu bloquee ?). Recharge la page du jeu "
                          "ou relance le bot." % e.lents)
                 e.arrete, e.arrete_t = texte, horloge()
@@ -678,9 +686,10 @@ async def ordonnancer(entrees, horloge=time.time, dormir=asyncio.sleep, vivante=
                 sortie("")
                 sortie("[%s] ARRET DE CE MODULE : %s" % (e.etiquette, texte))
                 continue
+            repos = PAUSE_TENACE if e.tenace else PAUSE_LENT
             sortie("[%s] Chrome a mis plus de 20 s a repondre (page du jeu occupee ?) ; la connexion est bonne, le module "
-                   "reprend dans %d s." % (e.etiquette, PAUSE_LENT))
-            e.prochain = horloge() + PAUSE_LENT
+                   "reprend dans %d s." % (e.etiquette, repos))
+            e.prochain = horloge() + repos
             continue
         except tours.T.ErreurCDP:
             raise
@@ -693,6 +702,16 @@ async def ordonnancer(entrees, horloge=time.time, dormir=asyncio.sleep, vivante=
                 if ex.args and str(ex.args[0]).startswith("SESSION COUPEE"):
                     raise
                 texte = str(ex)
+            elif e.tenace:
+                # 26/12 : la defense ne s'arrete JAMAIS sur une erreur : ecrite (une fois par heure), et nouveau passage
+                texte = "%s: %s" % (type(ex).__name__, ex)
+                if horloge() - e.erreurs.get(texte, float("-inf")) >= 3600:
+                    e.erreurs[texte] = horloge()
+                    sortie("[%s] ERREUR INATTENDUE (%s), le module continue - envoie ces lignes pour correction :" % (e.etiquette, texte))
+                    for ligne in texte_erreur(ex):
+                        sortie("[%s]   %s" % (e.etiquette, ligne))
+                e.prochain = horloge() + PAUSE_TENACE
+                continue
             else:
                 texte = "ERREUR INATTENDUE (%s: %s) - envoie ces lignes pour correction :" % (type(ex).__name__, ex)
             e.arrete, e.arrete_t = texte, horloge()

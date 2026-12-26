@@ -55,12 +55,14 @@ annonce puis confirmation). Armees du bot : cra (armee partie : AAM.M, SA = chat
 AAM.UM.L.ID = commandant), cat (armee sur la cible, retour : A.M avec D = 1, TA = chateau ou elle rentre, TT = duree du
 retour), mrm (mouvement termine : l'armee est rentree).
 """
+import asyncio
 import datetime
 import json
 import math
 import os
 import sys
 import time
+import traceback
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import combat  # noqa: E402
@@ -102,6 +104,20 @@ REPRISE_SECONDES = 60               # 04/12 : le joueur joue ; une attaque qui a
 REPRISE_MIN, REPRISE_MAX = 10, 600
 SEUIL_ENGINS = 50                   # 06/12 : defaut du nombre d'engins de l'attaque (option engins)
 CONDITIONS_ENGINS = ("ou", "et")
+# 26/12 : revue complete de la mise a l'abri
+MOUVEMENTS_TOUS_LES = 120           # liste de tous les mouvements redemandee au jeu (gam) : une attaque jamais ratee longtemps
+MOUVEMENTS_VITE = 10                # ... quand il manque quelque chose (lancement, envoi reste sans reponse)
+MOUVEMENTS_ATTENTE = 60             # relance : rappel des soldats d'avant seulement quand la liste est lue (1 min au plus)
+CDS_MUET = 600                      # envoi sans reponse du jeu : reconnu s'il est confirme dans les 10 min
+RAPPEL_ESSAIS = 6                   # rappel refuse ou sans reponse : nouveaux essais avant d'abandonner
+RAPPEL_PAUSE = 10                   # secondes entre deux essais de rappel
+CODE_MOUVEMENT_INCONNU = 108        # UNKNOWN_MOVEMENT : ces soldats sont deja rentres
+CIBLE_REFUSEE = 600                 # membre protege refuse par le jeu : un autre pendant 10 min
+CIBLES_ESSAIS = 3                   # membres proteges essayes a la suite
+DERNIER_RECOURS = 5                 # aucun commandant libre d'apres le bot : ceux que le jeu accepterait peut-etre (retours estimes)
+COUPER_PROCHE, COUPER_SECONDES, COUPER_LOIN = 120, 10, 60     # voir ModuleDefense.a_couper
+# attaques d'armees d'autres types (code du jeu) : pas des attaques normales de joueur, seulement ecrites dans le journal
+AUTRES_ATTAQUES = (5, 11, 17, 18, 19, 21, 30, 31, 32, 33, 34)
 
 
 # ---------------------------------------------------------------------- canto programme (10/12, option "canto")
@@ -524,12 +540,18 @@ def lire_armee(cmd, payload):
     if not isinstance(tt, (int, float)) or not isinstance(pt, (int, float)):
         return None
     ta, sa = m.get("TA"), m.get("SA")
-    return {"mid": m["MID"], "lid": _commandant(bloc.get("UM")), "d": m.get("D"), "tt": tt, "pt": pt,
+    return {"mid": m["MID"], "lid": _commandant(bloc.get("UM")), "d": m.get("D"), "tt": tt, "pt": pt, "kid": m.get("KID"),
             "ta": ta if isinstance(ta, list) else [], "sa": sa if isinstance(sa, list) else []}
+
+
+def fin_stationnement(e):
+    """Instant ou des soldats a l'abri jamais rappeles sont rentres : aller + stationnement (12 h si inconnu) + retour."""
+    return e["depart"] + 2 * e["tt"] + e.get("wt", 12) * 3600
 
 
 class ModuleDefense:
     NOM_MODULE = "DEFENSE"
+    JAMAIS_ARRETE = True       # lanceur (26/12) : une erreur ou Chrome muet n'arrete jamais ce module, il reprend tout de suite
 
     def __init__(self, jeu, cfg, chateaux, moi, soldats, partage=None, sortie=print, horloge=time.time, dormir=None,
                  simulation=False):
@@ -562,7 +584,22 @@ class ModuleDefense:
         self.portes_ouvertes = self._portes_relire()     # cid -> [instants] des portes ouvertes par le bot
         self.couverts = set()      # chateaux attaques proteges par une porte deja ouverte
         self.alliance, self.alliance_lue = None, float("-inf")
-        self.recus = []            # messages gam, mrm, cra, cat pas encore lus
+        self.recus = []            # messages gam, mrm, cra, cat, cds, mcm pas encore lus, avec leur heure
+        # 26/12
+        self.mouvements_lus = float("-inf")     # derniere liste complete des mouvements recue (gam demande par ce module)
+        self.mouvements_demandes = float("-inf")
+        self.mouvements_rates = 0
+        self.demarre_a = horloge()
+        self.reprise_abris = False              # soldats a l'abri d'avant une relance : liste des mouvements lue d'abord
+        self.muets = []                         # envois (cds) restes sans reponse : {"cid","lid","pos","x","y","t","wt"}
+        self.mcm_en_cours = None                # rappel demande en ce moment par _rappeler
+        self.cibles_refusees = {}               # (monde, x, y) -> pas avant : membre protege refuse par le jeu
+        self.sdi_muets = {}                     # (monde, x, y) -> infos de soutien restees sans reponse, de suite
+        self.types_vus = set()
+        self.inconnus_notes = set()
+        self.connus = None                      # tous les objets de items.json (soldats et engins)
+        self.erreurs_notees = set()
+        self.presse_depuis = None
         self._copies = set()       # sans ecouteur (tests) : cra/cat deja lus dans la boite du jeu (laisses aux autres modules)
         self.bloques_avant = set()
         self.bloques_canto_avant = set()
@@ -590,8 +627,20 @@ class ModuleDefense:
         self.sortie(texte)
 
     def _ecouter(self, msg):
-        if msg[0] in ("gam", "mrm", "cra", "cat") and msg[1] == 0:
-            self.recus.append((msg[0], msg[2]))
+        if msg[0] in ("gam", "mrm", "cra", "cat", "cds", "mcm") and msg[1] == 0:
+            # 26/12 : l'heure de reception : lue plus tard (long passage d'un autre module), l'attaque paraissait arriver plus tard
+            self.recus.append((msg[0], msg[2], self.horloge()))
+
+    def _erreur(self, ou, ex):
+        """26/12 : erreur imprevue : ecrite en entier une fois, et la defense continue."""
+        cle = (ou, type(ex).__name__, str(ex))
+        if cle in self.erreurs_notees:
+            return
+        self.erreurs_notees.add(cle)
+        self._noter("   ERREUR INATTENDUE (%s, %s: %s), la defense continue - envoie ces lignes pour correction :"
+                    % (ou, type(ex).__name__, ex))
+        for ligne in traceback.format_exc().splitlines()[-6:]:
+            self._noter("     " + ligne)
 
     def _nom_chateau(self, cid):
         c = self.chateaux[cid]
@@ -621,18 +670,81 @@ class ModuleDefense:
                 self._copies = {(m[0], m[2]) for m in reste if m[0] in ("cra", "cat")}
         t = self.horloge()
         while self.recus:
-            cmd, payload = self.recus.pop(0)
-            if cmd == "mrm":
-                self._retiree(T.json_ou_none(payload), t)
-                continue
-            if cmd in ("cra", "cat"):
-                self._armee(cmd, lire_armee(cmd, payload), t)
-                continue
-            mouvements, noms = lire_mouvements(payload)
-            for mv in mouvements:
-                self._mouvement(mv, noms, t)
+            m = self.recus.pop(0)
+            try:
+                self._message(m[0], m[1], m[2] if len(m) > 2 else t)
+            except Exception as ex:                          # un message mal forme ne bloque pas les suivants
+                self._erreur("message %s" % m[0], ex)
         for cle in [k for k, r in self.rentrees.items() if r["arrivee"] < t - 600]:
             del self.rentrees[cle]
+
+    def _message(self, cmd, payload, t):
+        if cmd == "mrm":
+            self._retiree(T.json_ou_none(payload), t)
+        elif cmd in ("cra", "cat"):
+            self._armee(cmd, lire_armee(cmd, payload), t)
+        elif cmd == "cds":
+            a = lire_armee(cmd, payload)
+            if a is not None and self.muets:
+                self._confirme(a["mid"], a["lid"], a["sa"], a["ta"], a["tt"], t)
+        elif cmd == "mcm":
+            a = lire_armee(cmd, payload)                     # reponse en retard, ou rappel fait a la main par le joueur
+            if a is not None and a["mid"] != self.mcm_en_cours and any(e["mid"] == a["mid"] for l in self.envois.values() for e in l):
+                cid = next(c for c, l in self.envois.items() if any(e["mid"] == a["mid"] for e in l))
+                self._noter_retour(cid, t + max(0, a["tt"] - a["pt"]), a["lid"], a["mid"], True)
+        else:
+            mouvements, noms = lire_mouvements(payload)
+            for mv in mouvements:
+                try:
+                    self._mouvement(mv, noms, t)
+                except Exception as ex:
+                    self._erreur("mouvement", ex)
+
+    # ------------------------------------------------------------------ envois sans reponse, liste des mouvements (26/12)
+    def _confirme(self, mid, lid, sa, ta, tt, t):
+        """Un envoi reste sans reponse est en fait bien parti (reponse en retard, ou vu dans la liste des mouvements) : ses
+        soldats sont a l'abri, ils seront rappeles comme les autres. Avant : oublies chez l'allie jusqu'a 12 h."""
+        e = next((x for x in self.muets if x["lid"] == lid and list(ta[1:3]) == [x["x"], x["y"]]
+                  and (len(sa) < 4 or sa[3] == x["cid"])), None)
+        if e is None or any(x["mid"] == mid for l in self.envois.values() for x in l):
+            return
+        self.muets.remove(e)
+        self._parti(e["cid"], e["pos"], mid, tt, e["wt"], e["t"])
+        self._noter("   %s : l'envoi reste sans reponse est bien parti (commandant %d) : ces soldats sont a l'abri."
+                    % (self._nom_chateau(e["cid"]), e["pos"]))
+        self._canto_sauver()
+
+    @staticmethod
+    def _ma_reponse(payload, cid, lid):
+        """Cette reponse cds est-elle celle de l'envoi demande (meme chateau, meme commandant) ?"""
+        a = lire_armee("cds", payload)
+        return a is None or (a["lid"] in (None, lid) and (len(a["sa"]) < 4 or a["sa"][3] == cid))
+
+    def _parti(self, cid, pos, mid, tt, wt, t):
+        self.mids_abri.add(mid)
+        e = {"mid": mid, "depart": t, "tt": tt, "pos": pos, "wt": wt}
+        self.envois.setdefault(cid, []).append(e)
+        self.partage.libre_a[pos] = max(self.partage.libre_a.get(pos, 0), t + 12 * 3600)   # absent pour les autres modules
+
+    async def _lire_mouvements(self):
+        """Liste de tous les mouvements (gam), comme le jeu a la connexion : au lancement (une attaque deja en route n'est plus
+        annoncee : avant, elle pouvait ne jamais etre vue), puis toutes les 2 min, et vite apres un envoi sans reponse."""
+        t = self.horloge()
+        self.muets = [e for e in self.muets if e["t"] + CDS_MUET > t]
+        vite = self.mouvements_lus == float("-inf") or any(e["t"] > self.mouvements_lus for e in self.muets)
+        if t - self.mouvements_demandes < (MOUVEMENTS_TOUS_LES if not vite else MOUVEMENTS_VITE if self.mouvements_rates < 3 else 60):
+            return
+        proche = min((a["arrivee"] - t for a in self._actives(t) if a["arrivee"] > t and a["cid"] not in self.envois), default=None)
+        if not vite and proche is not None and proche < 60:
+            return                                           # une attaque est a traiter : la liste attendra
+        self.mouvements_demandes = t
+        self.mouvements_rates += 1
+        rep = await self._demander("gam", {}, delai=8 if proche is None or proche > 60 else 2)
+        if rep and rep[1] == 0:
+            if not isinstance(getattr(self.jeu, "ecouteurs", None), list):
+                self.recus.append((rep[0], rep[2], self.horloge()))
+                self._absorber()
+            self.mouvements_lus, self.mouvements_rates = self.horloge(), 0
 
     # ------------------------------------------------------------------ armees du bot qui rentrent dans nos chateaux
     def _noter_retour(self, cid, arrivee, lid, mid, sure):
@@ -698,8 +810,26 @@ class ModuleDefense:
             self._noter("ATTAQUE ANNULEE par l'attaquant sur %s (elle arrivait dans %s)." % (self._nom_chateau(a["cid"]),
                                                                                          duree(a["arrivee"] - t)))
 
+    def _nouveau_chateau(self, mv):
+        """26/12 : avant-poste pris ou chateau deplace depuis le lancement : une attaque dessus etait ignoree. Zone de la cible :
+        [type, x, y, identifiant, joueur, ...]."""
+        ta = mv["ta"]
+        c = self.chateaux.get(ta[3])
+        if (len(ta) < 5 or ta[4] != self.moi.get("OID") or ta[0] not in tours.TYPES_CHATEAU
+                or not all(isinstance(v, int) and not isinstance(v, bool) for v in ta[:4]) or ta[3] < 0):
+            return
+        if c is not None:
+            if (c["x"], c["y"]) != (ta[1], ta[2]):
+                c["x"], c["y"] = ta[1], ta[2]
+        elif mv["kid"] in ROYAUMES:
+            self.chateaux[ta[3]] = {"kid": mv["kid"], "id": ta[3], "x": ta[1], "y": ta[2], "type": ta[0]}
+            self._noter("NOUVEAU CHATEAU surveille : %s." % self._nom_chateau(ta[3]))
+
     def _mouvement(self, mv, noms, t):
+        self._nouveau_chateau(mv)
         cid = mv["ta"][3]
+        if self.muets and mv["d"] != 1 and mv["oid"] == self.moi.get("OID") and mv["lid"] is not None and mv["t"] != TYPE_ATTAQUE:
+            self._confirme(mv["mid"], mv["lid"], mv["sa"], mv["ta"], mv["tt"], t)
         if mv["d"] == 1 and cid in self.chateaux and (mv["oid"] is None or mv["oid"] == self.moi.get("OID")):
             self._noter_retour(cid, t + max(0, mv["tt"] - mv["pt"]), mv["lid"], mv["mid"], True)    # une de nos armees rentre
             return
@@ -710,6 +840,11 @@ class ModuleDefense:
                 self._noter_retour(sa[3], t + max(0, mv["tt"] - mv["pt"]) * (1 + RETOUR_ESTIME), mv["lid"], mv["mid"], False)
             return
         if mv["t"] != TYPE_ATTAQUE or cid not in self.chateaux:
+            if (mv["t"] in AUTRES_ATTAQUES and mv["d"] != 1 and cid in self.chateaux and mv["oid"] != self.moi.get("OID")
+                    and mv["oid"] != ATTAQUANT_KHAN and sa[:1] != [ZONE_KHAN] and mv["t"] not in self.types_vus):
+                self.types_vus.add(mv["t"])
+                self._noter("   mouvement de type %s vers %s, pas une attaque normale de joueur : le bot n'y touche pas (dis-le si "
+                            "c'etait une vraie attaque)." % (mv["t"], self._nom_chateau(cid)))
             return
         if mv["oid"] == ATTAQUANT_KHAN or sa[:1] == [ZONE_KHAN]:
             return                                       # attaque du Khan : defendue par le module Khan, pas une attaque de joueur
@@ -783,6 +918,34 @@ class ModuleDefense:
         return res
 
     def urgence(self):
+        try:
+            return self._urgence()
+        except Exception as ex:                              # 26/12 : appele par le lanceur et les autres modules
+            self._erreur("urgence", ex)
+            return False
+
+    def a_couper(self):
+        """26/12, lanceur, pendant le passage d'un AUTRE module : True s'il faut le couper, une attaque attend la defense. Les
+        modules lui laissent la place d'eux-memes entre deux actions ; ceci sert seulement si l'un d'eux tarde : 10 s quand
+        l'attaque arrive dans moins de 2 min, 1 min sinon."""
+        try:
+            self._absorber()
+            t, geres = self.horloge(), self._geres()
+            presses = [min(a["arrivee"] for a in l) - t for cid, l in self._par_chateau(t).items()
+                       if geres(cid) and cid not in self.couverts and self._decision(cid, l, t)[0]]
+        except Exception as ex:
+            self._erreur("a_couper", ex)
+            return False
+        if not presses:
+            self.presse_depuis = None
+            return False
+        self.presse_depuis = self.presse_depuis or t
+        if t - self.presse_depuis < (COUPER_SECONDES if min(presses) <= COUPER_PROCHE else COUPER_LOIN):
+            return False
+        self.presse_depuis = None
+        return True
+
+    def _urgence(self):
         """Une attaque a traiter tout de suite (envoi, porte ou rappel) : les autres modules s'interrompent.
         Pendant l'attente du retour d'une armee : pas d'urgence (les autres royaumes continuent) jusqu'a 2 s de l'envoi."""
         self._absorber()
@@ -869,6 +1032,10 @@ class ModuleDefense:
     def _rappel_du(self, cid, t):
         if cid not in self.envois:
             return False
+        if self.envois[cid] and all(e.get("rappel_a", 0) > t for e in self.envois[cid]):
+            return False                                     # 26/12 : rappel rate : nouvel essai un peu plus tard
+        if self.reprise_abris and self.mouvements_lus == float("-inf") and t - self.demarre_a < MOUVEMENTS_ATTENTE:
+            return False                                     # 26/12 : relance : une attaque est peut-etre encore en route
         k = self.cantos.get(cid)
         if k and k["rappel"] and t < k["fin"]:
             return self._relais_possible(cid, t)         # 19/12 : nouvel horaire : rappel, puis nouvel envoi
@@ -1085,6 +1252,16 @@ class ModuleDefense:
         d = {"fait": [list(x) for x in sorted(self.canto_fait)[-60:]]}        # 14 horaires par jour au plus
         if self.cantos:
             d["cantos"] = {str(c): dict(k, envois=self.envois.get(c, []), retour=self.retours.get(c, 0)) for c, k in self.cantos.items()}
+        # 26/12 : soldats a l'abri d'une vraie attaque et attaques en cours (avant : oublies apres une relance)
+        abris = {str(c): l for c, l in self.envois.items() if l and c not in self.cantos}
+        if abris:
+            d["abris"] = abris
+        attaques = {str(m): dict(a, arrivee=round(a["arrivee"]), vue=round(a["vue"])) for m, a in self.attaques.items()
+                    if not a.get("canto") and a["defendue"]}
+        if attaques:
+            d["attaques"] = attaques
+        if self.muets:
+            d["muets"] = self.muets
         texte = json.dumps(d, sort_keys=True)
         if texte == self.canto_ecrit:
             return
@@ -1139,9 +1316,41 @@ class ModuleDefense:
                 self.abri_ok.add(cid)
                 for e in env:
                     self.partage.libre_a[e["pos"]] = max(self.partage.libre_a.get(e["pos"], 0), e["depart"] + 12 * 3600)
+        self._abris_relire(d, t)
         if self.cantos:
             self._noter("CANTO PROGRAMME en cours repris (%s)." % ", ".join(
                 "%s jusqu'a %s" % (self._nom_chateau(x), hm(k["fin"])) for x, k in self.cantos.items()))
+
+    def _abris_relire(self, d, t):
+        """26/12 : apres une relance : soldats a l'abri d'une vraie attaque (rappeles quand elle est passee) et attaques."""
+        for m, a in (d.get("attaques") if isinstance(d.get("attaques"), dict) else {}).items():
+            try:
+                if a["cid"] in self.chateaux and a["arrivee"] > t - RAPPEL_MAX:
+                    compo = tuple(a["compo"]) if a.get("compo") else None
+                    self.attaques[int(m)] = {"cid": a["cid"], "kid": a["kid"], "arrivee": a["arrivee"], "gs": a.get("gs"),
+                                             "compo": compo, "defendue": True, "vue": a["vue"], "tardive": bool(a.get("tardive")),
+                                             "joueur": False, "reprise": False}
+            except (KeyError, TypeError, ValueError):
+                continue
+        for cle, l in (d.get("abris") if isinstance(d.get("abris"), dict) else {}).items():
+            try:
+                cid = int(cle)
+                env = [e for e in l if isinstance(e["mid"], int) and fin_stationnement(e) > t and isinstance(e["pos"], int)]
+            except (KeyError, TypeError, ValueError):
+                continue
+            if cid not in self.chateaux or not env or cid in self.envois:
+                continue
+            for e in env:
+                e.pop("rappel_a", None)
+                e.pop("essais", None)
+                self.partage.libre_a[e["pos"]] = max(self.partage.libre_a.get(e["pos"], 0), e["depart"] + 12 * 3600)
+            self.envois[cid] = env
+            self.mids_abri.update(e["mid"] for e in env)
+            self.reprise_abris = True
+            self._noter("SOLDATS DEJA A L'ABRI avant la relance (%s) : ils seront rappeles quand plus aucune attaque n'arrive."
+                        % self._nom_chateau(cid))
+        self.muets = [e for e in d.get("muets") or [] if isinstance(e, dict) and e.get("cid") in self.chateaux
+                      and all(k in e for k in ("lid", "pos", "x", "y", "t", "wt")) and e["t"] + CDS_MUET > t]
 
     # ------------------------------------------------------------------ porte : quand, et combien par jour (21/12)
     def _portes_relire(self):
@@ -1233,11 +1442,14 @@ class ModuleDefense:
 
     # ------------------------------------------------------------------ passage
     async def cycle(self):
-        if self.attaques or self.envois:
-            rel = getattr(self.jeu, "relever", None)
-            if rel is not None:
-                await rel()                              # retours d'armees (cat, mrm) vus a temps, meme si rien d'autre ne lit
+        self.presse_depuis = None
+        rel = getattr(self.jeu, "relever", None)
+        if rel is not None:
+            # 26/12 : TOUJOURS. Avant : seulement avec une attaque deja connue ; quand les autres modules attendaient, une nouvelle
+            # attaque n'etait vue qu'a leur prochaine demande au jeu (jamais avec la defense toute seule)
+            await rel()
         self._absorber()
+        await self._lire_mouvements()
         t = self.horloge()
         self._canto(t)                                   # 10/12 : canto programme (demarrage a l'heure, fin)
         par_chateau = self._par_chateau(t)
@@ -1246,25 +1458,17 @@ class ModuleDefense:
         agir = {cid: liste for cid, liste in sorted(par_chateau.items(), key=lambda x: min(a["arrivee"] for a in x[1])) if geres(cid)}
         for cid, liste in agir.items():                  # 21/12 : portes urgentes avant toute autre demande au jeu
             if self.porte_lue.get(cid, float("-inf")) + 70 > t:      # (sinon : deja ouverte a la main ? lu juste apres)
-                await self._porte_si_besoin(cid, liste)
+                await self._protege(cid, self._porte_si_besoin(cid, liste))
         for cid, liste in agir.items():                  # porte deja ouverte jusqu'apres l'attaque : rien a faire, pas de pause
-            (self.couverts.add if await self._porte_couvre(cid, liste) else self.couverts.discard)(cid)
+            (self.couverts.add if await self._protege(cid, self._porte_couvre(cid, liste)) else self.couverts.discard)(cid)
         self._maj_pauses(t)
         for cid, liste in agir.items():
-            premiere = min(a["arrivee"] for a in liste)
-            if cid in self.couverts or await self._porte_si_besoin(cid, liste) and cid in self.couverts:
-                continue
-            envoyer, prefere, attente = self._decision(cid, liste, self.horloge())
-            self._noter_attente(cid, attente)
-            if attente is None:
-                self._noter_attente_commandant(cid, liste)
-            if envoyer:
-                await self._mettre_a_l_abri(cid, max(a["arrivee"] for a in liste), premiere, prefere=prefere)
+            await self._protege(cid, self._defendre(cid, liste), envoi=True)
             for autre, siennes in agir.items():          # ce chateau, et les autres dont l'attaque s'est rapprochee entre-temps
-                await self._porte_si_besoin(autre, siennes)
+                await self._protege(autre, self._porte_si_besoin(autre, siennes))
         for cid in list(self.envois):
             if geres(cid) and self._rappel_du(cid, self.horloge()):
-                await self._rappeler(cid)
+                await self._protege(cid, self._rappeler(cid))
         t = self.horloge()
         self.reprises = {c for c in self.reprises if c in self.envois or any(a["cid"] == c for a in self._actives(t))}
         for mid in [m for m, a in self.attaques.items() if a["arrivee"] + self._marge(a) + 60 < t]:
@@ -1286,9 +1490,35 @@ class ModuleDefense:
         self.couverts &= {a["cid"] for a in self._actives(t)}
         self._canto(t)
         self._maj_pauses(t)
-        if self.cantos:
-            self._canto_sauver()
+        self._canto_sauver()
         return PAUSE_ATTAQUE if (par_chateau or self.envois) else PAUSE_CALME
+
+    async def _defendre(self, cid, liste):
+        if cid in self.couverts or await self._protege(cid, self._porte_si_besoin(cid, liste)) and cid in self.couverts:
+            return
+        premiere = min(a["arrivee"] for a in liste)
+        envoyer, prefere, attente = self._decision(cid, liste, self.horloge())
+        self._noter_attente(cid, attente)
+        if attente is None:
+            self._noter_attente_commandant(cid, liste)
+        if envoyer:
+            await self._mettre_a_l_abri(cid, max(a["arrivee"] for a in liste), premiere, prefere=prefere)
+
+    async def _protege(self, cid, action, envoi=False):
+        """26/12 : une erreur imprevue sur un chateau n'empeche pas de defendre les autres ; ce chateau : nouvel essai (et la porte,
+        si elle est permise). Chrome muet ou perdu : le lanceur s'en occupe."""
+        try:
+            return await action
+        except (asyncio.TimeoutError, T.ErreurCDP, ArretModule):
+            raise
+        except Exception as ex:
+            if T.connexion_fermee(ex):
+                raise
+            self._erreur("chateau", ex)
+            if envoi and cid not in self.vide_a:
+                self._echec(cid, "erreur")
+                self.verif[cid] = self.horloge()
+            return False
 
     def _noter_attente(self, cid, attente):
         """Message (une fois, et quand l'heure prevue change) : le bot attend le retour d'armees avant d'envoyer."""
@@ -1362,9 +1592,10 @@ class ModuleDefense:
             self.alliance, self.alliance_lue = membres, self.horloge()
         return self.alliance or []
 
-    async def protege_le_plus_proche(self, kid, x, y, jusqua=None, valide=ALLIANCE_VALIDE, delai=10):
+    async def protege_le_plus_proche(self, kid, x, y, jusqua=None, valide=ALLIANCE_VALIDE, delai=10, sauf=()):
         """(distance, {"nom", "x", "y", "oid", "fin"}) du chateau le plus proche d'un membre en protection sur ce monde, ou None.
-        jusqua (21/12) : la protection doit durer jusque-la ; aucun membre protege assez longtemps : celui dont elle dure le plus."""
+        jusqua (21/12) : la protection doit durer jusque-la ; aucun membre protege assez longtemps : celui dont elle dure le plus.
+        sauf (26/12) : {(monde, x, y)} refuses par le jeu il y a peu."""
         assez, autres = [], []
         membres, t = await self._lire_alliance(valide, delai), self.horloge()
         for m in membres:
@@ -1374,7 +1605,8 @@ class ModuleDefense:
             if fin <= t:
                 continue
             for e in m.get("AP") or []:
-                if isinstance(e, list) and len(e) >= 4 and e[0] == kid and isinstance(e[2], int) and isinstance(e[3], int):
+                if (isinstance(e, list) and len(e) >= 4 and e[0] == kid and isinstance(e[2], int) and isinstance(e[3], int)
+                        and (kid, e[2], e[3]) not in sauf):
                     c = (math.hypot(e[2] - x, e[3] - y), {"nom": m.get("N") or "?", "x": e[2], "y": e[3], "oid": m.get("OID"), "fin": fin})
                     (assez if jusqua is None or fin >= jusqua else autres).append(c)
         if assez:
@@ -1410,6 +1642,10 @@ class ModuleDefense:
             pos, revenu = pc[0], prefere is not None and pc[1]["ID"] == prefere
             return (presse and not revenu, siens.index(pos) if pos in siens else len(siens), pos in reserves,
                     canto and pos in ailleurs, (pos in modules) + (pos in autres), pos in ailleurs, not revenu, pos)
+        if not libres and not canto:
+            # 26/12 : aucun d'apres le bot, mais certains retours sont estimes (trop tard) : le jeu dit tout de suite s'il est la
+            reste = [(pos, c) for pos, c in enumerate(cmds, 1) if isinstance(c.get("ID"), int) and pos not in pris]
+            return sorted(reste, key=lambda pc: (self.partage.libre_a.get(pc[0], 0), pc[0]))[:DERNIER_RECOURS]
         return sorted(libres, key=ordre)
 
     async def _ouvrir_chateau(self, cid, kid, delai=5):
@@ -1426,7 +1662,33 @@ class ModuleDefense:
         if raison != "infos":
             self.abri_ok.discard(cid)
 
+    def _refusees(self):
+        t = self.horloge()
+        self.cibles_refusees = {k: v for k, v in self.cibles_refusees.items() if v > t}
+        return self.cibles_refusees
+
+    async def _autre_cible(self, cid, p):
+        """26/12 : le jeu refuse ce membre protege : mis de cote 10 min s'il y en a un autre. -> vrai s'il y en a un."""
+        c = self.chateaux[cid]
+        cle = (c["kid"], p["x"], p["y"])
+        if await self.protege_le_plus_proche(c["kid"], c["x"], c["y"], sauf=set(self._refusees()) | {cle}) is None:
+            return False
+        self.cibles_refusees[cle] = self.horloge() + CIBLE_REFUSEE
+        self._noter("   %s (%d,%d) refuse les soldats d'apres le jeu : essai chez un autre membre protege." % (p["nom"], p["x"], p["y"]))
+        return True
+
     async def _mettre_a_l_abri(self, cid, fin_attaque, premiere=None, prefere=None):
+        for _ in range(CIBLES_ESSAIS):
+            res = await self._essayer_l_abri(cid, fin_attaque, premiere, prefere)
+            if res is not None:
+                break
+            if (premiere if premiere is not None else fin_attaque) - self.horloge() <= PORTE_DIRECTE:
+                break
+        self._canto_sauver()                                 # tout de suite : un arret du bot ne doit pas faire oublier ces soldats
+        return bool(res)
+
+    async def _essayer_l_abri(self, cid, fin_attaque, premiere=None, prefere=None):
+        """-> vrai / faux, ou None : membre protege refuse par le jeu, un autre est a essayer tout de suite."""
         c = self.chateaux[cid]
         debut = self.verif[cid] = self.horloge()
         rattrapage = cid in self.vide_a                 # le chateau avait deja ete vide : soldats d'armees rentrees depuis
@@ -1434,7 +1696,11 @@ class ModuleDefense:
         proche = (premiere if premiere is not None else fin_attaque) - debut
         rappel = fin_attaque + attente
         cible = await self.protege_le_plus_proche(c["kid"], c["x"], c["y"], rappel + MARGE_PROTECTION,
-                                                  ALLIANCE_FRAICHE if proche > 60 else ALLIANCE_VALIDE, 10 if proche > 60 else 4)
+                                                  ALLIANCE_FRAICHE if proche > 60 else ALLIANCE_VALIDE, 10 if proche > 60 else 4,
+                                                  sauf=set(self._refusees()))
+        if cible is None and self.cibles_refusees:           # tous refuses : on recommence avec tous
+            self.cibles_refusees.clear()
+            cible = await self.protege_le_plus_proche(c["kid"], c["x"], c["y"], rappel + MARGE_PROTECTION)
         if cible is None:
             if self.echecs.get(cid) != "aucun protege":
                 self._noter("   IMPOSSIBLE : aucun membre de l'alliance en protection au %s." % nom_monde(c["kid"]))
@@ -1456,9 +1722,21 @@ class ModuleDefense:
             self._noter("   le jeu n'a pas donne les infos de soutien (%s) : nouvel essai dans quelques secondes."
                         % ("code %s" % rep[1] if rep else "pas de reponse"))
             self.verif[cid] = self.horloge() - VERIF_SOLDATS + 3
+            cle = (c["kid"], p["x"], p["y"])
+            self.sdi_muets[cle] = self.sdi_muets.get(cle, 0) + 1
+            if self.sdi_muets[cle] >= 2:                     # deux fois de suite : peut-etre ce membre-la
+                self.sdi_muets.pop(cle)
+                if await self._autre_cible(cid, p):
+                    return None
             return False
+        self.sdi_muets.pop((c["kid"], p["x"], p["y"]), None)
         stock = combat.inventaire_depuis_adi((d.get("gui") or {}).get("I") or [])
         tous = [[w, n] for w, n in stock.items() if w in self.soldats and n > 0]
+        nouveaux = {w for w in stock if self.connus and w not in self.connus} - self.inconnus_notes
+        if nouveaux:                                         # 26/12 : unite plus recente que les donnees du jeu : jamais envoyee
+            self.inconnus_notes |= nouveaux
+            self._noter("   ATTENTION : objet(s) inconnu(s) dans %s (%s) : si ce sont des soldats, ils restent au chateau. Donnees du "
+                        "jeu trop anciennes : mets le bot a jour." % (self._nom_chateau(cid), ", ".join(map(str, sorted(nouveaux)))))
         mini = self.cfg.get("min_par_type", MIN_PAR_TYPE)
         miettes = sum(n for _, n in tous if n < mini)
         tous = [[w, n] for w, n in tous if n >= mini]            # les types trop peu nombreux restent (pas de commandant gache)
@@ -1492,20 +1770,35 @@ class ModuleDefense:
         def temps():                                             # secondes avant l'attaque, si la porte peut encore servir
             t = self.horloge()
             return (premiere if premiere is not None else fin_attaque) - t if self._porte_permise(cid, t) else 3600
+        refuses = 0                                              # commandants refuses de suite, avec et sans plumes
         for pos, cmd in libres:
             essais = 0
             while reste and essais < 4 and temps() > 10:         # 21/12 : a 10 s de l'attaque, place a la porte
                 armee = [list(wn) for wn in reste[:TYPES_PAR_COMMANDANT]]   # pas de limite de nombre : 10 types au plus
                 rep = await self._demander("cds", {"SID": cid, "TX": p["x"], "TY": p["y"], "LID": cmd["ID"], "WT": heures, "HBW": -1,
                                                    "BPC": 0, "PTT": ptt, "SD": 0, "A": armee}, delai=max(3, min(10, temps() - 10)))
+                while rep and rep[1] == 0 and not self._ma_reponse(rep[2], cid, cmd["ID"]):
+                    rep = await self.jeu.attendre("cds", max(2, min(8, temps() - 10)))      # 26/12 : reponse en retard d'un envoi d'avant
+                    self._absorber()
                 r = T.json_ou_none(rep[2]) if rep and rep[1] == 0 else None
                 m = ((r or {}).get("A") or {}).get("M") if isinstance(r, dict) else None
-                if isinstance(m, dict) and isinstance(m.get("MID"), int):
+                if not rep or rep[1] == 0 and not (isinstance(m, dict) and isinstance(m.get("MID"), int)):
+                    # 26/12 : pas de reponse : les soldats sont PEUT-ETRE partis (reponse en retard ou perdue). Avant : pris pour un
+                    # refus des plumes, 2e envoi, et le 1er n'etait jamais rappele. Maintenant : chateau relu dans quelques secondes,
+                    # et l'envoi est reconnu a sa reponse en retard ou dans la liste des mouvements.
                     t = self.horloge()
+                    self.muets.append({"cid": cid, "lid": cmd["ID"], "pos": pos, "x": p["x"], "y": p["y"], "t": t, "wt": heures})
+                    self._echec(cid, "pas de reponse")
+                    self.verif[cid] = t if temps() <= 60 or fin_attaque - t <= 60 else t - VERIF_SOLDATS + REESSAI_PROCHE
+                    self._noter("   envoi des soldats de %s : pas de reponse du jeu : je verifie dans %d s s'ils sont partis."
+                                % (self._nom_chateau(cid), REESSAI_PROCHE))
+                    return bool(envoyes)
+                if m is not None:
+                    t = self.horloge()
+                    refuses = 0
                     tt = m.get("TT") if isinstance(m.get("TT"), (int, float)) else 600
-                    self.mids_abri.add(m["MID"])
-                    self.envois.setdefault(cid, []).append({"mid": m["MID"], "depart": t, "tt": tt, "pos": pos})
-                    self.partage.libre_a[pos] = max(self.partage.libre_a.get(pos, 0), t + 12 * 3600)   # absent pour les autres modules
+                    if not any(e["mid"] == m["MID"] for e in self.envois.get(cid, [])):     # (deja note : reponse en retard)
+                        self._parti(cid, pos, m["MID"], tt, heures, t)
                     n = sum(q for _, q in armee)
                     envoyes += n
                     for w, q in armee:
@@ -1530,7 +1823,8 @@ class ModuleDefense:
                     t = self.horloge()
                     attendus = self._commandants_attendus(cid, t)
                     canto = self._canto_seul(cid, t) and pos in attendus
-                    self.partage.libre_a[pos] = self.retour_inconnu[pos] = t + (COMMANDANT_ABSENT if canto else tours.COMMANDANT_PRIS)
+                    if self.partage.libre_a.get(pos, 0) <= t:            # (dernier recours : son retour estime est garde)
+                        self.partage.libre_a[pos] = self.retour_inconnu[pos] = t + (COMMANDANT_ABSENT if canto else tours.COMMANDANT_PRIS)
                     if canto and all(self.partage.libre_a.get(x, 0) > t for x in attendus):     # canto : aucun des siens n'est la
                         self._echec(cid, "commandant")
                         if cid not in self.attente_cmd:
@@ -1551,9 +1845,16 @@ class ModuleDefense:
                     ptt = 0                                        # refuse avec plumes (plus de plumes ?) : sans, plutot que rien
                     self._noter("   envoi avec plumes refuse (%s) : essai sans plumes." % raison)
                 else:
+                    refuses += 1
                     break                                          # ce commandant ne peut pas partir : le suivant
             if not reste:
                 break
+            if refuses >= 2:                                       # 26/12 : deux commandants refuses : c'est peut-etre l'allie
+                if await self._autre_cible(cid, p):
+                    self._echec(cid, raison)
+                    return None
+                if refuses >= 4:
+                    break                                          # inutile d'essayer les 50 : nouvel essai dans quelques secondes
         if envoyes:
             if reste:
                 self._echec(cid, "incomplet")
@@ -1590,15 +1891,29 @@ class ModuleDefense:
         est suivi comme celui d'une armee du bot : une nouvelle attaque sur ce chateau pendant le retour attend les soldats
         (ils repartent ensemble a leur arrivee) au lieu de trouver le chateau vide."""
         t = self.horloge()
-        fin, exact = t, True
-        for e in self.envois.pop(cid, []):
-            reel = None
+        fin, exact = max(t, self.retours.get(cid, 0)), True
+        for e in list(self.envois.get(cid, [])):
+            if e.get("rappel_a", 0) > t:
+                continue
+            if not self._rappel_du(cid, self.horloge()):
+                break                                        # 26/12 : nouvelle attaque vue entre deux rappels : les autres y restent
+            reel = rep = None
             if not self.simulation:
-                rep = await self._demander("mcm", {"MID": e["mid"]})
+                self.mcm_en_cours = e["mid"]
+                try:
+                    rep = await self._demander("mcm", {"MID": e["mid"]})
+                finally:
+                    self.mcm_en_cours = None
+                if e not in self.envois.get(cid, []):        # rentre entre-temps (vu dans les mouvements)
+                    fin = max(fin, self.retours.get(cid, 0))
+                    continue
                 if not rep or rep[1] != 0:
-                    self._noter("   rappel refuse par le jeu (%s) : les soldats rentreront seuls a la fin du stationnement."
-                                % ("code %s" % rep[1] if rep else "pas de reponse"))
-                reel = retour_rappel(T.json_ou_none(rep[2]) if rep and rep[1] == 0 else None)
+                    # 26/12 : nouveaux essais (avant : un seul, et les soldats restaient chez l'allie jusqu'a 12 h)
+                    self._rappel_rate(cid, e, rep)
+                    continue
+                reel = retour_rappel(T.json_ou_none(rep[2]))
+            self.envois[cid].remove(e)
+            t = self.horloge()
             if reel is not None:
                 reste, mid, lid = reel
                 retour = reste + 2
@@ -1607,12 +1922,18 @@ class ModuleDefense:
                 self._noter_retour(cid, t + reste, lid, mid, True)
             else:
                 retour, exact = min(t - e["depart"], e["tt"]) + 30, False
-                if not self.simulation and rep and rep[1] == 0:
+                if not self.simulation:
                     self._noter_retour(cid, t + retour - 30, None, e["mid"], True)
             fin = max(fin, t + retour)
             self.partage.libre_a[e["pos"]] = t + retour
-        self.retours[cid] = fin
+        fin = self.retours[cid] = max(fin, self.retours.get(cid, 0))
+        if self.envois.get(cid):
+            self._canto_sauver()
+            return                                           # il en reste a rappeler : nouvel essai dans quelques secondes
+        self.envois.pop(cid, None)
         k = self.cantos.get(cid)
+        if fin <= t and not (k and k["rappel"]):
+            return                                           # plus rien dehors (deja rentres, ou rappel abandonne)
         if k and k["rappel"]:
             k["rappel"] = False
             if t < k["fin"]:
@@ -1626,6 +1947,37 @@ class ModuleDefense:
         else:
             self._noter("RAPPEL : attaque passee sur %s, soldats rappeles (retour dans %s%s)."
                         % (self._nom_chateau(cid), duree(fin - t), "" if exact else " environ"))
+
+    def _rappel_rate(self, cid, e, rep):
+        """26/12 : rappel refuse ou sans reponse : essaye RAPPEL_ESSAIS fois, puis les soldats rentrent seuls."""
+        t = self.horloge()
+        raison = "code %s" % rep[1] if rep else "pas de reponse"
+        if rep and rep[1] == CODE_MOUVEMENT_INCONNU:
+            self.envois[cid].remove(e)
+            reste = 0
+            if e.get("essais"):                              # un essai d'avant est bien passe, sans reponse : ils sont sur le retour
+                reste = max(0, min(e["demande"] - e["depart"], e["tt"]) - (t - e["demande"]))
+                self._noter_retour(cid, t + reste, None, e["mid"], True)
+                self.retours[cid] = max(self.retours.get(cid, 0), t + reste + 2)
+            self.partage.libre_a[e["pos"]] = t + reste + 2
+            if reste:
+                self._noter("   %s : le rappel etait bien passe : soldats rentres dans %s." % (self._nom_chateau(cid), duree(reste)))
+                return
+            self._noter("   %s : soldats du commandant %d deja rentres d'apres le jeu." % (self._nom_chateau(cid), e["pos"]))
+            return
+        e["essais"] = e.get("essais", 0) + 1
+        e.setdefault("demande", t)
+        if e["essais"] < RAPPEL_ESSAIS:
+            e["rappel_a"] = t + RAPPEL_PAUSE
+            if e["essais"] == 1:
+                self._noter("   rappel des soldats de %s pas passe (%s) : nouvel essai toutes les %d s."
+                            % (self._nom_chateau(cid), raison, RAPPEL_PAUSE))
+            return
+        self.envois[cid].remove(e)
+        self.partage.libre_a[e["pos"]] = max(t, fin_stationnement(e))
+        self._noter("   RAPPEL IMPOSSIBLE (%s, %d essais) : les soldats de %s partis avec le commandant %d rentreront seuls dans %s au "
+                    "plus. Tu peux les rappeler a la main." % (raison, RAPPEL_ESSAIS, self._nom_chateau(cid), e["pos"],
+                                                              duree(max(0, fin_stationnement(e) - t))))
 
     async def _ouvrir_porte(self, cid):
         c = self.chateaux[cid]
@@ -1682,7 +2034,9 @@ def lanceur_config(args, lire=None, sortie=print):
 
 def lanceur_ressources(cfg, sortie=print):
     try:
-        return {"soldats": charger_soldats()}
+        with open(tours.FICHIER_ITEMS, encoding="utf-8") as f:
+            connus = {int(u["wodID"]) for u in json.load(f).get("units", []) if str(u.get("wodID", "")).isdigit()}
+        return {"soldats": charger_soldats(), "connus": connus}
     except (OSError, ValueError) as e:
         raise ArretModule("Module defense : liste des unites illisible (captures/items.json) : %s" % e)
 
@@ -1703,13 +2057,14 @@ async def lire_compte(jeu, essais=2):
 
 
 async def lanceur_demarrer(jeu, cfg, ressources, args, partage, sortie=print, lire=None):
-    chateaux, moi = await lire_compte(jeu)
+    chateaux, moi = await lire_compte(jeu, essais=5)         # 26/12 : 5 essais (2 avant) : sans cette liste, pas de defense
     if not chateaux:
         raise ArretModule("Module defense : liste de tes chateaux illisible.")
     tours.noter_chateaux(chateaux)                          # coordonnees affichees dans l'interface
     if not isinstance(moi.get("AID"), int) or moi["AID"] < 0:
         raise ArretModule("Module defense : tu n'es dans aucune alliance (il faut un membre en protection pour abriter les soldats).")
     module = ModuleDefense(jeu, cfg, chateaux, moi, ressources["soldats"], partage=partage, sortie=sortie, simulation=args.simulation)
+    module.connus = ressources.get("connus")
     sortie("")
     sortie("CHATEAUX SURVEILLES ET ABRI LE PLUS PROCHE (membre de l'alliance en protection) :")
     for c in chateaux:
