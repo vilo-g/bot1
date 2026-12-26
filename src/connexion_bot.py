@@ -115,7 +115,8 @@ SILENCE_ESSAIS = (20, 20)  # secondes laissees pour repondre a chacune
 
 async def jeu_muet(jeu, dormir=asyncio.sleep):
     """26/12 : la connexion est ouverte mais le serveur ne dit plus rien (vu le 23/12) ? -> True si, apres SILENCE_MAX s sans aucun
-    message, deux questions (monnaies du compte, petite zone de carte) restent sans la moindre reponse."""
+    message, deux questions (monnaies du compte, commandants) restent sans la moindre reponse. (Pas la carte : elle ferait sortir le
+    compte du chateau ou un module travaille peut-etre.)"""
     if time.time() - getattr(jeu, "dernier_message", float("inf")) < SILENCE_MAX:
         return False
     await jeu.relever()                               # des messages attendent peut-etre dans la page
@@ -124,7 +125,7 @@ async def jeu_muet(jeu, dormir=asyncio.sleep):
         return False
     for delai in SILENCE_ESSAIS:
         await jeu.envoyer("gcu", {})
-        await jeu.envoyer("gaa", {"KID": 0, "AX1": 0, "AY1": 0, "AX2": 12, "AY2": 12})
+        await jeu.envoyer("gli", {})
         fin = time.time() + delai
         while time.time() < fin:
             await dormir(1)

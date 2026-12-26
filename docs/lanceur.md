@@ -132,13 +132,20 @@ rouvre **celui que la page du jeu affiche** (ton dernier choix de château, ou l
 choisi depuis le lancement), sans que la vue bouge ; console : `le serveur est remis sur le chateau affiche dans le jeu`.
 Pendant la pause, les autres modules n'ouvrent plus de château ; si la défense ou le Khan en ouvrent un, ton château est
 rouvert juste après. À la reprise, les modules rouvrent leurs châteaux eux-mêmes (le module achats aussi, avant d'acheter).
-Un château ouvert dans le jeu par ses coordonnées (avant-poste…) compte aussi comme ton choix.
+Un château ouvert dans le jeu par ses coordonnées (avant-poste…) compte aussi comme ton choix, un camp d'événement aussi.
+Depuis le 26/12, ton château est aussi remis quand le bot a seulement **lu la carte** : d'après le code du jeu, lire la carte fait sortir
+le compte de son château, et ce que tu faisais dans le tien juste après pouvait être refusé. Rien ne s'affiche dans ce cas.
+Si tu ouvres un château pendant que le bot travaille dans le camp de Bérimond, ses travaux ne partent plus (ils iraient dans ton
+château) : il reprend après la pause.
 
 **Refus du serveur.** Quand le serveur refuse une demande faite dans la page du jeu (message d'erreur du jeu), une ligne
 s'ajoute au journal : `JEU : le serveur a refuse une demande faite dans la page du jeu : ssi (code 192) {...}` (la sorte
 de demande, le code d'erreur, le début de la demande). Elle sert à trouver d'où vient une erreur du jeu.
 Depuis le 26/12, pas de ligne pour `spl` et `gui` refusés avec le code 53 (`NOT_IN_OWNED_CASTLE` : la page demande une liste, caserne,
 atelier, hôpital ou soldats, alors que le compte n'est pas dans un de ses châteaux) : le jeu ignore lui-même ce refus, rien n'est perdu.
+Il est aussi évité : si la page demande une de ces listes juste après une lecture de la carte, son château est rouvert juste avant, sans
+que la vue bouge (5 fois en 10 s au plus), jamais pendant qu'un module travaille dans un château. S'il arrive quand même, le château est
+remis entre deux passages et la liste redemandée (une fois par minute au plus). Le jeu seul, sans le bot, le produit aussi parfois.
 
 **Attaques lancées à la main** (pendant la pause ou non) : le bot reconnaît ton attaque (même commandant et même cible
 qu'une attaque envoyée par la page du jeu, réponse acceptée par le serveur). Console :

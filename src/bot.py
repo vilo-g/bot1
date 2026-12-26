@@ -359,7 +359,7 @@ class PauseJoueur:
     """04/12 : le joueur joue dans la fenetre du jeu (clic, toucher, touche, molette dans la page) : les modules s'arretent
     entre deux actions et reprennent PAUSE_JOUEUR s apres son dernier geste ; le Khan continue ; la defense attend aussi,
     sauf pour une attaque qui apparait au dernier moment (option de la defense : le bot reprend la main pour ce chateau).
-      - au debut de la pause, le serveur est remis sur le chateau affiche dans le jeu (le bot ouvre d'autres chateaux :
+      - au debut de la pause, le serveur est remis sur le chateau affiche dans le jeu (le bot ouvre d'autres chateaux, ou lit la carte :
         decorations, recrutement du joueur allaient dans le dernier chateau ouvert par le bot), et de nouveau apres un
         passage de la defense ou du Khan qui en a ouvert un autre ;
       - une attaque lancee a la main (pendant la pause ou non) est reconnue : son commandant n'est plus pris par le bot
@@ -381,6 +381,7 @@ class PauseJoueur:
         self.manuels = {}                # (royaume, x, y) -> numero du commandant envoye a la main (son retour : message cat)
         self.soutiens = {}               # mouvement (MID) d'un soutien envoye a la main -> numero de son commandant (rappel)
         self.rouverts = 0                # chateau du jeu rouvert pendant cette pause (dit une seule fois)
+        self.remettre_apres = float("-inf")
         partage.pause_joueur = self.en_pause
         partage.fin_pause = lambda: self.fin_prevue() if self.active else None
         partage.delai_pause = delai
@@ -435,25 +436,36 @@ class PauseJoueur:
                         % (duree(self.duree), duree(self.horloge() - self.debut)))
         if getattr(self.jeu, "envois_joueur", None):
             await self.traiter_envois(entrees)
-        self._noter_refus()
+        await self._noter_refus()
         return self.active
 
     # 26/12 : refus que le jeu ignore lui-meme, sans rien afficher : la page demande une liste (spl : caserne, atelier, hopital ;
     # gui : soldats) alors que, pour le serveur, le compte n'est pas dans un de ses chateaux (53). Rien de perdu : pas de ligne.
+    # La page l'evite elle-meme apres une lecture de la carte (test_envoi.JS_TROUVER) ; s'il arrive quand meme, le chateau affiche
+    # est rouvert ici, entre deux passages, et la liste redemandee : une fois toutes les REMETTRE s au plus.
     REFUS_SANS_GRAVITE = (("spl", 53), ("gui", 53))
+    REMETTRE = 60
 
-    def _noter_refus(self):
+    async def _noter_refus(self):
         """04/12 : une demande faite dans la page du jeu a ete refusee par le serveur (ex. message d'erreur du jeu) : une ligne
         dans le journal, pour savoir quelle demande et quel code (aide a corriger), sauf REFUS_SANS_GRAVITE."""
         refus = getattr(self.jeu, "refus_jeu", None)
         if not refus:
             return
+        listes = False
         for x in list(refus):
             if (x.get("c"), x.get("code")) in self.REFUS_SANS_GRAVITE:
+                listes = True
                 continue
             self.sortie("   JEU : le serveur a refuse une demande faite dans la page du jeu : %s (code %s) %s"
                         % (x.get("c"), x.get("code"), str(x.get("d") or "")[:160]))
         del refus[:]
+        if listes and self.horloge() >= self.remettre_apres:
+            self.remettre_apres = self.horloge() + self.REMETTRE
+            try:
+                await self.jeu.remettre_chateau()
+            except asyncio.TimeoutError:
+                pass
 
     async def apres_passage(self, e):
         """Pendant la pause, le Khan ou la defense (attaque au dernier moment) ont pu ouvrir un autre chateau : on rouvre celui
@@ -466,8 +478,8 @@ class PauseJoueur:
             r = await self.jeu.rouvrir_chateau_du_joueur()
         except asyncio.TimeoutError:
             r = {"ok": False, "kid": None, "defaut": False}
-        if r is None:
-            return                                         # le bot n'a pas ouvert d'autre chateau : rien a faire
+        if r is None or r.get("carte") and r.get("ok"):
+            return                                         # le bot n'a pas ouvert d'autre chateau (carte lue : remis sans le dire)
         quoi = "ton chateau principal" if r.get("defaut") else "le chateau affiche dans le jeu"
         if r.get("kid") in tours.ROYAUMES:
             quoi += " (%s)" % tours.ROYAUMES[r["kid"]]

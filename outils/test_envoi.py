@@ -403,6 +403,42 @@ function(motif) {
   }
   if (!s.__ggeHooked) {
     s.__ggeHooked = true;
+    const orig = s.send.bind(s);
+    globalThis.__ggeSendOrig = orig;
+    // 26/12 : pour le serveur, lire la carte (gaa) fait sortir le compte de son chateau. La page affiche toujours ce chateau : les
+    // listes qu'elle demandait ensuite (spl : caserne, atelier, hopital ; gui : soldats) etaient refusees (53). Le chateau affiche
+    // est maintenant rouvert juste avant la demande. Sa reponse n'est donnee ni au jeu (il l'affiche deja) ni au bot (un module
+    // attend peut-etre celle d'un autre chateau). __ggeOu = ou est le compte pour le serveur : 'page' (chateau affiche), 'bot'
+    // (chateau ouvert par le bot : un module y travaille peut-etre, on n'y touche JAMAIS ici), 'carte' (lue par le bot),
+    // 'cartePage' (lue par la page).
+    const listes = {};                        // listes demandees par la page, pas encore recues : {demande: {t: heure, non: refusee}}
+    const bilan = globalThis.__ggeListes = {remis: 0, refus: 0};       // (pour verifier : rien ne s'en sert)
+    let tri = false, faits = [];              // tri : le filtre des reponses ci-dessous est en place
+    const redemander = () => {
+      for (const m of Object.keys(listes)) {
+        if (!listes[m].non || Date.now() - listes[m].t > 60000) continue;
+        listes[m] = {t: Date.now(), non: false};
+        orig(m);
+      }
+    };
+    const remettre = () => {
+      const t = Date.now();
+      faits = faits.filter(x => t - x < 10000);              // 5 fois en 10 s au plus
+      if (!tri || !globalThis.__ggeJcaClient || faits.length >= 5) return false;            // (chateau affiche inconnu : rien)
+      faits.push(t);
+      globalThis.__ggeAttendre('jaa', 'page');
+      globalThis.__ggeJcaBot = 0;
+      globalThis.__ggeOu = 'page';
+      bilan.remis++;
+      orig(globalThis.__ggeJcaClient);
+      return true;
+    };
+    // pour le bot, entre deux passages (Jeu.remettre_chateau) : une liste a quand meme ete refusee, elle est redemandee
+    globalThis.__ggeRemettre = () => {
+      if (!Object.keys(listes).some(m => listes[m].non) || !remettre()) return false;
+      redemander();
+      return true;
+    };
     // 04/12 : le jeu ne voit pas les reponses aux demandes du BOT (infos d'attaque adi/abi : une fenetre d'attaque s'ouvrait
     // a chaque attaque du bot ; chateau ouvert jaa : la vue sautait au chateau du bot). Le bot les lit quand meme (ecouteur
     // ci-dessous). Les reponses aux demandes du joueur passent normalement.
@@ -428,7 +464,9 @@ function(motif) {
             const t = Date.now();
             while (f.length && t - f[0].t > 20000) f.shift();
             const e = f.shift();
+            if (e && e.qui === 'page') { ev.__ggePage = true; redemander(); return; }      // chateau rouvert par remettre()
             if (e && e.qui === 'bot') { globalThis.__ggeCachees = (globalThis.__ggeCachees || 0) + 1; return; }
+            if (e && m[1] === 'jaa') ev.__ggeJoueur = true;
           }
           // 22/12 (Berimond) : constructions faites par le bot dans SON chateau ouvert : le jeu, qui en affiche un autre, les
           // dessinerait au mauvais endroit. Des que le chateau du joueur est rouvert (JS_ROUVRIR), tout passe normalement.
@@ -443,22 +481,34 @@ function(motif) {
         s.binaryType = 'arraybuffer';
         desc.set.call(s, filtre);
         Object.defineProperty(s, 'onmessage', {configurable: true, get() { return client; }, set(f) { client = f; }});
+        tri = true;
       }
     } catch (e) {}
     s.addEventListener('close', ev => {        // 30/11 : comment le socket du jeu s'est ferme (coupure ou fermeture par le jeu)
       try { globalThis.__ggeFerme = {t: Date.now(), code: ev.code, raison: String(ev.reason || '').slice(0, 80), propre: !!ev.wasClean, enLigne: navigator.onLine}; } catch (e) {}
     });
     s.addEventListener('message', async ev => {
+      if (ev.__ggePage) return;
       let d = ev.data;
       try {
         if (typeof d !== 'string') {
           d = (d instanceof Blob) ? await d.text() : new TextDecoder().decode(d);
         }
       } catch (e) { d = ''; }
+      // 26/12 : chateau ouvert par le joueur dans la page : un module qui ouvre le sien au meme moment le prenait pour sa reponse
+      if (ev.__ggeJoueur) d = d.replace('%xt%jaa%', '%xt%jaj%');
       const ml = d.match(/^%xt%lli%1%(-?\\d+)%/);
       if (ml) { globalThis.__ggeLli = ml[1]; if (ml[1] === '0') globalThis.__ggeLogin = true; }
       try {                                   // 04/12 : demande faite dans la page du jeu refusee par le serveur (journal)
         const me = d.match(/^%xt%([a-z]{3})%1%(-?\\d+)%/);
+        if (me && (me[1] === 'spl' || me[1] === 'gui')) {
+          if (me[2] === '53') bilan.refus++;
+          for (const m of Object.keys(listes)) {
+            if (!m.includes('%' + me[1] + '%1%')) continue;
+            if (me[2] === '0') delete listes[m];
+            else if (me[2] === '53') listes[m].non = true;
+          }
+        }
         const dj = me && me[2] !== '0' && globalThis.__ggeDemJeu ? globalThis.__ggeDemJeu[me[1]] : null;
         if (dj && Date.now() - dj.t < 30000) {
           delete globalThis.__ggeDemJeu[me[1]];
@@ -470,17 +520,22 @@ function(motif) {
       globalThis.__ggeInbox.push(d);
       if (globalThis.__ggeInbox.length > 2000) globalThis.__ggeInbox.splice(0, 1000);
     });
-    const orig = s.send.bind(s);
-    globalThis.__ggeSendOrig = orig;
     s.send = function(d) {
       try {
         if (typeof d === 'string') {
           const m = d.match(/^%xt%([^%]+)%/);
           if (m && !/^%xt%[^%]+%(lli|vck|core_)/.test(d)) globalThis.__ggeZone = m[1];
           if (/^%xt%[^%]+%(nch|gdi|gbl|gaa|adi|gbd)%/.test(d)) globalThis.__ggeLogin = true;
-          const mr = d.match(/^%xt%[^%]+%(adi|abi|aci|jca|jaa)%1%/);   // jaa : chateau ouvert par ses coordonnees (avant-poste...)
-          if (mr && globalThis.__ggeAttendre) globalThis.__ggeAttendre(mr[1] === 'jca' ? 'jaa' : mr[1], 'client');
-          if (mr && (mr[1] === 'jca' || mr[1] === 'jaa')) { globalThis.__ggeJcaClient = d; globalThis.__ggeJcaClientT = Date.now(); }   // chateau affiche
+          // jaa : chateau ouvert par ses coordonnees (avant-poste...) ; jea (26/12) : camp d'un evenement ; reponse jaa pour les trois
+          const mr = d.match(/^%xt%[^%]+%(adi|abi|aci|jca|jaa|jea)%1%/);
+          const ouvre = mr && mr[1][0] === 'j';
+          if (mr && globalThis.__ggeAttendre) globalThis.__ggeAttendre(ouvre ? 'jaa' : mr[1], 'client');
+          if (ouvre) { globalThis.__ggeJcaClient = d; globalThis.__ggeJcaClientT = Date.now(); globalThis.__ggeOu = 'page'; }   // chateau affiche
+          if (/^%xt%[^%]+%(gaa|laa)%1%/.test(d) && globalThis.__ggeOu !== 'bot') globalThis.__ggeOu = 'cartePage';
+          if (/^%xt%[^%]+%(spl|gui)%1%/.test(d)) {
+            listes[d] = {t: Date.now(), non: false};
+            if (globalThis.__ggeOu === 'carte' || globalThis.__ggeOu === 'cartePage') remettre();
+          }
           try {                                 // 04/12 : derniere demande de chaque sorte faite par la page (refus -> journal)
             const mc = d.match(/^%xt%[^%]+%([a-z]{3})%1%(.*)%$/s);
             if (mc && mc[1] !== 'pin') (globalThis.__ggeDemJeu = globalThis.__ggeDemJeu || {})[mc[1]] = {t: Date.now(), d: mc[2].slice(0, 160)};
@@ -521,7 +576,14 @@ function(motif) {
 # d'attaque a chaque attaque du bot (adi tours, abi forteresses, aci Berimond) et sa vue saute au chateau ouvert par le bot
 # (jca : par son numero ; jaa : par ses coordonnees, camp de Berimond ; reponse jaa dans les deux cas)
 REPONSE_CACHEE = {"adi": "adi", "abi": "abi", "aci": "aci", "jca": "jaa", "jaa": "jaa"}
-OUVRE_CHATEAU = ("jca", "jaa")
+# Demandes du bot qui changent la place du compte pour le serveur -> ce que la page en retient (__ggeOu : voir JS_TROUVER). 26/12 : lire la
+# carte aussi : le compte n'est plus dans aucun chateau.
+CHANGE_DE_PLACE = {"jca": "globalThis.__ggeJcaBot=Date.now();globalThis.__ggeOu='bot';",
+                   "jaa": "globalThis.__ggeJcaBot=Date.now();globalThis.__ggeOu='bot';",
+                   "gaa": "if(globalThis.__ggeOu!=='cartePage')globalThis.__ggeOu='carte';"}
+# Travaux dans le chateau ouvert, dont le message ne dit pas lequel (le bot : camp de Berimond). 26/12 : si le joueur vient d'en ouvrir un
+# autre dans la page, ils iraient dans le sien : pas envoyes, et le module recoit le refus que le serveur donnerait (53).
+DANS_LE_CHATEAU = ("ebe", "ebu", "eup", "eud", "emo", "fco", "msb", "etc")
 DUREE_CRA_JOUEUR = 60      # s : une reponse cra est rapprochee d'une attaque lancee a la main dans le jeu pendant ce delai
 
 JS_RELEVER = ("(()=>{const a=globalThis.__ggeInbox||[];globalThis.__ggeInbox=[];const c=globalThis.__ggeCraJ||[];"
@@ -530,14 +592,17 @@ JS_RELEVER = ("(()=>{const a=globalThis.__ggeInbox||[];globalThis.__ggeInbox=[];
 
 # Rouvre le chateau affiche dans la page du jeu si le bot en a ouvert un autre depuis (reponse cachee au jeu, qui l'affiche
 # deja). Aucun chateau choisi dans la page depuis que le bot l'ecoute : chateau principal (celui de la connexion).
+# 26/12 : aussi si le bot a seulement lu la carte (compte dans aucun chateau : ce que le joueur ferait dans le sien serait refuse).
 JS_ROUVRIR = """(()=>{
-  if (!((globalThis.__ggeJcaBot||0) > (globalThis.__ggeJcaClientT||0))) return null;
+  const autre = (globalThis.__ggeJcaBot||0) > (globalThis.__ggeJcaClientT||0);
+  if (!autre && !(globalThis.__ggeOu === 'carte' && globalThis.__ggeJcaClient)) return null;
   let m = globalThis.__ggeJcaClient, defaut = false;
   if (!m) { m = '%xt%' + (globalThis.__ggeZone||'') + '%jca%1%{"CID":-1,"KID":0}%'; defaut = true; }
   if (globalThis.__ggeAttendre) globalThis.__ggeAttendre('jaa', 'bot');
   globalThis.__ggeJcaBot = 0;
+  globalThis.__ggeOu = 'page';
   (globalThis.__ggeSendOrig||globalThis.__ggeSock.send.bind(globalThis.__ggeSock))(m);
-  return {m: m, defaut: defaut};
+  return {m: m, defaut: defaut, carte: !autre};
 })()"""
 
 
@@ -567,8 +632,8 @@ class Jeu:
         self.places = None           # {"equipement": (libres, total), "gemmes": (libres, total)} ; None = pas donne par le jeu
         self.dernier_message = time.time()   # 26/12 : heure du dernier message du jeu (connexion ouverte mais jeu muet : voir src/bot.py)
         self._trames_lues = 0
-        self.nb_jca = 0              # change a chaque chateau ouvert par le bot ou rouvert pour le joueur : un module qui croit
-                                     # "son" chateau encore ouvert (achats) le rouvre si ce nombre a change
+        self.nb_jca = 0              # change a chaque chateau ouvert par le bot ou rouvert pour le joueur, et a chaque carte lue
+                                     # (26/12) : un module qui croit "son" chateau encore ouvert (achats) le rouvre s'il a change
 
     def monnaie(self, cle):
         """Stock d'une monnaie du compte ; None = le jeu ne l'a pas encore donne."""
@@ -814,8 +879,9 @@ class Jeu:
     async def rouvrir_chateau_du_joueur(self, attente=5):
         """04/12 : le serveur garde UN chateau ouvert pour le compte, le dernier demande (jca), par le bot ou par le jeu. Si le
         bot en a ouvert un autre depuis le dernier choix fait dans la page, on rouvre celui que la page affiche : ce que le
-        joueur y fait (decorations, recrutement...) va bien dans ce chateau. -> None (rien a faire) ou
-        {"kid", "cid", "defaut" (chateau principal : aucun choix vu dans la page), "ok" (le serveur a repondu)}."""
+        joueur y fait (decorations, recrutement...) va bien dans ce chateau. 26/12 : aussi si le bot a lu la carte depuis.
+        -> None (rien a faire) ou {"kid", "cid", "defaut" (chateau principal : aucun choix vu dans la page), "ok" (le serveur a
+        repondu), "carte" (le bot avait seulement lu la carte)}."""
         await self.relever()
         self.recus[:] = [m for m in self.recus if m[0] != "jaa"]       # une ancienne reponse ne compte pas
         r = await self._eval(JS_ROUVRIR)
@@ -823,11 +889,21 @@ class Jeu:
         if not isinstance(v, dict) or not isinstance(v.get("m"), str):
             return None
         self.nb_jca += 1
-        m = re.match(r"^%xt%[^%]*%(?:jca|jaa)%1%(.*)%$", v["m"], re.S)
+        m = re.match(r"^%xt%[^%]*%(?:jca|jaa|jea)%1%(.*)%$", v["m"], re.S)
         d = json_ou_none(m.group(1)) if m else None
         rep = await self.attendre("jaa", attente)
         return {"kid": d.get("KID") if isinstance(d, dict) else None, "cid": d.get("CID") if isinstance(d, dict) else None,
-                "defaut": bool(v.get("defaut")), "ok": bool(rep and rep[1] == 0)}
+                "defaut": bool(v.get("defaut")), "ok": bool(rep and rep[1] == 0), "carte": bool(v.get("carte"))}
+
+    async def remettre_chateau(self):
+        """26/12 : une liste demandee par la page a quand meme ete refusee (53) : le chateau affiche est rouvert et la liste
+        redemandee juste derriere, sans attendre. A appeler seulement entre deux passages (aucun module dans un chateau).
+        -> True si c'est parti (False : liste recue entre-temps, ou chateau affiche inconnu)."""
+        r = await self._eval("!!(globalThis.__ggeRemettre&&globalThis.__ggeRemettre())")
+        if r.get("result", {}).get("value") is not True:
+            return False
+        self.nb_jca += 1
+        return True
 
     async def cra_sortants(self):
         r = await self._eval("(()=>{const a=globalThis.__ggeCra||[];globalThis.__ggeCra=[];return a;})()")
@@ -852,17 +928,21 @@ class Jeu:
         corps = json.dumps(donnees, separators=(",", ":")) if donnees is not None else ""
         msg = "%%xt%%%s%%%s%%1%%%s%%" % (self.zone, commande, corps)
         envoi = "(globalThis.__ggeSendOrig||globalThis.__ggeSock.send.bind(globalThis.__ggeSock))(%s)" % json.dumps(msg)
-        if commande in OUVRE_CHATEAU:
+        place = CHANGE_DE_PLACE.get(commande, "")
+        if place:
             self.nb_jca += 1
         cachee = REPONSE_CACHEE.get(commande) if self.cacher_reponses else None
-        if cachee or commande in OUVRE_CHATEAU:
-            # 04/12 : la reponse sera cachee au jeu ; jca : la page sait que le bot a ouvert un autre chateau que le sien
+        if cachee or place:
+            # 04/12 : la reponse sera cachee au jeu ; la page sait aussi ou est maintenant le compte
             envoi = "(()=>{%s%sreturn %s;})()" % (
-                "if(globalThis.__ggeAttendre)globalThis.__ggeAttendre(%s,'bot');" % json.dumps(cachee) if cachee else "",
-                "globalThis.__ggeJcaBot=Date.now();" if commande in OUVRE_CHATEAU else "", envoi)
+                "if(globalThis.__ggeAttendre)globalThis.__ggeAttendre(%s,'bot');" % json.dumps(cachee) if cachee else "", place, envoi)
+        if commande in DANS_LE_CHATEAU:
+            envoi = "(()=>{if((globalThis.__ggeOu||'bot')!=='bot')return 'ailleurs';%s;return null;})()" % envoi
         r = await self._eval(envoi)
         if r.get("exceptionDetails"):
             raise ErreurCDP("envoi refuse : %s" % r["exceptionDetails"].get("text"))
+        if commande in DANS_LE_CHATEAU and r.get("result", {}).get("value") == "ailleurs":
+            self.recus.append((commande, 53, ""))
         return msg
 
     async def attendre(self, commandes, timeout=15):
