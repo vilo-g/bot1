@@ -243,12 +243,19 @@ adresses seulement (`connexion_auto.DOMAINES_PUB`) ; Chrome les met en attente e
 | Envoi (`cds`) sans réponse : pris pour un refus des plumes, soldats jamais rappelés | Reconnu à sa réponse en retard ou dans la liste des mouvements |
 | Allié refusé par le jeu : réessayé sans fin | Un autre membre protégé, 10 min |
 | Avant-poste pris ou déplacé pendant que le bot tourne : ignoré | Ajouté dès qu'une attaque le vise |
-| Aucun commandant libre d'après le bot (retours estimés) : rien n'était envoyé | Les 5 premiers à rentrer sont proposés au jeu |
+| Aucun commandant libre d'après le bot (retours estimés) : rien n'était envoyé | Commandant VIP gratuit, puis les 5 premiers à rentrer sont proposés au jeu |
 | Une erreur imprévue, ou Chrome muet 5 fois, arrêtait la défense | Elle ne s'arrête jamais (`JAMAIS_ARRETE`), nouveau passage 2 s après ; une erreur sur un château ne bloque pas les autres |
 | Long passage d'un autre module | Coupé (`a_couper`) après 10 s d'attente si l'attaque arrive dans moins de 2 min, 1 min sinon |
 
+- **Aucun membre en protection sur ce monde** : les soldats partent chez le membre **le plus proche qui ne se fait pas attaquer**
+  (attaques sur les alliés données par `gam`, relu juste avant). Pendant qu'ils y sont, s'il se fait attaquer : rappel (`ALLIE
+  ATTAQUE`), puis renvoi chez un autre si une attaque arrive encore ici. Rappel tout de suite s'ils ont le temps de repartir ou si
+  l'attaque passe pendant leur retour, sinon 20 s avant l'attaque chez l'allié. Vaut aussi pour le canto programmé.
+- **Aucun commandant libre** (ou pas assez) : commandant VIP (`LID` -14, `BPC` 0), 10 types de soldats chacun, seulement tant qu'il en
+  reste de **gratuits** (demande `vip` : points `VP`, temps `VRS`, déjà utilisés `UPG` ; 25 par jour au niveau 5, VIP actif). Jamais
+  acheté avec des rubis (125 dans le code du jeu). Pas de réponse claire du jeu : pas utilisé.
 - **Pas défendu** : les mouvements d'un autre type que l'attaque normale (extraterrestres, siège...) ; écrits une fois dans le journal.
-- Essayé avec un faux jeu (38 cas et 1 800 parties au hasard avec pannes), pas encore sur le vrai jeu.
+- Essayé avec un faux jeu (48 cas et 1 800 parties au hasard avec pannes), pas encore sur le vrai jeu.
 
 ## Défense : commandants en cas d'attaque (20/12)
 
