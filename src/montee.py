@@ -64,6 +64,7 @@ BLOCAGE_MAX = 30 * 3600    # blocage plus long : temps anormal, pas de passe-tem
 PERTES_MAX = 3             # defaites de suite -> pause (armee trop faible ?)
 SANS_HAUSSE_MAX = 5        # combats de suite sans victoire comptee alors que la tour s'est bloquee -> arret (niveau max ?)
 REFUS_MAX = 5              # attaques refusees de suite -> pause
+PAUSE_PASSES = 60          # s : passe-temps refuses alors qu'il en reste : nouvel essai (PAUSE_PROBLEME au 3e de suite)
 PAUSE_PROBLEME = 600       # pause apres un probleme (plus de passe-temps, defaites, refus)
 FENETRE_RETOUR = 30        # salve en cours : un commandant qui revient dans les 30 s la rejoint (sinon la salve est close)
 COMMANDANT_REFUSE = tours.COMMANDANT_REFUSE
@@ -223,7 +224,8 @@ class ModuleMontee(tours.ModuleTours):
         self.espacement = ESPACEMENT
         self.tt = {}                 # commandant -> trajet aller observe (s)
         self.stock = {}              # passe-temps -> stock (message sce du jeu)
-        self.passes_vides = set()
+        self.passes_ecartes = {}     # 26/12 : passe-temps refuse -> pas reessaye avant cet instant (le stock, lui, vient du jeu)
+        self.sauts_rates = 0         # sauts de suite arretes par des refus
         self.utilises = {c: 0 for c in PASSES}
         self.victoires_gagnees = 0
         self.pertes = self.sans_hausse = self.refus_de_suite = 0
@@ -250,7 +252,7 @@ class ModuleMontee(tours.ModuleTours):
                 if isinstance(e, list) and len(e) == 2 and e[0] in PASSES and entier(e[1]) is not None:
                     self.stock[e[0]] = e[1]
                     if e[1] > 0:
-                        self.passes_vides.discard(e[0])
+                        self.passes_ecartes.pop(e[0], None)
             return
         marque = "[%d,%d,%d," % (self.TYPE_CIBLE, self.x, self.y)
         if marque not in payload.replace(" ", ""):
@@ -346,7 +348,7 @@ class ModuleMontee(tours.ModuleTours):
                 "pause": self.texte_preparation() or (self.raison_pause if self.horloge() < self.pause_jusqua else "")}
 
     def _texte_pause(self):
-        return self.raison_pause if self.horloge() < self.pause_jusqua else ""
+        return self.raison_pause if self.horloge() < self.pause_jusqua else super()._texte_pause()
 
     # ------------------------------------------------------------------ reservations
     def commandants_gardes(self):
@@ -525,8 +527,9 @@ class ModuleMontee(tours.ModuleTours):
         qu'elle soit attaquable a temps pour la prochaine arrivee."""
         ordre = self.cfg.get("ordre_passes", "forts")
         tours.stock_passes(self.jeu, self.stock, PASSES)
-        dispo = {c: PASSES[c] for c in self.cfg["passes"] if c in PASSES and c not in self.passes_vides and self.stock.get(c, 1) > 0}
         utilises, debut = [], self.horloge()
+        self.passes_ecartes = {c: fin for c, fin in self.passes_ecartes.items() if fin > debut}
+        dispo = {c: PASSES[c] for c in self.cfg["passes"] if c in PASSES and c not in self.passes_ecartes and self.stock.get(c, 1) > 0}
         b0 = self._blocage()
         for _ in range(SAUTS_MAX):
             t = self.horloge()
@@ -543,6 +546,16 @@ class ModuleMontee(tours.ModuleTours):
                 return
             dispo = {c: v for c, v in dispo.items() if self.stock.get(c, 1) > 0}     # stock vu a 0 (message sce) : pas d'essai
             plan = plan_passes(b - tol, dispo, ordre, self.stock, PASSES_PAR_BLOCAGE)
+            if not plan and any(self.stock.get(c, 1) > 0 for c in self.passes_ecartes):
+                # 26/12 : il en reste, mais le jeu vient de les refuser (ou n'a pas repondu) : cible relue, nouvel essai bientot
+                self.passes_ecartes.clear()
+                self.sauts_rates += 1
+                pause = PAUSE_PASSES if self.sauts_rates < 3 else PAUSE_PROBLEME
+                await self._lire_tour()
+                if (self._blocage() or 0) <= self._tolerance(self.horloge()):
+                    break                         # plus bloquee : c'est pour ca que le jeu refusait
+                self._pause(pause, "passe-temps refuses par le jeu alors qu'il t'en reste ; nouvel essai ensuite.")
+                break
             if not plan:
                 self._pause(PAUSE_PROBLEME, "plus aucun des passe-temps choisis (%s) en stock : encore %s de blocage sur %s."
                             % (texte_passes(self.cfg["passes"]), duree(b), self.LA_CIBLE))
@@ -552,15 +565,19 @@ class ModuleMontee(tours.ModuleTours):
             d = T.json_ou_none(rep[2]) if rep and rep[1] == 0 else None
             ai = d.get("AI") if isinstance(d, dict) else None
             if not self._est_la_tour(ai):
-                self.passes_vides.add(code)
-                if rep and rep[1] == tours.CODE_PLUS_DE_PASSE:
+                vide = bool(rep) and rep[1] == tours.CODE_PLUS_DE_PASSE
+                if vide:
                     tours.noter_passe_vide(self.jeu, self.stock, code)
+                else:
+                    self.passes_ecartes[code] = self.horloge() + PAUSE_PROBLEME
                 dispo.pop(code, None)
-                self._noter("   passe-temps %s refuse par le jeu (%s) : plus en stock ? Il n'est plus utilise%s."
-                            % (NOMS_PASSES[code], "code %s" % rep[1] if rep else "pas de reponse", ", on complete avec les autres" if dispo else ""))
+                self._noter("   passe-temps %s refuse par le jeu (%s)%s%s."
+                            % (NOMS_PASSES[code], "code %s" % rep[1] if rep else "pas de reponse", " : plus en stock" if vide else
+                               "", ", on complete avec les autres" if dispo else ""))
                 continue
             self._noter_entree(ai)
             utilises.append(code)
+            self.sauts_rates = 0
             self.utilises[code] += 1
         if utilises:
             b = self._blocage()
@@ -576,6 +593,8 @@ class ModuleMontee(tours.ModuleTours):
         t = self.horloge()
         if t < self.pause_jusqua:
             return min(self.pause_jusqua - t, 30)
+        if self._envoi_en_pause():                   # 26/12 : pas de quoi payer, ou refus passager du jeu
+            return max(0.5, min(5, self.pause_envoi - t))
         if self.kid in (getattr(self.partage, "royaumes_bloques", None) or ()):
             self._attente_msg("defense", "En attente : chateau %s attaque (module defense), pas de nouvelle attaque." % DU_MONDE[self.kid])
             return 5
@@ -734,6 +753,8 @@ class ModuleMontee(tours.ModuleTours):
             return 0.1                            # un combat a eu lieu pendant la preparation : saut d'abord (sinon refus du jeu)
         if self.partage.en_pause(self.NOM_MODULE) or self.partage.limite_atteinte():
             return 1                              # 04/12 : le joueur vient de se mettre a jouer : rien n'est envoye
+        if self._pas_payable(cra, info):
+            return 1
         await self.jeu.envoyer("cra", cra)
         self.dernier_envoi = t = self.horloge()
         rep = await self.jeu.attendre("cra", 15)
@@ -749,6 +770,7 @@ class ModuleMontee(tours.ModuleTours):
             self.royaume_du_commandant[pos] = kid
             self.partage.module_du_commandant[pos] = self.NOM_MODULE
             self.nb_attaques += 1
+            self._attaque_partie()
             self.refus_de_suite = 0
             self.salve["lances"] += 1
             self._noter("ATTAQUE %d : commandant %d (%s) -> %s niv %s (%d victoires), %s%s, arrivee dans %s."
@@ -767,6 +789,8 @@ class ModuleMontee(tours.ModuleTours):
             self._noter("   commandant %d : le jeu dit qu'il est deja utilise (parti en dehors du bot ?) ; mis de cote %s."
                         % (pos, duree(tours.COMMANDANT_PRIS)))
             self._sauver_etat()
+            return 1
+        if self._refus_passager(rep, info, (kid, self.x, self.y)):
             return 1
         self.refus_de_suite += 1
         self.libre_a[pos] = self.horloge() + COMMANDANT_REFUSE

@@ -30,6 +30,7 @@ PIECES_MAX = 2147483647            # limite du jeu (au-dela, les pieces gagnees 
 SEUIL_MIN = 10000000               # seuil le plus bas accepte (10 millions)
 PART_BUDGET = 10                   # % du seuil depenses a chaque fois
 TAILLES = (100000, 10000, 1000)    # quantite par demande : on essaie la plus grande, on descend si le jeu refuse
+PAUSE_CHATEAU = 60                 # s : ouverture du chateau pas confirmee par le jeu : nouvel essai (26/12)
 PAUSE_ENTRE = 0.5                  # secondes entre deux demandes d'achat
 PAUSE_REFUS = 600                  # engin refuse meme par 1000 : laisse de cote 10 min
 VERIF = 60                         # secondes entre deux verifications des pieces (elles arrivent toutes seules : message gcu)
@@ -138,6 +139,7 @@ class ModuleAchats:
         self._pieces_demandees = float("-inf")
         self._dernier_msg = ("", 0)
         self.selectionne = None        # royaume dont le chateau est selectionne dans le jeu
+        self.pause_chateau, self.chateau_dit = 0, False
         self._jca_vu = None            # jeu.nb_jca juste apres cette selection (04/12 : un autre chateau ouvert depuis -> on rouvre)
         self._charger_etat()
 
@@ -271,8 +273,17 @@ class ModuleAchats:
                     self._sauver_etat()
                     return
                 cout = n * self.prix[w]
+            if t < self.pause_chateau:
+                return
             if self.selectionne != k or getattr(self.jeu, "nb_jca", None) != self._jca_vu:
-                await self._choisir_chateau(k)
+                if not await self._choisir_chateau(k):
+                    self.pause_chateau = self.horloge() + PAUSE_CHATEAU
+                    if not self.chateau_dit:
+                        self.chateau_dit = True
+                        self._noter("   le jeu n'a pas confirme l'ouverture du chateau au %s : rien n'est achete, nouvel essai toutes les %s."
+                                    % (ROYAUMES[k], duree(PAUSE_CHATEAU)))
+                    return
+                self.chateau_dit = False
             ok, detail = await self._acheter(k, w, n)
             if ok:
                 self.nb_achats += 1
@@ -299,14 +310,12 @@ class ModuleAchats:
         self._sauver_etat()
 
     async def _choisir_chateau(self, k):
-        """Comme le jeu : on selectionne le chateau de depart du royaume (l'achat arrive dans le chateau selectionne)."""
-        src = self.sources.get(k) or {}
-        if src.get("id") is not None:
-            await self._vider()
-            await self.jeu.envoyer("jca", {"CID": src["id"], "KID": k})
-            await self.jeu.attendre("jaa", 10)
-        self.selectionne = k
+        """Comme le jeu : on selectionne le chateau de depart du royaume (l'achat arrive dans le chateau selectionne).
+        -> True seulement si le jeu a confirme l'ouverture (26/12)."""
+        ok = await tours.ouvrir_chateau(self.jeu, self._vider, (self.sources.get(k) or {}).get("id"), k)
+        self.selectionne = k if ok else None
         self._jca_vu = getattr(self.jeu, "nb_jca", None)
+        return ok
 
     async def _acheter(self, k, w, n):
         """Une demande sbp. Renvoie (True, "") si le jeu l'a acceptee, sinon (False, raison)."""

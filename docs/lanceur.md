@@ -538,3 +538,16 @@ Puis l'ajouter à la liste `MODULES` en haut de `src/bot.py` : il apparaît dans
 - Les lignes d'attente (tours libres, commandants gardés, prochaine forteresse, réservations…) sont écrites **une fois par quart
   d'heure au plus** pour chaque raison (`REDIRE_ROUTINE`, `ATTENTES` dans `tours.py`). L'état en direct se lit dans le tableau de bord.
 - Les attaques, les arrivées et les erreurs sont toujours toutes écrites.
+
+## Vérifié avant d'agir (26/12)
+
+- **Plumes** : stock du compte (`PTT`, message `sce`), une par attaque. À 0 : cheval en pièces à la place, et de nouveau les plumes dès
+  qu'il y en a. Stock pas encore donné par le jeu : un refus (code 327) suffit. Cheval en pièces refusé : à pied.
+- **Pièces** : prix du voyage calculé comme le jeu (`TravelConst.getAttackTravelCostC1`, sans les réductions du commandant : c'est un
+  maximum) plus le cheval. Pas assez : rien n'est envoyé, nouveau regard toutes les minutes. Code 10 : pareil.
+- **Code 90** (`CANT_START_NEW_ARMIES`) : passager. Même cible après 5, 15, 30 puis 60 s ; au 4e refus de la même cible, elle attend
+  5 min. Ne compte plus dans les refus qui arrêtent le module.
+- **Passe-temps de Tours lev max et des camps** : seul le stock du jeu (ou le code 335) dit qu'il n'y en a plus. Autre refus : la cible
+  est relue, puis nouvel essai dans 1 min (10 min au 3e de suite).
+- **Achats** (Achats, échelles, Khan) : seulement si la réponse `jaa` est bien celle du château choisi (`gca.A[3]`).
+- Testé sur un faux jeu, pas encore vu sur le vrai.

@@ -610,7 +610,7 @@ class ModuleForteresses(tours.ModuleTours):
         # le plus rapide d'abord ; s'il n'y en a pas assez, complete par le suivant le plus rapide (le maximum permis)
         bloc.update(soldat=ordre[0], soldats_ordre=ordre, echelles=False)
         return tours.construire_attaque(bloc, adi, pos, ai if isinstance(ai, list) and len(ai) >= 5 else tour, kid, chateau,
-                                        self.effets, self.appris, cheval_inconnu_ok=self.simulation, presets=self.presets,
+                                        self.effets, self._chevaux(kid), cheval_inconnu_ok=self.simulation, presets=self.presets,
                                         fiches_outils=self.fiches_outils, zone=combat.ZONE_FORTERESSE, unites=self.unites)
 
     def _verifier_stock(self):
@@ -1380,6 +1380,8 @@ class ModuleForteresses(tours.ModuleTours):
         reservation compris) : le lanceur fait alors passer ce module tout de suite, les autres s'interrompent."""
         if self.partage.limite_atteinte():
             return False                                 # 23/12 : plus d'attaque aujourd'hui, les autres modules passent
+        if self._envoi_en_pause():
+            return False                                 # 26/12 : pas de quoi payer, ou refus passager du jeu
         if self._minuteurs_en_cours() and self._a_relire[0] in self._pressees:
             return True                                  # demarrage : d'abord les forteresses peut-etre libres
         if not self._libres():
@@ -1504,6 +1506,8 @@ class ModuleForteresses(tours.ModuleTours):
             for _ in range(ESSAIS_PAR_COMMANDANT):
                 if self.partage.en_pause(self.NOM_MODULE):
                     return 1
+                if self._envoi_en_pause():               # 26/12
+                    return max(0.5, min(5, self.pause_envoi - self.horloge()))
                 cand = next((c for c in cands if self.sans_stock.get(c[1], 0) <= self.horloge()), None)
                 if cand is None:
                     break

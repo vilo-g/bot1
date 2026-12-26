@@ -370,7 +370,7 @@ def construire_attaque(cfg, adi, pos, camp, chateau, effets, appris, camps=None,
     cra["RW"] = cour
     cra.update({k: champs[k] for k in tours.CHAMPS_CHEVAL if k in champs})
     infos = {"pos": pos, "kid": KID, "lid": cmd["ID"], "nom": cmd.get("N", ""), "niveau": niv if palier else "?", "niveau_brut": camp[4],
-             "victoires": camp[4], "distance": distance, "cheval": opt, "cheval_inconnu": cheval_inconnu, "soldat": soldat_affiche,
+             "victoires": camp[4], "distance": distance, "cheval": champs.get("remplace", opt), "sans_plumes": "remplace" in champs, "cheval_inconnu": cheval_inconnu, "soldat": soldat_affiche,
              "vagues_remplies": len(vagues), "mode": mode, "vagues": len(vagues), "vagues_en_plus": extra, "manques": manques,
              "plafond_flanc": places["L"], "plafond_front": places["M"], "cour": cour[0][1] if cour[0][0] != -1 else 0,
              "coffres": sum(q for v in vagues for c in "LRM" for w, q in v[c]["T"] if w in ev["coffres"]),
@@ -1337,7 +1337,8 @@ def construire_corbeaux(cfg, adi, pos, camp, chateau, effets, appris, types_effe
     cra["RW"] = dans_cour + [[-1, 0]] * (CASES_COUR - len(dans_cour))
     cra.update({x: champs[x] for x in tours.CHAMPS_CHEVAL if x in champs})
     gloire = sum(q * GLOIRE_CORBEAUX[w] for v in vagues for c in "LRM" for w, q in v[c]["T"] if w in GLOIRE_CORBEAUX)
-    infos = {"pos": pos, "kid": KID, "lid": cmd["ID"], "nom": cmd.get("N", ""), "niveau": niv, "distance": distance, "cheval": opt,
+    infos = {"pos": pos, "kid": KID, "lid": cmd["ID"], "nom": cmd.get("N", ""), "niveau": niv, "distance": distance,
+             "cheval": champs.get("remplace", opt), "sans_plumes": "remplace" in champs,
              "cheval_inconnu": cheval_inconnu, "soldat": "+".join(str(u) for u in utilisees), "vagues_remplies": len(vagues),
              "mode": "R %s" % code, "vagues": len(vagues), "vagues_en_plus": en_plus, "vagues_engins": min(n_eng, len(vagues)),
              "manques": manques, "plafond_flanc": places["L"], "plafond_front": places["M"], "extra": extra, "outils_flanc": place_outils["L"],
@@ -1637,6 +1638,8 @@ class ModuleCorbeaux(tours.ModuleTours):
                     return False
             if self.partage.en_pause(self.NOM_MODULE) or self.partage.limite_atteinte():
                 return False                  # 04/12 : le joueur vient de se mettre a jouer : rien n'est envoye
+            if self._pas_payable(cra, info):
+                return False
             await self._vider()
             await self.jeu.envoyer("cra", cra)
             self.dernier_envoi = self.horloge()
@@ -1645,6 +1648,7 @@ class ModuleCorbeaux(tours.ModuleTours):
             if rep and rep[1] == 0 and isinstance(d, dict) and "AAM" in d:
                 tt = (d["AAM"].get("M") or {}).get("TT") or 60
                 self._accepte(pos, e)
+                self._attaque_partie()
                 self.echecs = 0
                 self.nb_attaques += 1
                 self._compter(kid, cle)
@@ -1681,6 +1685,8 @@ class ModuleCorbeaux(tours.ModuleTours):
                                 % (pos, duree(tours.COMMANDANT_PRIS)))
                 self.deja_signale_pris[pos] = True
                 self._sauver_etat()
+                return False
+            if self._refus_passager(rep, info, cle):
                 return False
             break
         else:

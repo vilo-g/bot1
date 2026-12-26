@@ -216,6 +216,70 @@ def noter_passe_vide(jeu, vus, code):
         jeu.monnaies[code] = 0
 
 
+# ---- 26/12 : de quoi payer le voyage ? (plumes, pieces) : regarde avant chaque attaque
+CODE_SANS_PIECES = 10           # refus du jeu : NOT_ENOUGH_CURRENCY1
+CODE_SANS_MONNAIE = 327         # refus du jeu : NOT_ENOUGH_SPECIAL_CURRENCY (pour une attaque : les plumes)
+CODE_ARMEE_IMPOSSIBLE = 90      # refus du jeu : CANT_START_NEW_ARMIES : passager (l'attaque suivante, 4 s apres, passait), la cible n'y est pour rien
+PLUMES = "PTT"                  # stock de plumes du compte (Jeu.monnaies) ; une attaque en coute une
+PAUSE_SANS_PIECES = 60          # s avant de regarder de nouveau s'il y a assez de pieces
+PAUSES_90 = (5, 15, 30, 60)     # s avant de reessayer apres un, deux, trois... refus 90 de suite
+ESSAIS_90 = 4                   # refus 90 de la MEME cible avant de la laisser de cote CIBLE_90 s
+CIBLE_90 = 300
+
+
+def sans_plumes(jeu):
+    """True si le jeu a dit qu'il ne reste plus de plumes ; stock pas connu : False (le jeu le dira au 1er refus)."""
+    n = (getattr(jeu, "monnaies", None) or {}).get(PLUMES)
+    return n is not None and n <= 0
+
+
+def noter_sans_plumes(jeu):
+    if isinstance(getattr(jeu, "monnaies", None), dict):
+        jeu.monnaies[PLUMES] = 0         # jusqu'a ce que le jeu en annonce de nouvelles (sce)
+
+
+def prix_voyage(cra, nb=0, seuil=0, hausse=0.0):
+    """Pieces d'une attaque, au plus : TravelConst.getAttackTravelCostC1 (sans les reductions du commandant) + le cheval en pieces."""
+    n = sum(q for v in cra.get("A") or [] for c in "LMR" for g in ("U", "T") for _, q in (v.get(c) or {}).get(g) or [] if q > 0)
+    n += sum(q for _, q in cra.get("RW") or [] if q > 0)
+    x = n * math.log(math.hypot(cra["TX"] - cra["SX"], cra["TY"] - cra["SY"]) + 1) / math.log(2.3)
+    voyage = math.ceil(0.6 * x)
+    trop = math.exp(min(700.0, hausse * (nb - seuil))) - 1 if nb > seuil else 0
+    cheval = math.ceil(0.2 * x) if cra.get("HBW", -1) != -1 and not cra.get("PTT") else 0
+    return int(min(2147483647, trop * voyage + voyage) + cheval)
+
+
+def pieces_manquantes(jeu, partage, cra):
+    """-> (pieces du compte, prix) s'il n'y a pas de quoi payer cette attaque, sinon None (ou pieces pas connues)."""
+    pieces = (getattr(jeu, "monnaies", None) or {}).get("C1", getattr(partage, "pieces", None))
+    if pieces is None:
+        return None
+    jour = getattr(partage, "limite_jour", None)
+    prix = prix_voyage(cra, *((jour.nb, jour.seuil, jour.hausse) if jour is not None else ()))
+    return (pieces, prix) if pieces < prix else None
+
+
+def chateau_ouvert(rep, cid):
+    """La reponse jaa est-elle bien celle du chateau `cid` ? (gca.A = [type, x, y, identifiant, ...])"""
+    d = T.json_ou_none(rep[2]) if rep and rep[1] == 0 else None
+    try:
+        return cid is not None and d["gca"]["A"][3] == cid
+    except (KeyError, TypeError, IndexError):
+        return False
+
+
+async def ouvrir_chateau(jeu, vider, cid, kid):
+    """26/12 : ouvre le chateau `cid` avant un achat (il arrive dans le chateau ouvert). -> True seulement si le jeu l'a confirme."""
+    if cid is None:
+        return False
+    for _ in range(2):
+        await vider()                          # celui du module : aucun message en attente n'est perdu
+        await jeu.envoyer("jca", {"CID": cid, "KID": kid})
+        if chateau_ouvert(await jeu.attendre("jaa", 10), cid):
+            return True
+    return False
+
+
 def royaumes_attaques(partage):
     """10/12 : royaumes ou une vraie attaque est en cours (module defense). Pendant un canto programme, seuls les modules qui
     envoient des soldats sont en pause (royaumes_bloques) : recrutement, achats, materiaux et transferts continuent."""
@@ -1427,8 +1491,8 @@ def construire_attaque(cfg, adi, pos, tour, kid, chateau, effets, appris, cheval
     cra.update({k: champs[k] for k in CHAMPS_CHEVAL if k in champs})
     infos = {"pos": pos, "kid": kid, "lid": cmd["ID"], "nom": cmd.get("N", ""), "niveau": niv, "niveau_brut": niv_brut, "victoires": victoires,
              "bilan": bilan_commandant(cmd),
-             "distance": distance, "cheval": opt, "cheval_inconnu": cheval_inconnu, "soldat": soldat_affiche,
-             "vagues_remplies": nb_remplies, "petes": sorted(i + 1 for i in petes),
+             "distance": distance, "cheval": champs.get("remplace", opt), "sans_plumes": "remplace" in champs, "cheval_inconnu": cheval_inconnu,
+             "soldat": soldat_affiche, "vagues_remplies": nb_remplies, "petes": sorted(i + 1 for i in petes),
              "mode": "P (preselections)" if cfg.get("mode") == "presets" else "R %s" % cfg.get("cotes"), "vagues": nb_vagues, "vagues_en_plus": extra, "manques": manques,
              "plafond_flanc": combat.soldats_flanc(niv, bonus_f), "plafond_front": combat.soldats_centre(niv, bonus_a),
              "cour": sum(q for _, q in dans_cour)}
@@ -1763,6 +1827,12 @@ class ModuleTours:
         self.gemmes_refusees = set()     # gemmes que le jeu a refuse de vendre : plus essayees pendant ce lancement
         self.gemmes_inconnues_dites = False
         self.refus_suite = []      # commandants des refus consecutifs (tous commandants confondus)
+        # 26/12 : de quoi payer le voyage, et refus passagers du jeu (code 90)
+        self.pause_envoi, self.pause_envoi_texte = 0, ""      # aucune attaque avant cet instant ; pourquoi (interface)
+        self.pauses_dites = set()  # raisons deja ecrites (jusqu'a la prochaine attaque partie)
+        self.suite_90, self.refus_90 = 0, {}      # refus 90 de suite ; par cible
+        self.sans_plumes_dit = False
+        self.a_pied = set()        # royaumes ou le cheval en pieces a ete refuse a la place des plumes : a pied
         # armees encore en route au lancement precedent : gardees dans captures/etat_<module>.json (pas de journal = tests : rien)
         if fichier_etat is JOURNAL_DEFAUT:
             fichier_etat = os.path.join(DOSSIER_CAPTURES, "etat_%s.json" % self.NOM_MODULE.lower()) if self.journal else None
@@ -1960,7 +2030,7 @@ class ModuleTours:
                 "texte": self.texte_preparation() or self._texte_pause() or self.attend_quoi}
 
     def _texte_pause(self):
-        return ""
+        return self.pause_envoi_texte if self._envoi_en_pause() else ""
 
     # ---------------------------------------------------------------- retour des commandants
     def _compter(self, kid, cle):
@@ -2070,8 +2140,72 @@ class ModuleTours:
         return self.sources[kid]
 
     def _chevaux(self, kid):
-        """Reglages du cheval, au depart du chateau de ce royaume (un avant-poste a sa propre ecurie : adapter_chevaux)."""
-        return dict(self.appris, **(self.sources[kid].get("cheval") or {}))
+        """Reglages du cheval, au depart du chateau de ce royaume (un avant-poste a sa propre ecurie : adapter_chevaux).
+        26/12 : plus de plumes : le cheval en pieces a la place ("remplace"), jusqu'a ce qu'il y en ait de nouveau."""
+        res = dict(self.appris, **(self.sources[kid].get("cheval") or {}))
+        if not sans_plumes(self.jeu):
+            self.sans_plumes_dit = False
+        elif res.get("C") and (res.get("F") or {}).get("PTT"):
+            res["F"] = dict(A_PIED, remplace="a pied") if kid in self.a_pied else dict(res["C"], remplace="C")
+        return res
+
+    # ---------------------------------------------------------------- 26/12 : attaque pas payable, ou refus passager
+    def _envoi_en_pause(self):
+        return self.horloge() < self.pause_envoi
+
+    def _pauser_envoi(self, secondes, cle, texte, interface):
+        """Aucune attaque pendant `secondes` ; ecrit une seule fois jusqu'a la prochaine attaque partie."""
+        self.pause_envoi, self.pause_envoi_texte = self.horloge() + secondes, interface
+        if cle not in self.pauses_dites:
+            self.pauses_dites.add(cle)
+            self._noter(texte)
+
+    def _pas_payable(self, cra, info):
+        """Juste avant l'envoi : True s'il n'y a pas assez de pieces (le module attend). Dit aussi le remplacement des plumes."""
+        if info.get("sans_plumes") and not self.sans_plumes_dit:
+            self.sans_plumes_dit = True
+            self._noter("   PLUS DE PLUMES : %s, jusqu'a ce que tu en aies de nouveau."
+                        % ("les armees partent a pied" if info.get("cheval") == "a pied" else "cheval en pieces a la place"))
+        manque = pieces_manquantes(self.jeu, self.partage, cra)
+        if manque is None:
+            return False
+        self._pauser_envoi(PAUSE_SANS_PIECES, "pieces", "   PAS ASSEZ DE PIECES pour attaquer (%s, il en faut jusqu'a %s) : rien n'est envoye, le "
+                           "module repart des qu'il y en a assez." % tuple(f"{x:,}".replace(",", " ") for x in manque),
+                           "pas assez de pièces pour attaquer")
+        return True
+
+    def _attaque_partie(self):
+        self.suite_90 = 0
+        self.refus_90.clear()
+        self.pauses_dites.clear()
+
+    def _refus_passager(self, rep, info, cle):
+        """Attaque refusee pour une raison qui ne vient ni de la cible ni du commandant : True (cible et commandant restent libres)."""
+        code = rep[1] if rep else None
+        if code == CODE_SANS_MONNAIE and info.get("cheval") == "F":
+            noter_sans_plumes(self.jeu)
+            return sans_plumes(self.jeu)                  # aussitot avec le cheval en pieces
+        if code in (CODE_SANS_PIECES, CODE_SANS_MONNAIE):
+            self._pauser_envoi(PAUSE_SANS_PIECES, "pieces", "   PAS ASSEZ DE PIECES pour attaquer d'apres le jeu (code %s) : le module repart des "
+                               "qu'il y en a assez." % code, "pas assez de pièces pour attaquer")
+            return True
+        if code == CODE_ARMEE_IMPOSSIBLE:
+            self.suite_90 += 1
+            n = self.refus_90[cle] = self.refus_90.get(cle, 0) + 1
+            pause = PAUSES_90[min(self.suite_90, len(PAUSES_90)) - 1]
+            self._pauser_envoi(pause, "90", "   le jeu ne laisse pas partir d'armee pour l'instant (code 90) : meme cible reessayee dans %s." % duree(pause),
+                               "le jeu ne laisse pas partir d'armée pour l'instant")
+            if n >= ESSAIS_90:
+                self.refus_90.pop(cle)
+                self.engagees[cle] = self.horloge() + CIBLE_90
+                self._noter("   cible (%d,%d) : %d refus de suite (code 90), laissee de cote %s." % (cle[1], cle[2], n, duree(CIBLE_90)))
+            return True
+        if (rep and code and info.get("sans_plumes") and info.get("cheval") == "C" and cle[0] not in self.a_pied
+                and code not in (CODE_PAS_PRETE, CODE_TROP_DE_SOLDATS) + CODES_COMMANDANT_PRIS):
+            self.a_pied.add(cle[0])                       # ecurie trop petite pour ce cheval ?
+            self._noter("   cheval en pieces refuse a la place des plumes (code %s) : essai a pied." % code)
+            return True
+        return False
 
     def _couronnes(self, kid):
         """Zones de 13x13 autour du chateau du royaume, rangees par couronnes de 13 cases (0 = autour du chateau, 1 = de 13 a 26...)."""
@@ -2463,6 +2597,8 @@ class ModuleTours:
                 return False               # un module prioritaire est devenu urgent pendant l'attente : il passe d'abord (rien n'est envoye)
         if self.partage.en_pause(self.NOM_MODULE) or self.partage.limite_atteinte():
             return False                   # 04/12 : le joueur vient de se mettre a jouer (ou limite du jour, 23/12) : rien n'est envoye
+        if self._pas_payable(cra, info):
+            return False
         await self._vider()
         await self.jeu.envoyer("cra", cra)
         self.dernier_envoi = self.horloge()
@@ -2470,6 +2606,7 @@ class ModuleTours:
         d = T.json_ou_none(rep[2]) if rep else None
         if rep and rep[1] == 0 and isinstance(d, dict) and "AAM" in d:
             tt = (d["AAM"].get("M") or {}).get("TT") or 60
+            self._attaque_partie()
             self.echecs = 0
             self.nb_attaques += 1
             self._compter(kid, cle)
@@ -2509,6 +2646,8 @@ class ModuleTours:
                             "reessaye ; %s reste dans la liste pour les autres commandants." % (pos, duree(COMMANDANT_PRIS), nom))
             self.deja_signale_pris[pos] = True
             self._sauver_etat()
+            return False
+        if self._refus_passager(rep, info, cle):
             return False
         self.echecs += 1
         self.refus_suite.append(pos)
@@ -2901,14 +3040,19 @@ class ModuleTours:
         src = self.sources[kid]
         t0, avant_pieces = self.horloge(), self.partage.pieces
         # comme le jeu : on selectionne d'abord le chateau de depart du royaume (l'achat arrive dans le chateau selectionne)
-        if src.get("id") is not None:
-            await self._vider()
-            await self.jeu.envoyer("jca", {"CID": src["id"], "KID": kid})
-            await self.jeu.attendre("jaa", 10)
+        # 26/12 : ouverture pas confirmee par le jeu : pas d'achat (il arriverait dans un autre chateau)
+        if not await ouvrir_chateau(self.jeu, self._vider, src.get("id"), kid):
+            self.achat_pause[kid] = t0 + PAUSE_ACHAT
+            self._noter("   achat d'echelles (%s) : le jeu n'a pas confirme l'ouverture du chateau : rien n'est achete, nouvel essai dans %s."
+                        % (nom, duree(PAUSE_ACHAT)))
+            return 0
+        ouvert = getattr(self.jeu, "nb_jca", None)
         achete, avant = 0, n
         while achete < ECHELLES_LOT:
             if self.partage.urgence_prioritaire(self.NOM_MODULE):
                 break                                    # une forteresse est devenue attaquable : elle passe d'abord
+            if getattr(self.jeu, "nb_jca", None) != ouvert:
+                break                                    # un autre chateau a ete ouvert entre-temps : la suite au passage suivant
             if self.partage.pieces - PRIX_ECHELLE * ACHAT_PAR_MESSAGE < PIECES_RESERVE:
                 break
             await self._vider()
@@ -3051,6 +3195,8 @@ class ModuleTours:
         self.bilans = {k: v for k, v in self.bilans.items() if k in self.en_route}
         if self.partage.limite_atteinte():
             return ATTENTE_LIMITE                      # 23/12 : limite d'attaques du jour (dite une fois par le lanceur)
+        if self._envoi_en_pause():
+            return max(0.5, min(5, self.pause_envoi - t))      # 26/12 : pas de quoi payer, ou refus passager du jeu
         attente = self._verifier_stock()
         if attente:
             return attente                             # 26/12 : pas de soldats : rien a attaquer pour l'instant
@@ -3074,7 +3220,7 @@ class ModuleTours:
         essais_rates = 0
         verifs = 0
         cede = False
-        while restants and not self.partage.limite_atteinte():
+        while restants and not self.partage.limite_atteinte() and not self._envoi_en_pause():
             interdits = self._reserves()                   # la reserve a pu changer pendant la lecture de la carte
             restants = [p for p in restants if p not in interdits]
             if not restants:

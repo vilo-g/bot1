@@ -2810,7 +2810,7 @@ class ModuleBerimond:
             sur = self.extras.get(cle, [0])[0]
             essai = sur if prudent else self._extra(cle)
             try:
-                cra, info = construire_attaque(dict(self.armee, complement=self._pain()), aci, pos, tour, (self.camp["x"], self.camp["y"]), self.effets,
+                cra, info = construire_attaque(dict(self.armee, complement=self._pain(), cheval=self._cheval()), aci, pos, tour, (self.camp["x"], self.camp["y"]), self.effets,
                                                self.types_effets, essai, sur, self.vagues_base,
                                                self.ecurie[0] if self.ecurie else None, self.presets, self.unites, self.fiches_outils,
                                                cle not in self.sans_bonus, (pos, tour[7]) not in self.nombres_refuses,
@@ -2838,6 +2838,12 @@ class ModuleBerimond:
                 return 2
             if (en_vagues(self.armee) or reduite) and refusee == [cra["A"], cra["RW"]] and self._trop_de_soldats(pos, tour[7], cle, essai, info, sans_cour):
                 continue
+            manque = tours.pieces_manquantes(self.jeu, self.partage, cra)      # 26/12
+            if manque:
+                self._dire("pieces", "pas assez de pieces pour attaquer : rien n'est envoye, les attaques repartent des qu'il y en a assez.")
+                self.pause_attaques = self.horloge() + tours.PAUSE_SANS_PIECES
+                return tours.PAUSE_SANS_PIECES
+            self._dire("pieces", None)
             rep, envois, refusee = await self._demander("cra", cra, delai=15), envois + 1, [cra["A"], cra["RW"]]
             self.partage.dernier_envoi = self.horloge()
             d = T.json_ou_none(rep[2]) if rep else None
@@ -2856,6 +2862,10 @@ class ModuleBerimond:
                 self.partage.libre_a[pos] = self.horloge() + tours.COMMANDANT_PRIS
                 self._dire("pris-%d" % pos, "   commandant %d : le jeu dit qu'il est deja utilise ; mis de cote %s." % (pos, duree(tours.COMMANDANT_PRIS)))
                 return 1
+            if rep and rep[1] == tours.CODE_SANS_MONNAIE and cra.get("PTT") and not tours.sans_plumes(self.jeu):
+                tours.noter_sans_plumes(self.jeu)
+                if tours.sans_plumes(self.jeu):
+                    return 1                              # 26/12 : aussitot avec le cheval en pieces
             self.ecurie = None                            # refus : peut-etre une ecurie amelioree entre-temps, elle sera relue
             return await self._refus("attaque du commandant %d refusee par le jeu (%s%s)"
                                      % (pos, self._code(rep), ", reponse %s" % rep[2][:120] if rep and rep[2] else ""))
@@ -2889,9 +2899,19 @@ class ModuleBerimond:
             return False
         return self.temps == "debut" or not t < self.fin_envoi < t + 600
 
+    def _cheval(self):
+        """Cheval choisi ; 26/12 : plus de plumes : celui en pieces, jusqu'a ce qu'il y en ait de nouveau."""
+        choix = self.armee["cheval"]
+        if choix == "F" and tours.sans_plumes(self.jeu):
+            choix = "C"
+            self._dire("plumes", "plus de plumes : cheval en pieces a la place, jusqu'a ce que tu en aies de nouveau.")
+        else:
+            self._dire("plumes", None)
+        return choix
+
     async def _lire_ecurie(self):
         """Cheval en pieces : le jeu veut celui de l'ecurie du camp, son niveau est donc relu de temps en temps. -> False : camp pas lu."""
-        if self.armee["cheval"] == "F":
+        if self._cheval() == "F":
             return True
         if self.ecurie is None or self.horloge() - self.ecurie[1] > RELIRE_ECURIE:
             if await self._ouvrir_camp() is None and self.ecurie is None:

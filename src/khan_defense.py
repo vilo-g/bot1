@@ -555,7 +555,10 @@ class DefenseKhan:
                     self.achat_pause[w] = t + PAUSE_ACHAT
                     break
                 if not selection:                                # l'achat arrive dans le chateau selectionne
-                    await self._ouvrir_chateau()
+                    if not tours.chateau_ouvert(await self._ouvrir_chateau(), self.c["id"]):      # 26/12
+                        self._noter("   KHAN : le jeu n'a pas confirme l'ouverture du chateau : rien n'est achete, nouvel essai dans 10 min.")
+                        self.achat_pause.update({x: t + PAUSE_ACHAT for x in self._utilises()})
+                        return achete
                     selection = True
                 rep = await self._demander("sbp", {"PID": achats.ENGINS[w][1], "BT": 0, "TID": 27, "AMT": tours.ACHAT_PAR_MESSAGE,
                                                    "KID": KID, "AID": -1, "PC2": -1, "BA": 0, "PWR": 0, "_PO": -1}, 10)
