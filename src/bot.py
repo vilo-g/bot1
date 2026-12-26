@@ -438,13 +438,19 @@ class PauseJoueur:
         self._noter_refus()
         return self.active
 
+    # 26/12 : refus que le jeu ignore lui-meme, sans rien afficher : la page demande une liste (spl : caserne, atelier, hopital ;
+    # gui : soldats) alors que, pour le serveur, le compte n'est pas dans un de ses chateaux (53). Rien de perdu : pas de ligne.
+    REFUS_SANS_GRAVITE = (("spl", 53), ("gui", 53))
+
     def _noter_refus(self):
         """04/12 : une demande faite dans la page du jeu a ete refusee par le serveur (ex. message d'erreur du jeu) : une ligne
-        dans le journal, pour savoir quelle demande et quel code (aide a corriger)."""
+        dans le journal, pour savoir quelle demande et quel code (aide a corriger), sauf REFUS_SANS_GRAVITE."""
         refus = getattr(self.jeu, "refus_jeu", None)
         if not refus:
             return
         for x in list(refus):
+            if (x.get("c"), x.get("code")) in self.REFUS_SANS_GRAVITE:
+                continue
             self.sortie("   JEU : le serveur a refuse une demande faite dans la page du jeu : %s (code %s) %s"
                         % (x.get("c"), x.get("code"), str(x.get("d") or "")[:160]))
         del refus[:]

@@ -137,6 +137,8 @@ Un château ouvert dans le jeu par ses coordonnées (avant-poste…) compte auss
 **Refus du serveur.** Quand le serveur refuse une demande faite dans la page du jeu (message d'erreur du jeu), une ligne
 s'ajoute au journal : `JEU : le serveur a refuse une demande faite dans la page du jeu : ssi (code 192) {...}` (la sorte
 de demande, le code d'erreur, le début de la demande). Elle sert à trouver d'où vient une erreur du jeu.
+Depuis le 26/12, pas de ligne pour `spl` et `gui` refusés avec le code 53 (`NOT_IN_OWNED_CASTLE` : la page demande une liste, caserne,
+atelier, hôpital ou soldats, alors que le compte n'est pas dans un de ses châteaux) : le jeu ignore lui-même ce refus, rien n'est perdu.
 
 **Attaques lancées à la main** (pendant la pause ou non) : le bot reconnaît ton attaque (même commandant et même cible
 qu'une attaque envoyée par la page du jeu, réponse acceptée par le serveur). Console :
