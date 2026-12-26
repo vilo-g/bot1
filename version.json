@@ -1,15 +1,14 @@
 {
-  "version": 33,
-  "nom": "1.5",
+  "version": 34,
+  "nom": "1.6",
   "date": "26/12/2026",
   "nouveautes": [
-    "Vente : elle attend que l'inventaire soit presque plein, et tu peux choisir les bonus à garder.",
-    "Fête : une réserve de 30 jours, refaite seulement quand il reste moins de 3 jours.",
-    "Défense : si aucun allié n'est en protection, les soldats partent chez l'allié le plus proche qui n'est pas attaqué. Sans commandant libre, le bot prend un commandant VIP gratuit, jamais de rubis.",
-    "Une erreur dans un module n'arrête plus tout le bot, et les modules attendent au lieu de s'arrêter.",
-    "Tableau de bord : une ligne par module. Un module arrêté est en rouge, avec la raison.",
-    "Journal : un bouton par module et « Problèmes ». Seuls les 7 derniers jours où le bot a tourné sont gardés, les plus anciens sont effacés.",
-    "Pages plus courtes : les royaumes sont repliés. Sur téléphone, le menu tient sur une ligne.",
+    "Attaque case par case : dans chaque module d'attaque, tu choisis le soldat ou l'engin, et son nombre ou « max », pour chaque vague et chaque côté.",
+    "S'il manque des soldats, le bot prend le soldat de secours que tu as choisi. Sans soldat de secours, il attend et reprend tout seul.",
+    "Le bot vérifie qu'il peut payer avant d'attaquer : sans plumes, il prend le cheval en pièces ; sans assez de pièces, il attend.",
+    "Achats : seulement quand le jeu confirme que le bon château est ouvert.",
+    "Moins d'erreurs du jeu pendant que le bot lit la carte (listes de la caserne, de l'hôpital et des soldats).",
+    "Si tu ouvres un château pendant que le bot travaille dans le camp de Bérimond, ses travaux ne vont plus dans le tien.",
     "Tout a été testé sur un faux jeu, pas encore sur le vrai : regarde le journal au début."
   ]
 }
