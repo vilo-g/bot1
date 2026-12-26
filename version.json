@@ -1,14 +1,15 @@
 {
-  "version": 32,
-  "nom": "1.4",
-  "date": "23/12/2026",
+  "version": 33,
+  "nom": "1.5",
+  "date": "26/12/2026",
   "nouveautes": [
-    "Transferts : un royaume qui va manquer de nourriture, de miel ou d'hydromel est rempli par un autre. Le % qui déclenche l'envoi se règle dans la page Transferts (30 au départ, 0 = jamais).",
-    "Si tous les royaumes en perdent, le bot partage pour que chacun tienne le plus longtemps possible.",
-    "Transferts : plusieurs ressources partent dans le même envoi, surtout ce que Matériaux utilise.",
-    "Passe-temps : seulement quand il en faut un, pour éviter une réserve vide ou un bâtiment à l'arrêt. L'ancien réglage reste : « À chaque envoi ».",
-    "Matériaux : le bâtiment garde la place si la ressource qui manque est déjà en route.",
-    "Fonds : une armée sort de la tour avec des rubis (Tours), une route relie deux châteaux (Transferts).",
-    "Les envois de nourriture, de miel et d'hydromel ont été testés sur un faux jeu, pas encore sur le vrai : regarde le journal au premier envoi."
+    "Vente : elle attend que l'inventaire soit presque plein, et tu peux choisir les bonus à garder.",
+    "Fête : une réserve de 30 jours, refaite seulement quand il reste moins de 3 jours.",
+    "Défense : si aucun allié n'est en protection, les soldats partent chez l'allié le plus proche qui n'est pas attaqué. Sans commandant libre, le bot prend un commandant VIP gratuit, jamais de rubis.",
+    "Une erreur dans un module n'arrête plus tout le bot, et les modules attendent au lieu de s'arrêter.",
+    "Tableau de bord : une ligne par module. Un module arrêté est en rouge, avec la raison.",
+    "Journal : un bouton par module et « Problèmes ». Seuls les 7 derniers jours où le bot a tourné sont gardés, les plus anciens sont effacés.",
+    "Pages plus courtes : les royaumes sont repliés. Sur téléphone, le menu tient sur une ligne.",
+    "Tout a été testé sur un faux jeu, pas encore sur le vrai : regarde le journal au début."
   ]
 }
