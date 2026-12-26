@@ -37,7 +37,7 @@ Messages du jeu (capture du 15/11, 3 attaques) :
     camp avec le blocage restant}) ; vu le 20/11 sur le camp samourai au niveau 110, avec chaque passe-temps : MS5 1 h, MS4 30 min,
     MS3 10 min, MS2 5 min, MS1 1 min.
 
-SAMOURAIS (capture du 20/11, camp (x,y), Maitre+) : camp [29, x, y, -1, victoires, blocage, 0, -651, palier, ...] ; paliers
+SAMOURAIS (capture du 20/11, camp Maitre+) : camp [29, x, y, -1, victoires, blocage, 0, -651, palier, ...] ; paliers
 291 a 300 = niveaux 101 a 110 (items.json eventAutoScalingCamps, evenement 80, addSamuraiToken) ; blocage de 1 h 30 au 110 (59 min
 avec le bonus d'alliance) ; cour verifiee (camp 108, joueur 70 + 950 : 2849) ; plafonds des vagues comme les nomades ; jetons :
 sce [["ST", n]].
