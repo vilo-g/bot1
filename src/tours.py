@@ -126,6 +126,7 @@ DELAI_MIN_ATTAQUES = 4.2         # le serveur ignore une attaque partie moins de
 ECHECS_MAX = 3                  # refus consecutifs du serveur avant arret du module
 ZONES_RATEES_MAX = 3            # relectures de la carte sans reponse de suite avant une pause (et un message)
 PAUSE_ZONES_RATEES = 30
+REPRENDRE_ZONE = 600            # secondes avant de redemander une zone restee sans reponse (26/12 ; avant : jamais redemandee)
 RELIRE_TOURS = 60               # secondes : une zone deja lue est relue (si un commandant est libre) apres ce delai -> tour accelere vue
 ZONES_RELUES_PAR_PASSAGE = 3    # zones relues au plus par passage (les plus proches du chateau d'abord) : jamais long
 VERIFS_MAX_PAR_PASSAGE = 10     # tours verifiees (relues) au plus par passage : au-dela, pause courte et message (jamais de boucle sans fin)
@@ -1473,6 +1474,64 @@ def duree(secondes):
 
 
 # ============================================================================== le module
+class PasDeReponse(ArretModule):
+    """26/12 : le jeu n'a pas repondu au demarrage du module : ce n'est pas un reglage faux, le module reessaie plus tard."""
+
+
+ATTENTE_PREPARATION = (60, 120, 300)   # 26/12 : secondes avant un nouvel essai de demarrage quand le jeu n'a pas repondu
+
+
+async def preparer_ou_attendre(module):
+    """Demarrage d'un module qui doit lire le jeu (carte, evenement) : pas de reponse = il reessaie pendant que les autres tournent
+    (avant le 26/12 : module pas demarre jusqu'au prochain lancement). Un reglage faux l'arrete toujours."""
+    try:
+        await module.preparer()
+        module.a_preparer = 0
+        return None
+    except PasDeReponse as ex:
+        attente = ATTENTE_PREPARATION[min(module.a_preparer, len(ATTENTE_PREPARATION) - 1)]
+        if not module.a_preparer:
+            module._noter("%s : le module attend et reessaie tout seul." % ex)
+        module.a_preparer += 1
+        module.preparer_a = module.horloge() + attente
+        return attente
+
+
+class EtatCarte:
+    """26/12 : le jeu ne repond plus aux demandes de carte (gaa). Commun a tous les modules de la session : au lieu d'insister (10 s
+    d'attente a chaque demande) et de croire les zones perdues, plus aucune demande pendant 30 s, puis 1, 2 et 5 min."""
+    PAUSES = (30, 60, 120, 300)
+    ZONES_MIN = 3                      # zones differentes sans aucune reponse de suite avant de conclure (une zone seule peut manquer)
+
+    def __init__(self):
+        self.jusqua = self.debut = float("-inf")
+        self.pauses, self.demandes, self.zones = 0, 0, set()
+        self.temoin = None             # (royaume, zone) deja lue : redemandee pour savoir si c'est la carte ou seulement une zone
+
+    def muette(self, t):
+        return t < self.jusqua
+
+    def silence(self, zones, t):
+        """Aucune reponse a ces zones -> True si c'est le debut d'un silence (a dire une fois)."""
+        self.demandes += 1
+        self.zones.update(zones)
+        if not self.pauses and (self.demandes < 2 or len(self.zones) < self.ZONES_MIN):
+            return False
+        self.jusqua = t + self.PAUSES[min(self.pauses, len(self.PAUSES) - 1)]
+        self.pauses += 1
+        if self.pauses == 1:
+            self.debut = t
+        return self.pauses == 1
+
+    def repond(self):
+        """La carte repond -> True si elle etait muette (a dire)."""
+        finie = self.pauses > 0
+        self.jusqua = float("-inf")
+        self.pauses, self.demandes = 0, 0
+        self.zones.clear()
+        return finie
+
+
 class Partage:
     """Etat commun a tous les modules qui tournent dans la MEME session (lanceur commun, src/bot.py).
     Les modules ne se connaissent pas : ils passent seulement par cet objet.
@@ -1517,6 +1576,7 @@ class Partage:
         self.limite_jour = None            # lanceur (23/12) : attaques du jour et limite choisie (limite_attaques.CompteurJour)
         self.au_repos = {}                 # lanceur (26/12) : module qui attend apres une erreur -> heure de sa reprise
         self.signaler = lambda nom, ex: None    # lanceur (26/12) : ecrit dans le journal l'erreur d'une question posee a un module
+        self.carte = EtatCarte()           # 26/12 : le jeu repond-il aux demandes de carte ?
         self._derniers_gardes = {}         # derniers commandants gardes connus (la question a echoue : on garde les memes)
 
     def _question(self, nom, f, defaut):
@@ -1596,6 +1656,8 @@ class ModuleTours:
     NOM_CIBLE = "tour"             # mot affiche devant les coordonnees de la cible
     NOM_MODULE = "TOURS"           # nom du module dans le message de demarrage
     ATTENTE_APRES_ATTAQUE = 90     # secondes, apres le trajet aller, avant de relire la cible sur la carte
+    a_preparer = 0                 # 26/12 : essais de demarrage sans reponse du jeu (0 = demarre), voir preparer_ou_attendre
+    preparer_a = 0
     TYPES_CIBLES = (2,)            # types d'objets de la carte que ce module attaque (2 = tour) : voir cible_du_joueur
 
     def __init__(self, jeu, cfg, sources, effets=None, appris=None, sortie=print, lire=None, vivante=None,
@@ -1638,6 +1700,7 @@ class ModuleTours:
         self._dernier_msg = ("", 0)
         self.cache = {}            # royaume -> {zone: (instant de lecture, {(x, y): entree})} : zones deja lues (les tours ne bougent pas)
         self.cran = {}             # royaume -> nombre de couronnes deja lues
+        self.zones_a_reprendre = {}    # 26/12 : (royaume, zone) sans reponse a la lecture de sa couronne -> instant ou la redemander
         self.raisons = {}          # zone -> pourquoi elle n'a pas ete lue (derniere lecture par lots)
         self._place_laissee = False    # passage arrete apres une attaque pour un module qui relit ses cibles : la suite aussitot
         self._suite = False            # ce passage est la suite du precedent (le nombre de tours libres a deja ete dit)
@@ -1943,6 +2006,22 @@ class ModuleTours:
             self._crans[kid] = [[z for _, _, z in sorted(niveaux.get(k, []))] for k in range(max(niveaux) + 1)] if niveaux else []
         return self._crans[kid]
 
+    def carte_muette(self):
+        """True tant qu'on ne redemande pas la carte au jeu (il ne repondait plus, 26/12)."""
+        return self.partage.carte.muette(self.horloge())
+
+    async def _temoin_repond(self):
+        """Redemande une zone deja lue : True si le jeu donne toujours la carte."""
+        kid, c = self.partage.carte.temoin
+        await self._vider()
+        await self.jeu.envoyer("gaa", {"KID": kid, "AX1": c[0], "AY1": c[1], "AX2": c[2], "AY2": c[3]})
+        return bool(await self.jeu.attendre("gaa", 5))
+
+    def _attendre_carte(self):
+        """Carte muette, rien d'autre a faire : secondes avant le passage suivant (60 au plus)."""
+        self._attente_msg("carte-muette", "En attente de la carte : le jeu ne la donne pas pour l'instant.")
+        return min(60, max(1, self.partage.carte.jusqua - self.horloge()))
+
     async def _demander_zones(self, kid, carres, delai=10):
         """Plusieurs zones de 13x13 cases demandees d'un coup (LOT_ZONES a la fois, sans attendre chaque reponse, comme le jeu)
         -> {zone: objets de la carte, ou None si pas lue (raison dans self.raisons[zone])}.
@@ -1951,6 +2030,16 @@ class ModuleTours:
         res = {}
         for i in range(0, len(carres), LOT_ZONES):
             lot = list(carres[i:i + LOT_ZONES])
+            if self.carte_muette():                      # 26/12 : le jeu ne repond plus : on n'insiste pas
+                res.update((c, None) for c in lot)
+                self.raisons.update((c, "le jeu ne donne plus la carte") for c in lot)
+                continue
+            recu, carte = False, self.partage.carte
+            if carte.pauses and carte.temoin and not await self._temoin_repond():
+                carte.silence(lot, self.horloge())       # toujours muette : 5 s perdues, pas 10 s par lot
+                res.update((c, None) for c in lot)
+                self.raisons.update((c, "le jeu ne donne plus la carte") for c in lot)
+                continue
             await self._vider()
             for c in lot:
                 await self.jeu.envoyer("gaa", {"KID": kid, "AX1": c[0], "AY1": c[1], "AX2": c[2], "AY2": c[3]})
@@ -1961,6 +2050,7 @@ class ModuleTours:
                 rep = await self.jeu.attendre("gaa", delai)
                 if not rep:
                     break
+                recu = True
                 d = T.json_ou_none(rep[2])
                 if rep[1] != 0 or not isinstance(d, dict):
                     c = attente.pop(0)                   # erreur : le jeu repond dans l'ordre des demandes
@@ -1987,6 +2077,18 @@ class ModuleTours:
             for c in attente:
                 res[c] = None
                 self.raisons[c] = mauvaise or "pas de reponse en %d s" % delai
+            if recu:
+                lue = next((c for c in lot if res.get(c) is not None), None)
+                carte.temoin = carte.temoin if lue is None else (kid, lue)
+            elif carte.demandes and carte.temoin:        # les zones de ce lot ne repondent pas ; et une zone deja lue ?
+                recu = await self._temoin_repond()
+            if recu:
+                debut = carte.debut
+                if carte.repond():
+                    self._noter("   le jeu donne de nouveau la carte (silence de %s)." % duree(self.horloge() - debut))
+            elif carte.silence(lot, self.horloge()):
+                self._noter("   le jeu ne donne plus la carte : nouvel essai dans %s, puis de moins en moins souvent ; rien n'est "
+                            "perdu, les autres actions continuent." % duree(carte.PAUSES[0]))
             await self.dormir(T.PAUSE_ENTRE_GAA)
         return res
 
@@ -2001,6 +2103,8 @@ class ModuleTours:
     async def _lire_zone(self, kid, z):
         """Lit une zone de la carte ; met a jour le cache. Renvoie True si le jeu a repondu (2 essais)."""
         for essai in range(2):
+            if essai and self.carte_muette():
+                break
             ai = (await self._demander_zones(kid, [z], 10 if essai == 0 else 6))[z]
             if ai is not None:
                 self._garder_zone(kid, z, ai)
@@ -2009,17 +2113,22 @@ class ModuleTours:
         return False
 
     async def _lire_cran(self, kid):
-        """Lit la couronne suivante (13 cases de plus autour du chateau) du royaume."""
+        """Lit la couronne suivante (13 cases de plus autour du chateau) du royaume. 26/12 : la couronne n'est comptee lue qu'a la
+        fin (passage interrompu, carte muette : la suite la prochaine fois) ; une zone sans reponse est redemandee plus tard."""
         k = self.cran.get(kid, 0)
-        zones = self._couronnes(kid)[k]
-        self.cran[kid] = k + 1
+        zones = [z for z in self._couronnes(kid)[k] if z not in self.cache.get(kid, {})]
         debut, ratees = self.horloge(), 0
         lues = await self._demander_zones(kid, zones)     # 23/12 : par lots de 8 (avant : une zone a la fois, 4 fois plus long)
         for z in zones:
             if lues.get(z) is not None:
                 self._garder_zone(kid, z, lues[z])
-            elif not await self._lire_zone(kid, z):       # pas de reponse dans le lot : redemandee seule
+        for z in zones:
+            if lues.get(z) is None and not await self._lire_zone(kid, z):       # pas de reponse dans le lot : redemandee seule
+                if self.carte_muette():
+                    return
                 ratees += 1
+                self.zones_a_reprendre[(kid, z)] = self.horloge() + REPRENDRE_ZONE
+        self.cran[kid] = k + 1
         if k > 0:
             self.sortie("   carte du royaume %d (%s) elargie jusqu'a %d cases (%d zone(s)%s, %s)."
                         % (kid, ROYAUMES[kid], (k + 1) * LARGEUR_CRAN, len(zones),
@@ -2041,6 +2150,16 @@ class ModuleTours:
                         a_relire.append((rang, ordre, kid, z))
         for _, _, kid, z in sorted(a_relire)[:ZONES_RELUES_PAR_PASSAGE]:
             await self._lire_zone(kid, z)
+        dues = [c for c, quand in self.zones_a_reprendre.items() if quand <= t]
+        if dues and not self.carte_muette():
+            kid = dues[0][0]                                  # un seul lot par passage (15 s au plus)
+            lues = await self._demander_zones(kid, [z for k, z in dues if k == kid][:LOT_ZONES])
+            for z, ai in lues.items():
+                if ai is not None:
+                    self._garder_zone(kid, z, ai)
+                    del self.zones_a_reprendre[(kid, z)]
+                elif not self.carte_muette():
+                    self.zones_a_reprendre[(kid, z)] = self.horloge() + REPRENDRE_ZONE
 
     def _tours_libres(self):
         """[(distance, royaume, entree)] : tours libres dans les zones deja lues (minuteur ecoule depuis la lecture), pas engagees."""
@@ -2098,6 +2217,8 @@ class ModuleTours:
             if not suivants:
                 return cands
             await self._lire_cran(min(suivants)[1])           # le royaume dont la prochaine couronne est la plus proche
+            if self.carte_muette():
+                return self._tours_libres()
 
     async def _verifier_tour(self, cand):
         """Relit la zone de la tour juste avant l'attaque (elle a pu changer) : renvoie l'entree a jour, ou None si plus libre."""
@@ -2879,6 +3000,8 @@ class ModuleTours:
                 cede = True
                 break
             cands = await self.candidates(len(restants))
+            if self.carte_muette():                        # chaque cible est relue avant l'attaque : rien a faire sans la carte
+                return self._attendre_carte()
             cand = next((c for c in cands if self.sans_stock.get(c[1], 0) <= self.horloge()), None)
             if cand is None:
                 if not partis:

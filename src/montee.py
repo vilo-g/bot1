@@ -349,7 +349,7 @@ class ModuleMontee(tours.ModuleTours):
     def commandants_gardes(self):
         """Commandants que les AUTRES modules ne prennent pas : tous ceux de la montee, sauf ceux que le module forteresses
         garde pour une forteresse attaquable bientot (option A : les forteresses peuvent les emprunter)."""
-        if self.fini:
+        if self.fini or self.a_preparer:
             return set()
         return set(self.cfg["commandants"]) - self.partage.gardes_de("FORTERESSES")
 
@@ -380,7 +380,7 @@ class ModuleMontee(tours.ModuleTours):
         """Combat imminent ou a traiter, blocage a sauter avant la prochaine arrivee : les autres modules (sauf la defense) laissent
         la place quelques secondes. Les DEPARTS de la salve ne sont pas une urgence (14/11) : sinon, salve continue avec beaucoup de
         commandants, le module tours ne repartait jamais avec ses propres commandants ; il passe entre deux departs."""
-        if self.fini:
+        if self.fini or self.a_preparer:
             return False
         t = self.horloge()
         if self.combats or any(a["arrivee"] - 1.0 <= t <= a["arrivee"] + ATTENTE_COMBAT for a in self.vol):
@@ -409,7 +409,7 @@ class ModuleMontee(tours.ModuleTours):
         e = await self._lire_tour()
         nom = "%s (%d,%d)" % (ROYAUMES[self.kid], self.x, self.y)
         if e is False:
-            raise ArretModule("le jeu ne donne pas la carte autour de la tour %s : relance le bot." % nom)
+            raise tours.PasDeReponse("le jeu ne donne pas la carte autour de la tour %s" % nom)
         if e is None or not self._est_la_tour(e):
             raise ArretModule("ERREUR DE REGLAGE : il n'y a pas de tour en %s (%s). Corrige les coordonnees dans l'interface "
                               "(page Tours lev max)." % (nom, "rien a cet endroit" if e is None else "autre chose : type %s" % e[0]))
@@ -443,6 +443,13 @@ class ModuleMontee(tours.ModuleTours):
     # ------------------------------------------------------------------ un passage
     async def cycle(self):
         try:
+            if self.a_preparer:                   # 26/12 : le jeu n'avait pas repondu au demarrage
+                await self._absorber()
+                attente = self.preparer_a - self.horloge()
+                if attente <= 0:
+                    attente = await tours.preparer_ou_attendre(self)
+                if attente is not None:
+                    return attente
             return await self._passage()
         except ArretModule:                       # 26/12 : seulement un vrai arret ; un passage interrompu (Chrome lent, defense qui
             self.fini = True                      # passe d'abord, erreur) garde ses commandants et reprend au passage suivant
@@ -849,5 +856,5 @@ async def lanceur_demarrer(jeu, cfg, ressources, args, partage, sortie=print, li
                           fiches_outils=ressources["fiches_outils"], partage=partage)
     module.unites = ressources.get("unites")
     partage.reservations[ModuleMontee.NOM_MODULE] = module.commandants_gardes
-    await module.preparer()
+    await tours.preparer_ou_attendre(module)
     return module

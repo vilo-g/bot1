@@ -57,7 +57,9 @@ LECTURE_PAR_MORCEAUX = True           # False : la 1re lecture est faite en enti
 PAUSE_LECTURE = 0.3                   # pause entre deux morceaux : les autres modules (tours) passent entre deux
 ESSAIS_PAR_COMMANDANT = 8             # forteresses essayees au plus pour un commandant et un passage
 CARTE_DEFAUT = object()               # "utiliser FICHIER_CARTE" (None = ne rien memoriser, pour les tests)
-ESSAIS_ZONE = 3                       # une zone sans reponse est retentee a 3 lectures de suite, puis a 3 relectures, puis abandonnee
+ESSAIS_ZONE = 3                       # une zone sans reponse est retentee a 3 lectures de suite, puis a 3 relectures, puis laissee...
+OUBLI_ABANDON = 3600                  # ... pendant 1 h (26/12 ; avant : jusqu'au prochain lancement)
+REPRISES_MAX = 3                      # 1re lecture incomplete : zones manquantes redemandees 3 fois, puis la carte est gardee telle quelle
 RESERVE_MAX_SECONDES = 3600           # reservation des commandants : au plus 1 h avant qu'une forteresse soit attaquable
 
 
@@ -580,12 +582,15 @@ class ModuleForteresses(tours.ModuleTours):
         self.manquantes = {}         # royaume -> {zone: relectures deja ratees} : zones que le jeu n'a pas voulu donner
         self.fins = {}               # 04/12 : royaume -> {(x, y): heure de fin du delai lu sur la carte} (toutes les zones lues)
         self._longues_ecrites = {}   # royaume -> derniere liste "longues" ecrite dans le fichier de la carte
-        self.abandonnees = {}        # royaume -> {zone} : zones qui ne repondent jamais (plus relues pendant cette session)
+        self.abandonnees = {}        # royaume -> {zone} : zones qui ne repondent jamais (plus relues pendant OUBLI_ABANDON s)
+        self._oubli_t = None         # instant ou elles seront redemandees
+        self._reste = {}             # 26/12 : royaume -> 1re lecture incomplete (voir _finir_lecture) : seules ses zones manquantes sont relues
         self.raison = ""             # pourquoi la derniere zone n'a pas ete lue
         self.fort = {}               # (royaume, x, y) -> {"niveau": n, "dispo": instant ou elle est attaquable}
         self.releve_t = None         # instant de la derniere lecture des minuteurs
         self._a_relire = []          # [(royaume, zone)] : relecture des minuteurs en cours, quelques zones par passage
         self._releve_initiale = False  # minuteurs des positions memorisees en cours de relecture (demarrage)
+        self._ignorees_dites = set()   # zones laissees de cote deja dites
         self._pressees = set()       # 23/12 : zones de cette relecture ou une forteresse est peut-etre libre (relues d'abord)
         self._lecture = {}           # royaume -> 1re lecture de la carte EN COURS (par morceaux, entre deux attaques)
 
@@ -927,7 +932,11 @@ class ModuleForteresses(tours.ModuleTours):
 
     def relecture_demarrage(self):
         """True pendant la relecture du demarrage : les tours attaquent entre deux morceaux (Partage.a_laisser_passer, 23/12)."""
-        return bool(self._releve_initiale and self._a_relire) and not self.partage.limite_atteinte()
+        return self._minuteurs_en_cours() and not self.partage.limite_atteinte()
+
+    def _minuteurs_en_cours(self):
+        """Relecture du demarrage a continuer maintenant (carte muette : elle attend, les autres modules passent ; 26/12)."""
+        return bool(self._releve_initiale and self._a_relire) and not self.carte_muette()
 
     # ---------------------------------------------------------------- reservation des commandants communs
     def _reglage_reserve(self):
@@ -1046,6 +1055,17 @@ class ModuleForteresses(tours.ModuleTours):
         depuis = en_portee(depuis)
         tout = zones_portee(src["x"], src["y"], portee)
         zs = tout
+        reste = self._reste.get(kid)
+        if reste and (reste["portee"], reste["depuis"]) != (tuple(portee), depuis or 0):
+            del self._reste[kid]
+            reste = None                                 # distance changee : l'ancienne lecture ne compte plus
+        if reste:
+            self._lecture[kid] = {"zones": [(c, 0) for c in reste["zones"]], "total": len(reste["zones"]), "vues": reste["vues"],
+                                  "echecs": [], "raisons": {}, "debut": self.horloge(), "faites": 0, "prochain": 0.25,
+                                  "depuis": depuis or 0, "liste": reste["liste"]}
+            self._noter("Carte du royaume %d (%s) : %d zone(s) sans reponse redemandee(s) (essai %d sur %d)."
+                        % (kid, ROYAUMES[kid], len(reste["zones"]), reste["essais"], REPRISES_MAX))
+            return
         if depuis:
             anciennes = list(self.manquantes.get(kid, {}))
             zs = [c for c in tout if zone_nouvelle(c, src["x"], src["y"], depuis, portee) or any(chevauche(c, z) for z in anciennes)]
@@ -1067,7 +1087,10 @@ class ModuleForteresses(tours.ModuleTours):
                         % (kid, ROYAUMES[kid], texte_portee(portee), len(zs), forme, duree(sec)))
 
     def _lecture_en_cours(self):
-        """True s'il reste des zones a lire dans un royaume actif (1re lecture par morceaux)."""
+        """True s'il reste des zones a lire dans un royaume actif (1re lecture par morceaux). Carte muette : non, la lecture attend
+        (les commandants ne sont pas gardes pour rien, 26/12)."""
+        if self.carte_muette():
+            return False
         actifs = set(self._royaumes_carte())
         return any(k in actifs and st["zones"] for k, st in self._lecture.items())
 
@@ -1083,7 +1106,7 @@ class ModuleForteresses(tours.ModuleTours):
         """Lit au plus `nb` zones de la 1re lecture (tous royaumes : la zone la plus proche de SON chateau d'abord). Une zone sans
         reponse est remise a la fin (ESSAIS_ZONE essais en tout). Royaume termine : carte memorisee (voir _finir_lecture)."""
         faites = 0
-        while faites < (nb or ZONES_LECTURE_PAR_PASSAGE):
+        while faites < (nb or ZONES_LECTURE_PAR_PASSAGE) and not self.carte_muette():
             actifs = set(self._royaumes_carte())
             prets = [k for k, st in self._lecture.items() if k in actifs and st["zones"]]
             if not prets:
@@ -1092,7 +1115,14 @@ class ModuleForteresses(tours.ModuleTours):
             st = self._lecture[kid]
             lot = [st["zones"].pop(0) for _ in range(min(PAR_LOT, len(st["zones"]), (nb or ZONES_LECTURE_PAR_PASSAGE) - faites))]
             faites += len(lot)
-            lus = await self._lire_carres(kid, [c for c, _ in lot], delai=10 if all(e == 0 for _, e in lot) else 6)
+            try:
+                lus = await self._lire_carres(kid, [c for c, _ in lot], delai=10 if all(e == 0 for _, e in lot) else 6)
+            except BaseException:                        # 26/12 : passage interrompu : ces zones restent a lire
+                st["zones"][:0] = lot
+                raise
+            if self.carte_muette():                      # le jeu ne repond plus : ces zones ne sont pas en cause
+                st["zones"][:0] = [z for z in lot if lus.get(z[0]) is None]
+                lot = [z for z in lot if lus.get(z[0]) is not None]
             src, portee = self.sources[kid], self._portee(kid)
             for c, essais in lot:
                 fs = lus.get(c)
@@ -1138,7 +1168,9 @@ class ModuleForteresses(tours.ModuleTours):
         st = self._lecture.pop(kid)
         src, portee = self.sources[kid], self._portee(kid)
         nom = "royaume %d (%s)" % (kid, ROYAUMES[kid])
-        echecs, nb, vues = st["echecs"], st["total"], st["vues"]
+        echecs, nb, vues = st["echecs"], len(st.get("liste") or ()) or st["total"], st["vues"]
+        reste = self._reste.pop(kid, None)
+        essais = reste["essais"] + 1 if reste else 1
         depuis = en_portee(st.get("depuis", 0))
         grille = set(zones_portee(src["x"], src["y"], portee))
         lues = set(st["liste"]) if "liste" in st else grille
@@ -1160,7 +1192,7 @@ class ModuleForteresses(tours.ModuleTours):
             del self.fort[k]                       # plus rien a cette position (ancienne lecture)
         self.fins[kid] = {p: f for p, f in self.fins.get(kid, {}).items() if p in self.carte[kid]}
         rates = self.manquantes.setdefault(kid, {})
-        if len(echecs) <= max(3, nb // 20):
+        if len(echecs) <= max(3, nb // 20) or essais > REPRISES_MAX:
             # carte (presque) complete : memorisee, les zones ratees seront retentees ; bande seule : ce qui etait deja lu
             # plus loin dans un quart (distance reduite d'un cote, agrandie de l'autre) reste connu
             self.lu_jusqua[kid] = tuple(max(a, b) for a, b in zip(depuis, portee)) if depuis else portee
@@ -1170,8 +1202,10 @@ class ModuleForteresses(tours.ModuleTours):
             rates.update({z: 0 for z in echecs})
             self._sauver_carte()
         else:
-            self._noter("   %s : trop de zones sans reponse (%d sur %d) : %s sera relue dans %s."
-                        % (nom, len(echecs), nb, "la bande" if depuis else "la carte", duree(REFRAICHIR)))
+            self._reste[kid] = {"portee": tuple(portee), "depuis": depuis or 0, "zones": list(echecs), "vues": dict(vues),
+                                "liste": list(lues), "essais": essais}
+            self._noter("   %s : trop de zones sans reponse (%d sur %d) : elles seront redemandees dans %s."
+                        % (nom, len(echecs), nb, duree(REFRAICHIR)))
         proches = sum(1 for (x, y) in self.carte[kid] if dans_portee(portee, src["x"], src["y"], x, y))
         tp = texte_portee(portee)
         if depuis:
@@ -1194,6 +1228,13 @@ class ModuleForteresses(tours.ModuleTours):
         bloquer les autres modules du lanceur (un commandant de retour repart tout de suite). Toutes les REFRAICHIR secondes,
         la liste des zones a relire est refaite : zones qui contiennent une forteresse connue + zones deja ratees."""
         t = self.horloge()
+        if self.carte_muette():
+            return                                       # 26/12 : la relecture reprendra ou elle en etait
+        if self._oubli_t is not None and t >= self._oubli_t:
+            self._oubli_t = None                         # zones laissees de cote depuis 1 h : une nouvelle chance
+            for kid, laissees in self.abandonnees.items():
+                self.manquantes.setdefault(kid, {}).update({z: 0 for z in laissees})
+                laissees.clear()
         if not self._a_relire:
             if t - self.releve_t < REFRAICHIR:
                 return
@@ -1207,7 +1248,7 @@ class ModuleForteresses(tours.ModuleTours):
                                    if c not in laissees and (c in rates or any(dans_carre(c, x, y) for (x, y) in connues))]
             self.releve_t = t
         faites = 0
-        while self._a_relire and faites < ZONES_PAR_PASSAGE:
+        while self._a_relire and faites < ZONES_PAR_PASSAGE and not self.carte_muette():
             kid = self._a_relire[0][0]
             lot = []
             while self._a_relire and self._a_relire[0][0] == kid and len(lot) < min(PAR_LOT, ZONES_PAR_PASSAGE - faites):
@@ -1215,7 +1256,15 @@ class ModuleForteresses(tours.ModuleTours):
             faites += len(lot)
             if kid not in self._royaumes_carte():
                 continue
-            for c, fs in (await self._lire_carres(kid, lot, delai=6)).items():
+            try:
+                lus = await self._lire_carres(kid, lot, delai=6)
+            except BaseException:                        # passage interrompu : ces zones restent a relire
+                self._a_relire[:0] = [(kid, c) for c in lot]
+                raise
+            if self.carte_muette():                      # le jeu ne repond plus : ces zones ne sont pas en cause
+                self._a_relire[:0] = [(kid, c) for c in lot if lus.get(c) is None]
+                lus = {c: fs for c, fs in lus.items() if fs is not None}
+            for c, fs in lus.items():
                 self._zone_relue(kid, c, fs)
         if faites:
             self._sauver_delais(tout=not self._a_relire)   # 04/12 : la carte de l'interface montre les delais de plus de 24 h
@@ -1238,8 +1287,12 @@ class ModuleForteresses(tours.ModuleTours):
             if rates[c] >= ESSAIS_ZONE:
                 del rates[c]
                 self.abandonnees.setdefault(kid, set()).add(c)
-                self._noter("   royaume %d (%s) : la zone x %d a %d, y %d a %d ne repond jamais : elle est ignoree."
-                            % (kid, ROYAUMES[kid], c[0], c[2], c[1], c[3]))
+                if self._oubli_t is None:
+                    self._oubli_t = self.horloge() + OUBLI_ABANDON
+                if (kid, c) not in self._ignorees_dites:
+                    self._ignorees_dites.add((kid, c))
+                    self._noter("   royaume %d (%s) : la zone x %d a %d, y %d a %d ne repond pas : redemandee une fois par heure."
+                                % (kid, ROYAUMES[kid], c[0], c[2], c[1], c[3]))
             return
         rates.pop(c, None)
         self._appliquer_zone(kid, c, fs)
@@ -1321,7 +1374,7 @@ class ModuleForteresses(tours.ModuleTours):
         reservation compris) : le lanceur fait alors passer ce module tout de suite, les autres s'interrompent."""
         if self.partage.limite_atteinte():
             return False                                 # 23/12 : plus d'attaque aujourd'hui, les autres modules passent
-        if self._releve_initiale and self._a_relire and self._a_relire[0] in self._pressees:
+        if self._minuteurs_en_cours() and self._a_relire[0] in self._pressees:
             return True                                  # demarrage : d'abord les forteresses peut-etre libres
         if not self._libres():
             return False
@@ -1390,7 +1443,7 @@ class ModuleForteresses(tours.ModuleTours):
                 raise ArretModule("Aucun des commandants choisis n'existe dans ta liste : arret.")
             attente = max(5, min(restants) - t)
             self._attente_msg("commandants", "En attente : un commandant revient au plus tard dans %s." % duree(attente))
-            if self._releve_initiale and self._a_relire:
+            if self._minuteurs_en_cours():
                 await self._rafraichir()
                 return 0.1
             if self._lecture_en_cours():
@@ -1398,11 +1451,11 @@ class ModuleForteresses(tours.ModuleTours):
                 return PAUSE_LECTURE
             if self._a_relire:
                 await self._rafraichir()
-                return 0.1 if self._releve_initiale else min(attente, 2)
+                return 0.1 if self._minuteurs_en_cours() else min(attente, 2)
             return min(attente, 3)
         if self.releve_t is None or (self._lecture_complete_a_refaire() and t - self.releve_t >= REFRAICHIR):
             await self.releve()                      # au demarrage, ou si la 1re lecture a rate : (re)lance la lecture par morceaux
-        if self._releve_initiale and self._a_relire:
+        if self._minuteurs_en_cours():
             await self._rafraichir()                 # demarrage : minuteurs des positions memorisees d'abord (quelques secondes)
         elif self._lecture_en_cours():
             await self._lire_morceau()               # 1re lecture : quelques zones, puis on attaque ce qui a ete trouve
@@ -1416,7 +1469,10 @@ class ModuleForteresses(tours.ModuleTours):
                 self._attente_msg("lecture", "Lecture de la carte en cours (%d %%) : rien d'attaquable pour l'instant "
                                   "(%d commandant(s) pret(s))." % (self.avancement_lecture(), len(libres)))
                 return PAUSE_LECTURE
-            if self._releve_initiale and self._a_relire:
+            if self.carte_muette():
+                attente = self._attendre_carte()     # une forteresse deja connue qui se libere avant est quand meme attaquee
+                return attente if proch is None else max(0.5, min(attente, proch))
+            if self._minuteurs_en_cours():
                 self._attente_msg("minuteurs", "Lecture des minuteurs des forteresses en cours (%d zone(s) restante(s))."
                                   % len(self._a_relire))
                 return 0.1

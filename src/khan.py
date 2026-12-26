@@ -67,5 +67,5 @@ async def lanceur_demarrer(jeu, cfg, ressources, args, partage, sortie=print, li
                                    soldats_def=ressources.get("soldats_def"), sortie=sortie, lire=lire,
                                    simulation=args.simulation, confirmer=False, partage=partage)
     partage.reservations[evenements.ModuleKhan.NOM_MODULE] = module.commandants_gardes
-    await module.preparer()
+    await tours.preparer_ou_attendre(module)
     return module

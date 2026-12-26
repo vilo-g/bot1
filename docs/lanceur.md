@@ -459,6 +459,22 @@ réservation dans `docs/module-forteresses.md`.
 
 Testé sur un faux jeu seulement.
 
+## Le jeu ne donne plus la carte (26/12)
+
+Commun à tous les modules (`EtatCarte`, dans `src/tours.py`) :
+
+- 3 zones différentes sans réponse, et une zone témoin (déjà lue) muette aussi : plus aucune demande de carte pendant 30 s, puis
+  1, 2 et 5 min. Une ligne au début, une au retour. Les autres actions continuent.
+- Rien n'est perdu : les zones pas lues (ou un passage interrompu) sont relues ensuite. Une zone muette seule est redemandée
+  (tours : après 10 min ; forteresses : une fois par heure).
+- Forteresses : pendant ce temps, ni urgence ni commandants gardés pour la lecture. Première lecture incomplète : seules les zones
+  manquantes sont redemandées, 3 fois au plus.
+- Tours lev max, Nomades, Samouraïs, Khan, Corbeaux : pas de réponse au démarrage = nouvel essai après 1, 2 puis 5 min. Un réglage
+  faux arrête toujours le module.
+- Bérimond : recherche de la tour après 5 s, 30 s, 1, 2 puis 5 min.
+
+Testé sur un faux jeu seulement.
+
 ## Ajouter un module
 
 Un fichier `src/<nom>.py` qui fournit :

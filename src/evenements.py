@@ -561,7 +561,7 @@ class ModuleNomades(montee.ModuleMontee):
         e = await self._lire_tour()
         camp, autre = self.ev["camp"], {ZONE_CAMP: "un camp nomade", ZONE_SAMOURAIS: "un camp samourai"}
         if e is False:
-            raise ArretModule("le jeu ne donne pas la carte autour du %s (%d,%d) : relance le bot." % (camp, self.x, self.y))
+            raise tours.PasDeReponse("le jeu ne donne pas la carte autour du %s (%d,%d)" % (camp, self.x, self.y))
         if e is None or not self._est_la_tour(e):
             vu = (autre.get(e[0]) if isinstance(e, list) and e else None)
             raise ArretModule("%s : il n'y a pas de %s en (%d,%d) (%s). L'evenement des %s est-il en cours ? Verifie les coordonnees "
@@ -679,6 +679,7 @@ class ModuleKhan(ModuleNomades):
     def __init__(self, jeu, cfg, sources, effets=None, camps=None, types_effets=None, chateau=None, soldats_def=None, **kw):
         kw.setdefault("journal", os.path.join(tours.DOSSIER_CAPTURES, "journal_khan.txt"))
         super().__init__(jeu, cfg, sources, effets, camps=camps, types_effets=types_effets, **kw)
+        self.sei_muet = False            # 26/12 : derniere lecture de la rage sans aucune reponse du jeu
         self.rage = None                 # rage du joueur (rpr / sei)
         self.rage_prevue = {}            # commandant (lid) -> rage attendue de son attaque en route
         self.declenchements = 0
@@ -803,6 +804,7 @@ class ModuleKhan(ModuleNomades):
 
     async def _lire_rage(self):
         rep = await self._demander("sei", {})
+        self.sei_muet = not rep
         d = T.json_ou_none(rep[2]) if rep and rep[1] == 0 else None
         for e in (d.get("E") or []) if isinstance(d, dict) else []:
             if isinstance(e, dict) and e.get("EID") == EVENEMENT_NOMADES and isinstance(e.get("AC"), dict):
@@ -813,6 +815,8 @@ class ModuleKhan(ModuleNomades):
 
     async def preparer(self):
         rep = await self._demander("fnm", {"T": ZONE_KHAN, "KID": KID, "LMIN": -1, "LMAX": -1, "NID": -801})
+        if not rep:
+            raise tours.PasDeReponse("KHAN : le jeu ne donne pas le camp du Khan")
         d = T.json_ou_none(rep[2]) if rep and rep[1] == 0 else None
         ai = ((d.get("gaa") or {}).get("AI") or [None])[0] if isinstance(d, dict) else None
         if not (isinstance(d, dict) and entier(d.get("X")) is not None and entier(d.get("Y")) is not None and isinstance(ai, list)):
@@ -824,6 +828,8 @@ class ModuleKhan(ModuleNomades):
         self._noter_entree(ai)
         self.v_combat = ai[4]
         if not await self._lire_rage() or self.rage is None:
+            if self.sei_muet:
+                raise tours.PasDeReponse("KHAN : le jeu ne donne pas ta rage")
             raise ArretModule("KHAN : le jeu ne donne pas ta rage (evenement des nomades introuvable).")
         p = self.palier()
         if not p.get("rage_attaque"):
@@ -883,7 +889,7 @@ class ModuleKhan(ModuleNomades):
 
     def occupe_bientot(self):
         """Le module Khan a-t-il quelque chose a faire dans les 30 s (ordonnanceur : les autres modules attendent) ?"""
-        if self.fini:
+        if self.fini or self.a_preparer:
             return False
         t, marge = self.horloge(), self.MARGE_PRIORITE
         if self.combats or (self.salve is not None and not self.salve.get("fermee")):
@@ -1707,7 +1713,7 @@ class ModuleCorbeaux(tours.ModuleTours):
     # ---- lanceur commun
     def commandants_gardes(self):
         """Commandants que les AUTRES modules ne prennent pas (sauf ceux gardes par les forteresses pour une forteresse)."""
-        if self.fini:
+        if self.fini or self.a_preparer:
             return set()
         return set(self.cfg["commandants"]) - self.partage.gardes_de("FORTERESSES")
 
@@ -1728,6 +1734,9 @@ class ModuleCorbeaux(tours.ModuleTours):
         await self._chercher_camps(complet=True)
         src = self.sources[KID]                  # le plus proche du chateau de depart
         camps = sorted(self._tours_connues(), key=lambda k: math.hypot(k[1] - src["x"], k[2] - src["y"]))
+        lues = self.cache.get(KID, {})
+        if not camps and any(z not in lues for zones in self._couronnes(KID) for z in zones):
+            raise tours.PasDeReponse("CORBEAUX DE SANG : le jeu ne donne pas toute la carte autour du chateau")      # 26/12
         if not camps:
             self.fini = True
             raise ArretModule("CORBEAUX DE SANG : aucun camp des Corbeaux de sang a moins de %d cases de ton chateau principal du vert. "
@@ -1755,6 +1764,13 @@ class ModuleCorbeaux(tours.ModuleTours):
                 if not self.en_route:
                     self._terminer("%d attaques envoyees (limite : %d)" % (self.nb_attaques, self.max_corbeaux))
                 return 5
+            if self.a_preparer:                       # 26/12 : le jeu n'avait pas repondu au demarrage
+                await self._absorber()
+                attente = self.preparer_a - self.horloge()
+                if attente <= 0:
+                    attente = await tours.preparer_ou_attendre(self)
+                if attente is not None:
+                    return attente
             return await super().cycle()
         except ArretModule:                       # (pas un passage interrompu : voir montee.cycle, 26/12)
             self.fini = True
@@ -1861,5 +1877,5 @@ async def lanceur_demarrer(jeu, cfg, ressources, args, partage, sortie=print, li
                         types_effets=ressources.get("types_effets"), sortie=sortie, lire=lire, simulation=args.simulation, confirmer=False,
                         presets=presets, partage=partage)
     partage.reservations[ModuleNomades.NOM_MODULE] = module.commandants_gardes
-    await module.preparer()
+    await tours.preparer_ou_attendre(module)
     return module

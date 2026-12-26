@@ -1598,6 +1598,7 @@ class ModuleBerimond:
         self.file_aux, self.places_aux, self.prochain_recrutement, self.refus_aux = None, None, 0, 0    # auxiliaires de la caserne du camp
         # attaques
         self.tours_vues, self.a_lire, self.cible = {}, None, None
+        self.carte_ratee = 0         # 26/12 : lectures de la carte sans reponse, de suite
         self.armee, self.voie, self.temps = cfg["attaque"], cfg["attaque"].get("voie"), None       # ce qui sert maintenant (voir _plan)
         self.sans_tour, self.lu_attaquables = {}, float("-inf")     # voie -> depuis quand elle n'a plus de tour ; heure de la derniere liste
         self.niveau_joueur = None            # niveau + niveau legendaire (liste des chateaux, puis gxp) : places de la cour
@@ -2687,8 +2688,14 @@ class ModuleBerimond:
             x, y = lot[-1]
             rep = await self._demander_suite("gaa", {"KID": KID, "AX1": x, "AY1": y, "AX2": x + 12, "AY2": y + 12}, len(lot))
             if not rep:
-                zones[:0] = lot                           # pas de reponse : relues au passage suivant
+                zones[:0] = lot                           # pas de reponse : relues plus tard, de moins en moins souvent (26/12)
+                self.carte_ratee += 1
+                attente = (5, 30, 60, 120, 300)[min(self.carte_ratee, 5) - 1]
+                self.pause_attaques = self.horloge() + attente
+                if self.carte_ratee > 1:
+                    self._dire("tour", "le jeu ne donne pas la carte ; le bot reessaie tout seul.")
                 return None
+            self.carte_ratee = 0
             for d in rep:
                 for e in (d.get("AI") or []) if d.get("KID") == KID else []:
                     if isinstance(e, list) and len(e) >= 10 and e[0] == TYPE_TOUR and entier(e[9]) is not None:
