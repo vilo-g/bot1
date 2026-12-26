@@ -1709,8 +1709,7 @@ class ModuleCorbeaux(tours.ModuleTours):
         """Commandants que les AUTRES modules ne prennent pas (sauf ceux gardes par les forteresses pour une forteresse)."""
         if self.fini:
             return set()
-        f = self.partage.reservations.get("FORTERESSES")
-        return set(self.cfg["commandants"]) - (set(f()) if f is not None else set())
+        return set(self.cfg["commandants"]) - self.partage.gardes_de("FORTERESSES")
 
     def progres(self):
         """Pour l'interface (bot_etat.json) : sans relire la carte ni rien noter."""
@@ -1757,7 +1756,7 @@ class ModuleCorbeaux(tours.ModuleTours):
                     self._terminer("%d attaques envoyees (limite : %d)" % (self.nb_attaques, self.max_corbeaux))
                 return 5
             return await super().cycle()
-        except BaseException:
+        except ArretModule:                       # (pas un passage interrompu : voir montee.cycle, 26/12)
             self.fini = True
             raise
 

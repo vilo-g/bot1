@@ -1515,6 +1515,30 @@ class Partage:
         self.fin_pause = lambda: None      # lanceur : heure prevue de la reprise (affichee dans l'interface), None hors pause
         self.permis_en_pause = set()       # NOM_MODULE des modules qui continuent pendant cette pause (Khan)
         self.limite_jour = None            # lanceur (23/12) : attaques du jour et limite choisie (limite_attaques.CompteurJour)
+        self.au_repos = {}                 # lanceur (26/12) : module qui attend apres une erreur -> heure de sa reprise
+        self.signaler = lambda nom, ex: None    # lanceur (26/12) : ecrit dans le journal l'erreur d'une question posee a un module
+        self._derniers_gardes = {}         # derniers commandants gardes connus (la question a echoue : on garde les memes)
+
+    def _question(self, nom, f, defaut):
+        """26/12 : f() d'un AUTRE module (urgence, reservation, relecture) : une erreur chez lui n'arrete pas celui qui demande."""
+        try:
+            return f()
+        except Exception as ex:
+            self.signaler(nom, ex)
+            return defaut
+
+    def urgent(self, nom):
+        """Le module `nom` a-t-il quelque chose a faire tout de suite ? Non s'il attend apres une erreur : il ne passerait pas."""
+        f = self.urgences.get(nom)
+        return f is not None and self.au_repos.get(nom, 0) <= time.time() and bool(self._question(nom, f, False))
+
+    def gardes_de(self, nom):
+        """Commandants gardes en ce moment par le module `nom` (ensemble vide : aucun, ou module absent)."""
+        f = self.reservations.get(nom)
+        if f is None:
+            return set()
+        res = self._derniers_gardes[nom] = self._question(nom, lambda: set(f()), self._derniers_gardes.get(nom, set()))
+        return set(res)
 
     def limite_atteinte(self):
         """La limite d'attaques par jour est atteinte (23/12) : plus aucun module n'attaque avant le lendemain."""
@@ -1539,12 +1563,12 @@ class Partage:
         p = self.priorites.get(nom)
         if p is None:
             return False
-        return any(self.priorites.get(autre, p) < p and f() for autre, f in list(self.urgences.items())
+        return any(self.priorites.get(autre, p) < p and self.urgent(autre) for autre in list(self.urgences)
                    if autre != nom and not (nom in self.ALTERNENT and self._relit(autre)))
 
     def _relit(self, autre):
         f = self.relectures.get(autre)
-        return f is not None and bool(f())
+        return f is not None and self.au_repos.get(autre, 0) <= time.time() and bool(self._question(autre, f, False))
 
     def a_laisser_passer(self, nom):
         """True si un module plus prioritaire que `nom` relit encore ses cibles (demarrage) : `nom` lui laisse la place apres
@@ -1557,9 +1581,9 @@ class Partage:
         """Commandants gardes par les modules autres que `nom`. Un module qui relit ses cibles au demarrage (23/12) garde tous ses
         commandants devant les modules ALTERNENT : une forteresse trouvee libre part tout de suite."""
         res = set()
-        for autre, f in list(self.reservations.items()):
+        for autre in list(self.reservations):
             if autre != nom:
-                res |= set(f())
+                res |= self.gardes_de(autre)
         if nom in self.ALTERNENT:
             for autre in list(self.relectures):
                 if autre != nom and self._relit(autre):

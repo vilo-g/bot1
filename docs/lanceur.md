@@ -445,6 +445,20 @@ Un commandant peut être dans la liste de plusieurs modules : il ne part qu'avec
 les commandants communs au démarrage. Pour que le module forteresses les garde avant ses forteresses, voir la
 réservation dans `docs/module-forteresses.md`.
 
+## Erreur imprévue dans un module (26/12)
+
+- **Question posée à un module** (`urgence()`, `occupe_bientot()`, `a_couper()`, réservations, `progres()`, retour `cat`) : l'erreur est
+  écrite (la même une fois par heure au plus) et le bot continue. Avant, elle arrêtait tout le bot, défense comprise. Les autres
+  modules passent par `partage.urgent(nom)` et `partage.gardes_de(nom)` (après une erreur : les derniers commandants connus).
+- **Erreur dans un passage** : le module reprend après 10 s, 30 s, 1 min puis 5 min ; il ne s'arrête qu'à la 5e erreur en une heure.
+  Pendant l'attente (`Entree.reposer`, `partage.au_repos`), ses urgences ne font pas attendre les autres. La défense reprend
+  toujours après 2 s. Un arrêt voulu (`ArretModule`) reste définitif.
+- **Passage interrompu** (Chrome lent, défense qui passe d'abord) : Tours lev max, événements et Khan gardent leurs commandants et
+  leur priorité ; `fini` n'est mis que par un vrai arrêt.
+- **Erreur au démarrage d'un module** : les autres démarrent (sauf si c'est la défense : le bot s'arrête et le dit).
+
+Testé sur un faux jeu seulement.
+
 ## Ajouter un module
 
 Un fichier `src/<nom>.py` qui fournit :

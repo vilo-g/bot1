@@ -236,11 +236,46 @@ class Entree:
         self.lents = 0              # reponses trop lentes de Chrome de suite (voir ordonnancer)
         self.tenace = bool(getattr(module, "JAMAIS_ARRETE", False))     # 26/12 : defense : aucune erreur ne l'arrete
         self.erreurs = {}           # texte d'une erreur imprevue -> heure ou elle a ete ecrite
+        self.plantages = []         # 26/12 : heures des passages arretes par une erreur imprevue (voir ERREURS_MAX)
+        self.repos_jusqua = float("-inf")       # 26/12 : le module attend jusque-la apres une erreur
+        self.sortie = print
 
     def urgent(self, t):
         """Le module a une attaque a faire TOUT DE SUITE (ex. forteresse attaquable + commandant libre) ?"""
         f = getattr(self.module, "urgence", None)
-        return f is not None and (t >= self.urgence_ignoree_jusqua or self.tenace) and bool(f())
+        if f is None or t < self.repos_jusqua or not (t >= self.urgence_ignoree_jusqua or self.tenace):
+            return False
+        return bool(self.demander(f, False))
+
+    def demander(self, f, defaut):
+        """26/12 : question posee au module par le lanceur (urgence, etat...) : une erreur est ecrite, elle n'arrete pas le bot."""
+        try:
+            return f()
+        except Exception as ex:
+            self.noter_erreur(ex)
+            return defaut
+
+    def noter_erreur(self, ex):
+        """Erreur imprevue ecrite en entier, la meme une fois par heure au plus."""
+        sortie, t = self.sortie, time.time()
+        texte = "%s: %s" % (type(ex).__name__, ex)
+        if t - self.erreurs.get(texte, float("-inf")) < 3600:
+            return
+        self.erreurs[texte] = t
+        sortie("[%s] ERREUR INATTENDUE (%s), le module continue - envoie ces lignes pour correction :" % (self.etiquette, texte))
+        for ligne in texte_erreur(ex):
+            sortie("[%s]   %s" % (self.etiquette, ligne))
+
+    def reposer(self, t, secondes):
+        """Le module attend `secondes` : d'ici la, ni ses urgences ni sa priorite ne font attendre les autres."""
+        self.prochain = self.repos_jusqua = t + secondes
+        partage, cle = getattr(self.module, "partage", None), getattr(self.module, "NOM_MODULE", None)
+        if isinstance(getattr(partage, "au_repos", None), dict) and cle is not None:
+            partage.au_repos[cle] = time.time() + secondes
+
+    def occupe_bientot(self, t):
+        f = getattr(self.module, "occupe_bientot", None)
+        return f is not None and t >= self.repos_jusqua and bool(self.demander(f, False))
 
 
 def sortie_prefixee(etiquette, sortie=print):
@@ -256,7 +291,7 @@ def routeur_cat(entrees):
         for e in entrees:
             retour = getattr(e.module, "_retour", None)      # un module sans armee (achats) n'a rien a reconnaitre
             if retour is not None:
-                retour(payload)
+                e.demander(lambda: retour(payload), None)      # 26/12 : une erreur chez l'un ne prive pas les autres du message
     return router
 
 
@@ -268,6 +303,9 @@ def texte_erreur(ex):
 
 LENTS_MAX = 5              # Chrome muet 5 passages de suite pour un module : ce module s'arrete
 PAUSE_LENT = 10            # secondes avant de reprendre apres une reponse trop lente de Chrome
+PAUSES_ERREUR = (10, 30, 60, 300)       # 26/12 : erreur imprevue dans un passage : le module reprend apres cette attente...
+ERREURS_MAX = len(PAUSES_ERREUR) + 1    # ... et ne s'arrete qu'a la 5e erreur en FENETRE_ERREURS s
+FENETRE_ERREURS = 3600
 PAUSE_TENACE = 2           # ... et pour la defense (aussi apres une erreur imprevue)
 CHIEN_DE_GARDE = 120                    # secondes : un passage de module plus long est signale
 GRACE_ARRET = 15                        # secondes laissees au passage en cours pour finir quand l'arret est demande
@@ -571,6 +609,9 @@ def liberer(e):
     """23/12 : un module arrete ne garde plus de commandants et ne fait plus attendre les autres (avant : une forteresse libre
     pouvait faire attendre les tours sans fin alors que le module forteresses etait arrete) ; plus rien n'est envoye pour lui."""
     partage = getattr(e.module, "partage", None)
+    if hasattr(e.module, "fini"):
+        e.module.fini = True                             # 26/12 : arret apres plusieurs erreurs : ses commandants sont rendus
+        getattr(partage, "cibles_gardees", set()).discard(getattr(e.module, "cle", None))
     for nom in ("urgences", "relectures", "reservations", "besoins"):
         d = getattr(partage, nom, None) or {}
         for cle in [c for c, f in d.items() if getattr(f, "__self__", None) is e.module]:
@@ -607,6 +648,8 @@ async def ordonnancer(entrees, horloge=time.time, dormir=asyncio.sleep, vivante=
                % (duree(duree_max), time.strftime("%H:%M", time.localtime(fin))))
     derniere_verif = float("-inf")
     jour = next((e.module.partage.limite_jour for e in entrees if getattr(getattr(e.module, "partage", None), "limite_jour", None) is not None), None)
+    for e in entrees:
+        e.sortie = sortie
     while True:
         t = horloge()
         if battement is not None:
@@ -648,7 +691,7 @@ async def ordonnancer(entrees, horloge=time.time, dormir=asyncio.sleep, vivante=
         # 16/11 : le module Khan est prioritaire et ne doit pas etre gene. Quand il a quelque chose a faire bientot (attaque du
         # Khan qui arrive, attaque du camp en route, declenchement, salve), seuls lui et le module defense passent ; les autres
         # (recrutement, materiaux, achats, transferts) travaillent dans les moments calmes.
-        if prets and any(getattr(x.module, "occupe_bientot", None) and x.module.occupe_bientot() for x in actives):
+        if prets and any(x.occupe_bientot(t) for x in actives):
             gardes = [x for x in prets if getattr(x.module, "occupe_bientot", None) or x.nom == "defense"]
             if not gardes:
                 await dormir(min(2.0, max(0.2, min(x.prochain for x in actives) - t)))
@@ -669,8 +712,9 @@ async def ordonnancer(entrees, horloge=time.time, dormir=asyncio.sleep, vivante=
         if max_attaques:
             e.module.max_attaques = e.module.nb_attaques + (max_attaques - total)      # le module s'arrete pile au total demande
         try:
-            attente = await passage_surveille(e, vivante, sortie, arret, a_couper=next(
-                (x.module.a_couper for x in actives if x is not e and hasattr(x.module, "a_couper")), None))
+            coupeur = next((x for x in actives if x is not e and hasattr(x.module, "a_couper")), None)
+            attente = await passage_surveille(e, vivante, sortie, arret, a_couper=None if coupeur is None else
+                                              lambda: coupeur.demander(coupeur.module.a_couper, False))
             e.lents = 0
         except asyncio.TimeoutError:
             # Chrome n'a pas repondu a temps (page du jeu occupee, PC charge) : ce n'est pas un bug du module. On verifie que
@@ -689,7 +733,10 @@ async def ordonnancer(entrees, horloge=time.time, dormir=asyncio.sleep, vivante=
             repos = PAUSE_TENACE if e.tenace else PAUSE_LENT
             sortie("[%s] Chrome a mis plus de 20 s a repondre (page du jeu occupee ?) ; la connexion est bonne, le module "
                    "reprend dans %d s." % (e.etiquette, repos))
-            e.prochain = horloge() + repos
+            if e.tenace:
+                e.prochain = horloge() + repos
+            else:
+                e.reposer(horloge(), repos)
             continue
         except tours.T.ErreurCDP:
             raise
@@ -704,15 +751,20 @@ async def ordonnancer(entrees, horloge=time.time, dormir=asyncio.sleep, vivante=
                 texte = str(ex)
             elif e.tenace:
                 # 26/12 : la defense ne s'arrete JAMAIS sur une erreur : ecrite (une fois par heure), et nouveau passage
-                texte = "%s: %s" % (type(ex).__name__, ex)
-                if horloge() - e.erreurs.get(texte, float("-inf")) >= 3600:
-                    e.erreurs[texte] = horloge()
-                    sortie("[%s] ERREUR INATTENDUE (%s), le module continue - envoie ces lignes pour correction :" % (e.etiquette, texte))
-                    for ligne in texte_erreur(ex):
-                        sortie("[%s]   %s" % (e.etiquette, ligne))
+                e.noter_erreur(ex)
                 e.prochain = horloge() + PAUSE_TENACE
                 continue
             else:
+                # 26/12 : une erreur isolee n'arrete plus le module : il reprend apres une attente de plus en plus longue
+                t = horloge()
+                e.plantages = [x for x in e.plantages if t - x < FENETRE_ERREURS] + [t]
+                if len(e.plantages) < ERREURS_MAX:
+                    repos = PAUSES_ERREUR[len(e.plantages) - 1]
+                    e.noter_erreur(ex)
+                    sortie("[%s] erreur dans ce passage (%d en moins d'une heure, arret a %d) : le module reprend dans %s."
+                           % (e.etiquette, len(e.plantages), ERREURS_MAX, duree(repos)))
+                    e.reposer(t, repos)
+                    continue
                 texte = "ERREUR INATTENDUE (%s: %s) - envoie ces lignes pour correction :" % (type(ex).__name__, ex)
             e.arrete, e.arrete_t = texte, horloge()
             liberer(e)
@@ -861,6 +913,18 @@ async def demarrer(jeu, prets, args, sortie=print, lire=None):
             sortie("[%s] MODULE NON DEMARRE : %s" % (m.LANCEUR_ETIQUETTE, ex))
             partage.commandants.pop(m.LANCEUR_CLE, None)
             continue
+        except (tours.T.ErreurCDP, asyncio.TimeoutError):
+            raise                                                # Chrome : toute la connexion est refaite
+        except Exception as ex:                                  # 26/12 : bug au demarrage d'un module : les autres demarrent
+            if tours.T.connexion_fermee(ex) or m.LANCEUR_NOM == "defense":
+                raise                                            # (jamais de bot en marche sans la defense choisie)
+            sortie("[%s] MODULE NON DEMARRE : ERREUR INATTENDUE (%s: %s) - envoie ces lignes pour correction :"
+                   % (m.LANCEUR_ETIQUETTE, type(ex).__name__, ex))
+            for ligne in texte_erreur(ex):
+                sortie("[%s]   %s" % (m.LANCEUR_ETIQUETTE, ligne))
+            partage.commandants.pop(m.LANCEUR_CLE, None)
+            partage.reservations.pop(m.LANCEUR_CLE, None)
+            continue
         entrees.append(Entree(m.LANCEUR_NOM, m.LANCEUR_ETIQUETTE, module, partage.priorites[m.LANCEUR_CLE], rang))
         if getattr(module, "urgence", None) is not None:
             partage.urgences[m.LANCEUR_CLE] = module.urgence      # les modules moins prioritaires lui laissent la place
@@ -868,6 +932,14 @@ async def demarrer(jeu, prets, args, sortie=print, lire=None):
             partage.relectures[m.LANCEUR_CLE] = module.relecture_demarrage      # 23/12 : les tours attaquent entre deux morceaux
     if not entrees:
         raise ArretModule("Aucun module n'a pu demarrer (voir les messages ci-dessus) : arret.")
+    par_cle = {getattr(e.module, "NOM_MODULE", None): e for e in entrees}
+    for e in entrees:
+        e.sortie = sortie
+
+    def signaler(nom, ex):
+        if nom in par_cle:
+            par_cle[nom].noter_erreur(ex)
+    partage.signaler = signaler
     partage.routeur = routeur_cat(entrees)
     await verifier_armees(entrees, sortie)
     communs = {}
@@ -907,7 +979,7 @@ async def verifier_armees(entrees, sortie=print):
                % raison)
         return
     for e in mods:
-        e.module.verifier_en_route(armees)
+        e.demander(lambda: e.module.verifier_en_route(armees), None)
 
 
 def ecrire_console(texte, fichier=None):
@@ -938,9 +1010,20 @@ def ecrire_etat(etat, fichier=None):
 def battement_etat(modules, debut, horloge=time.time, fichier=None, tous_les=3, compteur=None):
     """Fonction appelee a chaque tour de l'ordonnanceur : met a jour captures/bot_etat.json (au plus toutes les 3 s)
     et l'historique des sessions (pieces et rubis gagnes)."""
-    dernier = [float("-inf")]
+    dernier, connus = [float("-inf")], {}
+
+    def lire(e, nom):
+        """Etat donne par un module ; une erreur chez lui (26/12) : la derniere valeur connue, le bot continue."""
+        connus[(e.nom, nom)] = e.demander(getattr(e.module, nom), connus.get((e.nom, nom)))
+        return connus[(e.nom, nom)]
+
+    def tous(nom, choix):
+        res = {e.nom: lire(e, nom) for e in entrees_vues[0] if hasattr(e.module, nom) and choix(e)}
+        return {k: v for k, v in res.items() if v is not None}
+    entrees_vues = [()]
 
     def battre(entrees):
+        entrees_vues[0] = entrees
         t = horloge()
         if compteur is not None:
             compteur.sauver()
@@ -959,15 +1042,14 @@ def battement_etat(modules, debut, horloge=time.time, fichier=None, tous_les=3, 
                      "limite_jour": getattr(getattr(partage, "limite_jour", None), "limite", None),
                      "pause": pause, "pause_delai": getattr(partage, "delai_pause", None),
                      "achats": {e.nom: e.module.nb_achats for e in entrees if hasattr(e.module, "nb_achats")},
-                     "montee": {e.nom: e.module.progres() for e in entrees if hasattr(e.module, "progres") and e.nom not in ("evenements", "khan", "berimond")},
-                     "evenements": {e.nom: e.module.progres() for e in entrees if hasattr(e.module, "progres") and e.nom in ("evenements", "khan")},
-                     "berimond": next((e.module.progres() for e in entrees if e.nom == "berimond"), None),
+                     "montee": tous("progres", lambda e: e.nom not in ("evenements", "khan", "berimond")),
+                     "evenements": tous("progres", lambda e: e.nom in ("evenements", "khan")),
+                     "berimond": tous("progres", lambda e: e.nom == "berimond").get("berimond"),
                      "attaques": {e.nom: e.module.nb_attaques for e in entrees if not hasattr(e.module, "nb_achats")
                                   and not hasattr(e.module, "progres")
                                   and not hasattr(e.module, "nb_abris") and not hasattr(e.module, "nb_transferts")
                                   and not hasattr(e.module, "nb_recrutements") and not hasattr(e.module, "nb_fabrications")},
-                     "attaques_royaumes": {e.nom: e.module.attaques_par_royaume() for e in entrees
-                                           if hasattr(e.module, "attaques_par_royaume") and not hasattr(e.module, "progres")},
+                     "attaques_royaumes": tous("attaques_par_royaume", lambda e: not hasattr(e.module, "progres")),
                      "fabrications": {e.nom: e.module.nb_fabrications for e in entrees if hasattr(e.module, "nb_fabrications")},
                      "recrutements": {e.nom: e.module.nb_recrutements for e in entrees if hasattr(e.module, "nb_recrutements")},
                      "transferts": {e.nom: e.module.nb_transferts for e in entrees if hasattr(e.module, "nb_transferts")},

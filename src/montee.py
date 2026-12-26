@@ -351,12 +351,10 @@ class ModuleMontee(tours.ModuleTours):
         garde pour une forteresse attaquable bientot (option A : les forteresses peuvent les emprunter)."""
         if self.fini:
             return set()
-        f = self.partage.reservations.get("FORTERESSES")
-        pris = set(f()) if f is not None else set()
-        return set(self.cfg["commandants"]) - pris
+        return set(self.cfg["commandants"]) - self.partage.gardes_de("FORTERESSES")
 
     def _autre_urgent(self):
-        return any(f() for nom, f in list(self.partage.urgences.items()) if nom != self.NOM_MODULE)
+        return any(self.partage.urgent(nom) for nom in list(self.partage.urgences) if nom != self.NOM_MODULE)
 
     def _prochaine_arrivee(self, t):
         a = [x["arrivee"] for x in self.vol if x["arrivee"] > t]
@@ -446,8 +444,8 @@ class ModuleMontee(tours.ModuleTours):
     async def cycle(self):
         try:
             return await self._passage()
-        except BaseException:
-            self.fini = True                      # arret du sous-module (ou bug) : les commandants retournent aux autres modules
+        except ArretModule:                       # 26/12 : seulement un vrai arret ; un passage interrompu (Chrome lent, defense qui
+            self.fini = True                      # passe d'abord, erreur) garde ses commandants et reprend au passage suivant
             getattr(self.partage, "cibles_gardees", set()).discard(self.cle)
             raise
 
