@@ -30,6 +30,7 @@ from urllib.parse import parse_qs, urlparse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import tours        # noqa: E402
 import forteresses  # noqa: E402
+import cases            # noqa: E402
 import combat       # noqa: E402
 import bot          # noqa: E402
 import coffre       # noqa: E402
@@ -54,7 +55,7 @@ DOSSIER_IMAGES = os.path.join(ICI, "images")
 NOMS_UNITES = {215: "Vierge à bouclier", 2069: "Guerrier à arc court relique", 2029: "Guerrier à hache relique",
                6: "Frondeur vétéran", 35: "Lanceur de kunai renégat",
                10: "Horreur mortelle vétéran", 9: "Horreur démoniaque vétéran"}     # noms avec accents pour la page
-VERSION = "2026-12-26-journal1"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
+VERSION = "2026-12-26-cases1"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
 ETAT_PERIME = 30            # secondes : sans nouvelle du bot depuis plus longtemps, on le considere arrete
 JOURNAUX = {"bot": lambda: bot.FICHIER_CONSOLE, "tours": lambda: tours.FICHIER_JOURNAL,
             "forteresses": lambda: forteresses.FICHIER_JOURNAL}
@@ -127,14 +128,52 @@ def _nom_chateau(cle):
     return "avant-poste " + cle[2:] if cle.startswith("ap") else tours.ROYAUMES[int(cle)]
 
 
-def _reglages_communs(src, nom, erreurs, b):
-    """mode, presets ou cotes, cheval (+ distance des plumes) : communs aux deux modules."""
+def _grille_cases(g, nom, erreurs, engins):
+    """Attaque case par case de la page (26/12) -> grille valide (cases.valide) : cases vides ignorées, quantité vide ou 0 = au maximum."""
+    g = g if isinstance(g, dict) else {}
+    noms = {"L": "flanc gauche", "M": "centre", "R": "flanc droit"}
+    vagues = (list(g["vagues"]) if isinstance(g.get("vagues"), list) else [])[:cases.VAGUES]
+    res = {"vagues": [], "suite": True, "secours": [w for w in (g.get("secours") if isinstance(g.get("secours"), list) else []) if w][:1]}
+    if any(w not in tours.IDS_UNITES_TOURS for w in res["secours"]):
+        erreurs.append("%s : soldat de secours inconnu." % nom)
+    for i in range(cases.VAGUES):
+        v = vagues[i] if i < len(vagues) and isinstance(vagues[i], dict) else {}
+        w = {}
+        for c in "LMR":
+            s, ou = v.get(c) if isinstance(v.get(c), dict) else {}, "%s, vague %d, %s" % (nom, i + 1, noms[c])
+            w[c] = {}
+            for genre, permis in (("U", tours.IDS_UNITES_TOURS), ("T", engins)):
+                l = [p for p in (s.get(genre) if isinstance(s.get(genre), list) else []) if isinstance(p, list) and len(p) == 2 and p[0]]
+                if len(l) > combat.NB_CASES[(c, genre)] or any(p[0] not in permis or genre == "T" and c != "M" and p[0] in cases.BELIERS for p in l):
+                    erreurs.append("%s : ce choix ne va pas ici." % ou)
+                w[c][genre] = [[p[0], 0 if p[1] in (None, "", 0, "0") else _entier(p[1], "%s : nombre (vide = max)" % ou, 1, cases.NOMBRE_MAX, erreurs)]
+                               for p in l]
+            if w[c]["T"] and not w[c]["U"]:
+                erreurs.append("%s : mets au moins 1 soldat avec les engins." % ou)
+        res["vagues"].append(w)
+    if not any(res["vagues"][0][c]["U"] for c in "LMR"):
+        erreurs.append("%s : la vague 1 est vide, mets au moins 1 soldat (bouton « Régler l'attaque »)." % nom)
+    return res
+
+
+def _reglages_communs(src, nom, erreurs, b, engins=cases.ENGINS_TOURS):
+    """mode, presets, cotes ou grille case par case, cheval (+ distance des plumes) : communs aux modules. Les réglages valides de l'autre
+    mode restent gardés (rien n'est perdu quand on change de mode)."""
     mode = src.get("mode")
-    if mode not in ("auto", "presets"):
-        erreurs.append("%s : mode R (remplissage automatique) ou P (présélections)." % nom)
+    if mode not in ("auto", "presets", cases.MODE):
+        erreurs.append("%s : choisis le remplissage automatique, case par case ou les présélections." % nom)
         return
     b["mode"] = mode
-    if mode == "auto":
+    if mode != cases.MODE and src.get("grille"):
+        perdu = []
+        g = _grille_cases(src["grille"], nom, perdu, engins)
+        if not perdu:
+            b["grille"] = g
+    if mode == cases.MODE:
+        b["grille"] = _grille_cases(src.get("grille"), nom, erreurs, engins)
+        if combat.normaliser_cotes(src.get("cotes")):
+            b["cotes"] = combat.normaliser_cotes(src["cotes"])
+    elif mode == "auto":
         cotes = combat.normaliser_cotes(src.get("cotes"))
         if cotes is None:
             erreurs.append("%s : choisis au moins un côté (flanc gauche, centre, flanc droit)." % nom)
@@ -564,7 +603,7 @@ def _grille_berimond(g, nom, erreurs):
     g = g if isinstance(g, dict) else {}
     noms = {"L": "flanc gauche", "M": "centre", "R": "flanc droit"}
 
-    def cases(liste, ou, nb, ids, maxi, places=None):
+    def cases(liste, ou, nb, ids, maxi):
         res = []
         for p in liste if isinstance(liste, list) else []:
             if not isinstance(p, list) or len(p) != 2 or not p[0]:
@@ -575,11 +614,12 @@ def _grille_berimond(g, nom, erreurs):
             res.append([p[0], 0 if p[1] in (None, "", 0, "0") else _entier(p[1], "%s, %s : quantité (vide = au maximum)" % (nom, ou), 1, maxi, erreurs)])
         if len(res) > nb:
             erreurs.append("%s, %s : %d cases au plus." % (nom, ou, nb))
-        if places and sum(q or 0 for _, q in res) > places:
-            erreurs.append("%s, %s : %d engins au plus." % (nom, ou, places))
         return res
     vagues = g.get("vagues") if isinstance(g.get("vagues"), list) else []
-    res = {"vagues": [], "secours": [w for w in berimond.ENGINS_POINTS if w in (g.get("secours") if isinstance(g.get("secours"), list) else [])]}
+    soutien = [w for w in (g.get("soutien") if isinstance(g.get("soutien"), list) else []) if w][:1]
+    if any(w not in permis for w in soutien):
+        erreurs.append("%s : soldat de secours inconnu." % nom)
+    res = {"vagues": [], "suite": g.get("suite") is True, "soutien": soutien, "secours": [w for w in berimond.ENGINS_POINTS if w in (g.get("secours") if isinstance(g.get("secours"), list) else [])]}
     if not 1 <= len(vagues) <= berimond.VAGUES_MAX:
         erreurs.append("%s : entre 1 et %d vagues." % (nom, berimond.VAGUES_MAX))
     for i, v in enumerate(vagues[:berimond.VAGUES_MAX]):
@@ -587,7 +627,7 @@ def _grille_berimond(g, nom, erreurs):
         for c in "LMR":
             s, ou = v.get(c) if isinstance(v, dict) and isinstance(v.get(c), dict) else {}, "vague %d, %s" % (i + 1, noms[c])
             w[c] = {"T": cases(s.get("T"), ou, combat.NB_CASES[(c, "T")], [e for e in berimond.ENGINS if c == "M" or e not in berimond.ENGINS_CENTRE],
-                               berimond.QUANTITE_MAX, combat.outils_front(82) if c == "M" else combat.outils_flanc(82)),
+                               berimond.QUANTITE_MAX),
                     "U": cases(s.get("U"), ou, combat.NB_CASES[(c, "U")], permis, berimond.SOLDATS_CASE_MAX)}
             if w[c]["T"] and not w[c]["U"]:
                 erreurs.append("%s, %s : mets au moins 1 soldat avec les engins." % (nom, ou))
@@ -625,7 +665,7 @@ def _armee_berimond(s, nom, erreurs):
         a["grille"] = _grille_berimond(s.get("grille"), nom, erreurs)
         return a
     if a["mode"] != "auto":
-        erreurs.append("%s : choisis le remplissage automatique, vague par vague ou les présélections." % nom)
+        erreurs.append("%s : choisis le remplissage automatique, case par case ou les présélections." % nom)
     g = s.get("engins") if isinstance(s.get("engins"), dict) else {}
     cotes = combat.normaliser_cotes(s.get("cotes", "LMR"))
     if cotes is None:
@@ -1210,6 +1250,30 @@ def _texte_engin_corbeaux(w):
     return effet.replace(" ", "\u00a0") + (", gloire\u00a0+%d\u00a0%%" % gloire if gloire else "")
 
 
+def _engins_cases(genre):
+    """Engins de la fenêtre « Régler l'attaque » (26/12) : [identifiant, nom, effet, image, limite par vague ou None]."""
+    ev, res = evenements, []
+    for w in cases.ENGINS_TOURS if genre == "tours" else ev.engins_grille(genre):
+        if genre in ("nomades", "khan") and w in ev.ENGINS:
+            nom, effet = NOMS_ENGINS_NOMADES[w], "+%d %% tablettes" % ev.ENGINS[w][1] if ev.ENGINS[w][1] else ""
+        elif genre == "samourais" and w in ev.ENGINS_SAMOURAIS:
+            nom, effet = NOMS_ENGINS_SAMOURAIS[w], "+%d %% jetons" % ev.ENGINS_SAMOURAIS[w][1] if ev.ENGINS_SAMOURAIS[w][1] else ""
+        elif genre == "khan":
+            nom, effet = {106: "Bannière de rage", 107: "Coffre du pilleur"}[w], "+%d %% rage" % ev.BANNIERES[w]
+        elif genre == "nomades":
+            nom, effet = "Coffre de tablettes", "+%d %%" % ev.COFFRES[w]
+        elif genre == "samourais":
+            nom, effet = NOMS_COFFRES_SAMOURAIS[w], "+%d %%" % ev.COFFRES_SAMOURAIS[w]
+        elif w in ev.BANNIERES_CORBEAUX:
+            nom, effet = NOMS_BANNIERES_CORBEAUX[w], "gloire +%d %%" % ev.BANNIERES_CORBEAUX[w]
+        elif w in ev.ENGINS_CORBEAUX:
+            nom, effet = NOMS_ENGINS_CORBEAUX[w], _texte_engin_corbeaux(w)
+        else:
+            nom, effet = "Mur de boucliers", "tirs -10 %"
+        res.append([w, nom, effet, _image("engins", w), max(cases.LIMITE_VAGUE.values()) if w in cases.NIVEAUX_ENGIN else None])
+    return res
+
+
 def _config_evenements_page(c):
     """Rubrique evenements de config.json pour la page : anciens engins des corbeaux remplaces (evenements.REMPLACES_CORBEAUX)."""
     if not isinstance(c, dict) or not isinstance(c.get("corbeaux"), dict):
@@ -1301,9 +1365,12 @@ def _normaliser_corbeaux(d, erreurs, ancienne=None):
     """Reglages des Corbeaux de sang de la page Evenements -> dict valide (evenements.corbeaux_valides), ou None (erreurs ajoutees)."""
     nb = len(erreurs)
     n = {"commandants": _commandants(d.get("commandants", ""), erreurs)}
-    b = {}
-    _reglages_communs(dict(d, mode="auto"), "Corbeaux de sang", erreurs, b)
-    n.update({k: v for k, v in b.items() if k != "mode"})
+    b, par_cases, bilan = {}, d.get("mode") == cases.MODE, erreurs
+    _reglages_communs(dict(d, mode=cases.MODE if par_cases else "auto"), "Corbeaux de sang", erreurs, b, evenements.engins_grille("corbeaux"))
+    n.update(b)
+    if par_cases:                                     # les réglages du remplissage automatique : gardés s'ils sont bons, jamais bloquants
+        n.setdefault("cotes", "LMR")
+        erreurs = []
     for cle, mini, texte in (("soldats", 1, "des vagues d'engins"), ("soldats_suite", 0, "des vagues de bannières")):
         s = d.get(cle, [])
         if not (isinstance(s, list) and mini <= len(s) <= tours.NB_SOLDATS_MAX and len(set(s)) == len(s)
@@ -1329,6 +1396,11 @@ def _normaliser_corbeaux(d, erreurs, ancienne=None):
     k = d.get("bannieres") if isinstance(d.get("bannieres"), dict) else {}
     n["bannieres"] = {"types": [w for w in evenements.BANNIERES_CORBEAUX if w in (k.get("types") or [])],
                       "ordre": "faibles" if k.get("ordre") == "faibles" else "forts"}
+    if par_cases:
+        if erreurs:
+            for cle in ("soldats", "soldats_suite", "vagues_engins", "engins"):
+                n.pop(cle, None)
+        erreurs = bilan
     n["max_attaques"] = _entier(d.get("max_attaques", 0), "Corbeaux de sang, arrêt après un nombre d'attaques", 0, 10 ** 6, erreurs)
     n.update(_depart(d, ancienne, "Corbeaux de sang", erreurs))
     if len(erreurs) > nb:
@@ -1349,8 +1421,11 @@ def _normaliser_camp(d, genre, erreurs, ancienne=None):
         n["x"] = _entier(d.get("x"), "Nomades, coordonnée X du camp", 0, 2000, erreurs)
         n["y"] = _entier(d.get("y"), "Nomades, coordonnée Y du camp", 0, 2000, erreurs)
     n["commandants"] = _commandants(d.get("commandants", ""), erreurs)
-    _reglages_communs(dict(d, mode="auto"), "Nomades", erreurs, n)     # nomades : remplissage automatique seulement
-    if n.get("mode") == "auto":
+    par_cases, bilan = d.get("mode") == cases.MODE, erreurs     # événements : remplissage automatique ou case par case
+    _reglages_communs(dict(d, mode=cases.MODE if par_cases else "auto"), "Nomades", erreurs, n, evenements.engins_grille(genre))
+    if par_cases:                                     # les réglages du remplissage automatique : gardés s'ils sont bons, jamais bloquants
+        erreurs = []
+    if n.get("mode") in ("auto", cases.MODE):
         s = d.get("soldats")
         if not (isinstance(s, list) and 1 <= len(s) <= tours.NB_SOLDATS_MAX and len(set(s)) == len(s)
                 and all(isinstance(u, int) and not isinstance(u, bool) and u > 0 for u in s)):
@@ -1372,6 +1447,11 @@ def _normaliser_camp(d, genre, erreurs, ancienne=None):
         if k.get("actif") and not types:
             erreurs.append("Nomades : coche au moins un coffre, ou désactive les coffres.")
         n["coffres"] = {"actif": bool(k.get("actif")), "types": types, "ordre": "faibles" if k.get("ordre") == "faibles" else "forts"}
+    if par_cases:
+        if erreurs:
+            for cle in ("soldats", "soldats_suite", "engins", "coffres"):
+                n.pop(cle, None)
+        erreurs = bilan
     p = d.get("passes")
     if not isinstance(p, list) or not p or not all(c in montee.PASSES for c in p):
         erreurs.append("Nomades, passe-temps : coche au moins un passe-temps (24 h, 5 h, 1 h, 30 min ou 10 min).")
@@ -1380,6 +1460,8 @@ def _normaliser_camp(d, genre, erreurs, ancienne=None):
     if khan:
         n.pop("coffres", None)
         n["bannieres"] = [w for w in evenements.BANNIERES if w in (d.get("bannieres") or [])]
+        if not n["bannieres"] and par_cases:          # case par case : les bannières sont dans la grille
+            n["bannieres"] = list(evenements.BANNIERES)
         if not n["bannieres"]:
             erreurs.append("Khan : coche au moins un outil de rage.")
         n["declencher"] = bool(d.get("declencher"))
@@ -1535,6 +1617,7 @@ def tout_etat():
                        "evenements": _config_evenements_page(tout.get(evenements.RUBRIQUE)), "berimond": tout.get(berimond.RUBRIQUE)},
             "berimond": page_berimond(tout.get(berimond.RUBRIQUE)),
             "vente": tours.vente.pour_la_page(tours.FICHIER_ITEMS),
+            "cases": {"engins": {g: _engins_cases(g) for g in ("tours", "nomades", "samourais", "khan", "corbeaux")}, "beliers": sorted(cases.BELIERS)},
             "evenements": {"engins": [[w, NOMS_ENGINS_NOMADES[w], evenements.ENGINS[w][1], _image("engins", w), famille]
                                       for famille, ids in evenements.FAMILLES_ENGINS.items() for w in ids],
                            "logo_nomades": _image("evenements", "nomades"), "logo_khan": _image("evenements", "khan"),

@@ -7,6 +7,11 @@ Les événements qui s'enchaînent : **les nomades**, **les Corbeaux de sang** e
 la rubrique) ; la page montre les réglages de celui qui est activé. Si l'événement activé n'est pas en cours (pas de camp nomade ou
 samouraï aux coordonnées, aucun camp des Corbeaux de sang autour du château), le bot le voit au lancement et arrête le module Événements.
 
+## Case par case (26/12)
+
+Nomades, Samouraïs, Khan et Corbeaux : une attaque réglée case par case par événement (voir `docs/module-tours.md`), avec les engins de
+l'événement (coffres et bannières compris). Corbeaux : dans ce mode, le bot n'essaie pas plus de soldats que ce qui est sûr.
+
 ## Nomades
 
 - Un camp nomade donné par ses coordonnées (royaume vert), attaqué en boucle par les commandants choisis, par salves comme

@@ -36,6 +36,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import cases            # noqa: E402
 import combat  # noqa: E402
 import tours   # noqa: E402
 from tours import (ArretModule, CibleEnAttente, PlusDeSoldats, ROYAUMES, demander, analyser_commandants,  # noqa: E402
@@ -306,6 +307,9 @@ def lignes_reglages(b):
         p = b["presets"]
         l.append("mode : PRESELECTIONS  (vague 1 : %d, vague 2 : %d, vague 3 : %d, vague 4 et suivantes : %d)" % tuple(p[:4]))
         l.append("si une preselection n'a aucun soldat disponible : vague remplie avec le soldat le plus rapide, memes cotes")
+    elif b["mode"] == cases.MODE:
+        l.append("mode : CASE PAR CASE")
+        l += ["   " + x for x in cases.resume(b["grille"], tours.nom_unite)]
     else:
         l.append("mode : REMPLISSAGE AUTOMATIQUE, cotes : %s, soldat le plus rapide, sans echelles" % combat.texte_cotes(b["cotes"]))
     if b["cheval"] == "CF":
@@ -316,6 +320,8 @@ def lignes_reglages(b):
         l.append("distance maximale par direction : %s cases du chateau" % texte_portee(portee_reglages(b)))
     else:
         l.append("distance maximale : %s cases du chateau" % b["distance_max"])
+    if b["mode"] == cases.MODE:
+        return l
     vr = b.get("vagues_remplies", 4)
     l.append("vagues remplies : %s (maximum de soldats, le plus rapide d'abord puis les suivants)"
              % ("toutes" if vr >= 4 else "%d, les autres vides" % vr))
@@ -363,7 +369,9 @@ def resume_config(cfg):
 
 def reglages_valides(b):
     try:
-        if b["mode"] not in ("auto", "presets") or b["distance_max"] <= 0:
+        if b["mode"] not in ("auto", "presets", cases.MODE) or b["distance_max"] <= 0:
+            return False
+        if b["mode"] == cases.MODE and not cases.valide(b.get("grille"), tours.IDS_UNITES_TOURS, cases.ENGINS_TOURS):
             return False
         if b.get("par_direction") and not distances_valides(b.get("distances")):
             return False
@@ -611,7 +619,8 @@ class ModuleForteresses(tours.ModuleTours):
         bloc.update(soldat=ordre[0], soldats_ordre=ordre, echelles=False)
         return tours.construire_attaque(bloc, adi, pos, ai if isinstance(ai, list) and len(ai) >= 5 else tour, kid, chateau,
                                         self.effets, self._chevaux(kid), cheval_inconnu_ok=self.simulation, presets=self.presets,
-                                        fiches_outils=self.fiches_outils, zone=combat.ZONE_FORTERESSE, unites=self.unites)
+                                        fiches_outils=self.fiches_outils, zone=combat.ZONE_FORTERESSE, unites=self.unites,
+                                        sans_bonus=pos in self.cases_sans_bonus)
 
     def _verifier_stock(self):
         if not self._royaumes_avec_stock():

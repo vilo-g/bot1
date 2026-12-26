@@ -51,6 +51,7 @@ import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import achats       # noqa: E402
+import cases        # noqa: E402
 import combat       # noqa: E402
 import evenements   # noqa: E402
 import montee       # noqa: E402
@@ -364,7 +365,8 @@ def _cases_valides(l, nb, permis, maxi):
 
 def grille_valide(g):
     """Attaque vague par vague : {"vagues": [{"L" | "M" | "R": {"T": [[engin, nombre]...], "U": [[soldat, nombre]...]}}...],
-    "cour": [[soldat, nombre]...], "secours": [engins de points]} ; nombre 0 = au maximum. Pas d'engins sans soldat sur un cote."""
+    "cour": [[soldat, nombre]...], "secours": [engins de points], "suite": la derniere vague sert aussi pour les suivantes (26/12),
+    "soutien": [soldat de secours]} ; nombre 0 = au maximum. Pas d'engins sans soldat sur un cote."""
     if not isinstance(g, dict) or not isinstance(g.get("vagues"), list) or not 1 <= len(g["vagues"]) <= VAGUES_MAX:
         return False
     permis = tours.IDS_UNITES_TOURS + SOLDATS_CAMP
@@ -376,7 +378,9 @@ def grille_valide(g):
                     or not _cases_valides(s.get("U"), combat.NB_CASES[(c, "U")], permis, SOLDATS_CASE_MAX) or s["T"] and not s["U"]):
                 return False
     return (any(g["vagues"][0][c]["U"] for c in "LMR") and _cases_valides(g.get("cour"), combat.CASES_COUR, permis, SOLDATS_CASE_MAX)
-            and isinstance(g.get("secours"), list) and all(w in ENGINS_POINTS for w in g["secours"]))
+            and isinstance(g.get("secours"), list) and all(w in ENGINS_POINTS for w in g["secours"])
+            and isinstance(g.get("suite", False), bool) and isinstance(g.get("soutien", []), list) and len(g.get("soutien", [])) <= 1
+            and all(w in permis for w in g.get("soutien", [])))
 
 
 def armee_valide(a):
@@ -473,17 +477,18 @@ def textes_grille(g):
         j = i
         while j + 1 < len(v) and v[j + 1] == v[i]:
             j += 1
-        lignes.append("%s : %s" % ("vagues %d a %d" % (i + 1, j + 1) if j > i else "vague %d" % (i + 1),
+        lignes.append("%s : %s" % ("vagues %d et suivantes" % (i + 1) if g.get("suite") and j == len(v) - 1 else "vagues %d a %d" % (i + 1, j + 1) if j > i else "vague %d" % (i + 1),
                                    " ; ".join("%s %s" % (combat.NOMS_COTES[c], cote(v[i][c])) for c in "LMR" if v[i][c]["U"]) or "vide"))
         i = j + 1
     if g["cour"]:
         lignes.append("cour : " + " + ".join(pile(p, nom_soldat(p[0])) for p in g["cour"]))
+    lignes.append("soldat de secours : %s" % (nom_soldat(g["soutien"][0]) if g.get("soutien") else "aucun (s'il manque des soldats, le bot attend)"))
     return lignes
 
 
 def texte_armee(a):
     if en_vagues(a):
-        return "VAGUE PAR VAGUE, %d vague(s) reglee(s)" % len(a["grille"]["vagues"])
+        return "CASE PAR CASE, %d vague(s) reglee(s)" % len(a["grille"]["vagues"])
     if en_presets(a):
         p = a["presets"]
         return ("PRESELECTIONS (vague 1 : %d, vague 2 : %d, vague 3 : %d, vague 4 et suivantes : %d), %s ; soldats manquants : %s"
@@ -1249,7 +1254,7 @@ def engins_dispo(piles, reste, places, limites, manques=None):
 def modele_vagues(a, nb, presets=None, outil_ok=None):
     """Cotes attaques et engins de chaque vague, quel que soit le mode de l'armee : [{cote: [[engin, nombre (0 = au maximum)]...]}...]"""
     if en_vagues(a):
-        return [{c: v[c]["T"] for c in "LMR" if v[c]["U"]} for v in a["grille"]["vagues"][:nb]]
+        return [{c: v[c]["T"] for c in "LMR" if v[c]["U"]} for v in cases.vagues_de(a["grille"], nb)]
     if en_presets(a):
         res = []
         for i in range(min(a["vagues_presets"] or VAGUES_MAX, nb)):
@@ -1267,7 +1272,7 @@ def modele_vagues(a, nb, presets=None, outil_ok=None):
 def soldats_armee(a, presets=None):
     """Soldats dont cette armee se sert (choix du joueur, sans les niveaux), dans l'ordre."""
     if en_vagues(a):
-        res = [w for v in a["grille"]["vagues"] for c in "MLR" for w, _ in v[c]["U"]] + [w for w, _ in a["grille"]["cour"]]
+        res = [w for v in a["grille"]["vagues"] for c in "MLR" for w, _ in v[c]["U"]] + [w for w, _ in a["grille"]["cour"]] + a["grille"].get("soutien", [])
     elif en_presets(a):
         fiches = [(presets or {}).get(n - 1) for n in a["presets"]]
         res = [w for f in fiches if f for (_, genre), entrees in zip(combat.GROUPES_PRESELECTION, f["groupes"]) if genre == "U" for w, _ in entrees]
@@ -1345,45 +1350,21 @@ def remplir_presets(a, presets, stock, nb, soldats_max, outils_max, unites=None,
     return vagues, manques, ajouts
 
 
-def _remplir_soldats(piles, reste, cases, essai, sur, ou, bloquant=True, complement=()):
-    """Un cote (ou la cour) : d'abord les cases avec un nombre, puis les cases « au maximum », qui se partagent la place restante (la premiere
-    d'abord). essai : place essayee ; sur : place deja acceptee par le jeu ; soldat a niveaux : le plus haut d'abord, dans les cases
-    encore libres. -> piles posees ; `reste` est diminue. bloquant : PlusDeSoldats s'il en manque. complement : soldats pain du depart encore au
-    camp, ils prennent la place de ceux qui manquent."""
-    pose = []
-
-    def prendre(unites, voulu, utile, libres, nom):
-        total = 0
-        for ordre in (unites, complement):
-            for w, q in combat.repartir(reste, ordre, voulu - total, libres, deja=[w for w, _ in pose]) if voulu > total else ():
-                reste[w] -= q
-                pile = next((p for p in pose if p[0] == w), None)
-                if pile is None:
-                    pose.append([w, q])
-                    libres -= 1
-                else:
-                    pile[1] += q
-                total += q
-        if bloquant and total < min(voulu, utile):
-            raise PlusDeSoldats("pas assez de soldats au camp : %s, %s : %s voulus, %s au camp" % (ou, nom, fmt(voulu), fmt(total)))
-        return total
-    fixes, maxi = [p for p in piles if p[1]], [p[0] for p in piles if not p[1]]
-    for i, (w, q) in enumerate(fixes):
-        n = prendre(tours.niveaux_unite(w), min(q, essai), sur, cases - len(pose) - (len(fixes) - i - 1) - len(maxi), nom_soldat(w))
-        essai, sur = essai - n, sur - n
-    if maxi:
-        prendre(tours.deplier(maxi), max(0, essai), max(0, sur), cases - len(pose), " + ".join(nom_soldat(w) for w in maxi))
-    return pose
-
-
 def _remplir_engins(piles, reste, places, secours, ou, premiere, manques, limites=None):
     """Les engins d'un cote, comme _remplir_soldats. Bonus de points epuise : le plus fort des bonus de secours, et l'attaque part toujours.
     Autre engin : a la 1re vague l'attaque attend (PlusDeSoldats), ensuite elle part avec ce qu'il reste."""
     pose = []
     piles = engins_dispo(piles, reste, places, dict(MAX_PAR_VAGUE) if limites is None else limites, manques)
+    piles = cases.fusionner(piles)
     fixe = sum(q for _, q in piles)
+    maxi = [w for w, q in piles if not q]                 # « au maximum » : parts egales de la place qui reste
+    libre = max(0, places - fixe)
+    parts = cases.partager(libre, [max(reste.get(s, 0) for s in ([w] + list(secours) if w in ENGINS_POINTS else [w])) for w in maxi])
+    if maxi:
+        parts[0] += libre - sum(parts)                    # il en manque : dit (ou attendu) plus bas
+        parts = dict(zip(maxi, parts))
     for w, q in sorted(piles, key=lambda p: p[1] == 0):
-        voulu = min(q or max(0, places - fixe), places - sum(n for _, n in pose))
+        voulu = min(q or parts[w], places - sum(n for _, n in pose))
         if voulu <= 0:
             continue
         choisi = w
@@ -1408,34 +1389,33 @@ def _remplir_engins(piles, reste, places, secours, ou, premiere, manques, limite
     return pose
 
 
-def remplir_grille(g, stock, nb, essai, sur, exact, outils_max, places_cour, complement=()):
-    """Attaque vague par vague. nb : vagues du commandant ; essai / sur : place par cote (essayee / deja acceptee) ; exact : les nombres ecrits
-    par le joueur partent tels quels (pas de refus du jeu pour l'instant), sinon ils sont limites a la place ; places_cour None : inconnues.
-    -> (vagues, cour, manques, depasse : un nombre ecrit depasse la place deja acceptee, apprend : la place essayee a compte)"""
-    reste, vagues, manques, depasse, apprend = dict(stock), [], [], False, False
-    for i, v in enumerate(g["vagues"][:nb]):
+def remplir_grille(g, stock, nb, place, outils_max, places_cour, complement=()):
+    """Attaque vague par vague. nb : vagues du commandant ; place : soldats permis par cote (jamais plus : 26/12, demande du joueur) ;
+    places_cour None : inconnues ; complement : soldats pain du depart encore au camp, ils prennent la place de ceux qui manquent.
+    -> (vagues, cour, manques)"""
+    reste, vagues, manques = dict(stock), [], []
+    secours = list(g.get("soutien") or []) + list(complement)
+    for i, v in enumerate(cases.vagues_de(g, nb)):
         vague, limites = {c: {"T": [], "U": []} for c in ("L", "R", "M")}, dict(MAX_PAR_VAGUE)
         for c in "LMR":
-            piles = v[c]["U"]
-            if not piles:
+            if not v[c]["U"]:
                 continue
-            ecrits = sum(q for _, q in piles)
-            depasse, apprend = depasse or ecrits > sur[c], apprend or any(not q for _, q in piles) or not exact and ecrits > sur[c]
             ou = "vague %d, %s" % (i + 1, combat.NOMS_COTES[c])
-            vague[c]["U"] = _remplir_soldats(piles, reste, combat.NB_CASES[(c, "U")], max(essai[c], ecrits) if exact else essai[c],
-                                             max(sur[c], ecrits) if exact else sur[c], ou, complement=complement)
+            vague[c]["U"], manque = cases.remplir_soldats(v[c]["U"], reste, combat.NB_CASES[(c, "U")], place[c], tours.niveaux_unite, secours)
+            if manque:
+                raise PlusDeSoldats("pas assez de soldats au camp : %s, il en manque %s" % (ou, fmt(manque)))
             vague[c]["T"] = _remplir_engins(v[c]["T"], reste, outils_max[c], g["secours"], ou, i == 0, manques, limites)
         vagues.append(vague)
-    if len(g["vagues"]) > nb and any(v[c]["U"] for v in g["vagues"][nb:] for c in "LMR"):
+    if not g.get("suite") and any(v[c]["U"] for v in g["vagues"][nb:] for c in "LMR"):
         manques.append("ce commandant n'a que %d vague(s) : les suivantes ne partent pas" % nb)
     cour = []
     if g["cour"] and places_cour is None:
         manques.append("cour vide : le jeu n'a pas encore donne ton niveau")
     elif g["cour"] and places_cour > 0:
-        cour = _remplir_soldats(g["cour"], reste, combat.CASES_COUR, places_cour, 0, "cour", bloquant=False)
-        if sum(q for _, q in cour) < min(places_cour, sum(q or places_cour for _, q in g["cour"])):
+        cour, manque = cases.remplir_soldats(g["cour"], reste, combat.CASES_COUR, places_cour, tours.niveaux_unite)
+        if manque:
             manques.append("cour pas pleine : plus assez de soldats une fois les vagues remplies")
-    return vagues, cour, manques, depasse, apprend
+    return vagues, cour, manques
 
 
 def remplir_reduite(modele, stock, ordre, plafond, extra, sur, places, secours, mini):
@@ -1465,7 +1445,7 @@ def remplir_reduite(modele, stock, ordre, plafond, extra, sur, places, secours, 
 
 
 def construire_attaque(a, aci, pos, tour, camp, effets, types_effets=None, extra=0, extra_sur=None, vagues_base=tours.NB_VAGUES_BASE,
-                      ecurie=None, presets=None, unites=None, fiches_outils=None, avec_bonus=True, exact=True, cour=True,
+                      ecurie=None, presets=None, unites=None, fiches_outils=None, avec_bonus=True, cour=True,
                       niveau_joueur=None, reduite=None):
     """Paquet cra du commandant numero `pos` sur une tour [17, x, y, faction, detruite, protecteurs, espion, niveau, ...].
     a : l'armee (reglages). Preselections : elles disent combien de soldats, au plus la place connue (avec_bonus False : place sans bonus).
@@ -1478,6 +1458,9 @@ def construire_attaque(a, aci, pos, tour, camp, effets, types_effets=None, extra
     cmd, niv = cmds[pos - 1], max(1, entier(tour[7]) or 1)
     base = {e: (combat.bonus_commandant(cmd, effets, TYPE_TOUR, e) if effets else 0) + evenements.bonus_chateau(aci, types_effets, e, TYPE_TOUR)
             for e in (combat.EFFET_FLANC, combat.EFFET_FRONT)}
+    if en_vagues(a):                                      # jamais plus que ce que le jeu a deja accepte ; refuse quand meme : sans bonus
+        extra = min(extra, extra if extra_sur is None else extra_sur) if avec_bonus else 0
+        base = base if avec_bonus else dict.fromkeys(base, 0)
     sur, cotes = extra if extra_sur is None else min(extra, extra_sur), cotes_attaque(a)
     plafond = lambda c, e: (combat.soldats_centre(niv, base[combat.EFFET_FRONT] + e) if c == "M"            # noqa: E731
                             else combat.soldats_flanc(niv, base[combat.EFFET_FLANC] + e))
@@ -1485,32 +1468,33 @@ def construire_attaque(a, aci, pos, tour, camp, effets, types_effets=None, extra
     stock = combat.inventaire_depuis_adi((aci.get("gui") or {}).get("I", []))
     pain = tours.deplier(a.get("complement"))             # soldats pain du depart encore au camp : apres les soldats choisis
     places = {"L": combat.outils_flanc(niv), "R": combat.outils_flanc(niv), "M": combat.outils_front(niv)}
+    permis = {c: plafond(c, extra) for c in "LMR"}, places
     if reduite is not None:
         modele = modele_vagues(a, nb, presets, lambda w: combat.outil_utilisable(fiches_outils, w, KID, TYPE_TOUR))
         vagues, manques, apprend, appris = remplir_reduite(modele, stock, reduite[0], plafond, extra, sur, places,
                                                            a["grille"]["secours"] if en_vagues(a) else (), reduite[1])
         cra, info = _paquet(a, cmd, niv, tour, camp, ecurie, vagues, len(vagues), manques, [], " ; ".join(
-            "%s %s" % (combat.NOMS_COTES[c], "/".join(str(sum(q for _, q in v[c]["U"])) for v in vagues if v[c]["U"])) for c in "LMR" if any(v[c]["U"] for v in vagues)))
+            "%s %s" % (combat.NOMS_COTES[c], "/".join(str(sum(q for _, q in v[c]["U"])) for v in vagues if v[c]["U"])) for c in "LMR" if any(v[c]["U"] for v in vagues)), permis)
         return cra, dict(info, apprend=apprend, appris=appris, reduite=True)
     if en_vagues(a):
         places_cour = combat.places_cour_commandant(cmd, effets, TYPE_TOUR, niveau_joueur, niv) if niveau_joueur else None
         g = a["grille"] if cour else dict(a["grille"], cour=[])
-        vagues, dans_cour, manques, depasse, apprend = remplir_grille(g, stock, nb, {c: plafond(c, extra) for c in "LMR"},
-                                                                      {c: plafond(c, sur) for c in "LMR"}, exact, places, places_cour, pain)
+        vagues, dans_cour, manques = remplir_grille(g, stock, nb, permis[0], places, places_cour, pain)
         cra, info = _paquet(a, cmd, niv, tour, camp, ecurie, vagues, len(vagues), manques, [], " ; ".join(
-            "%s %s" % (combat.NOMS_COTES[c], "/".join(str(sum(q for _, q in v[c]["U"])) for v in vagues)) for c in "LMR" if any(v[c]["U"] for v in vagues)))
+            "%s %s" % (combat.NOMS_COTES[c], "/".join(str(sum(q for _, q in v[c]["U"])) for v in vagues)) for c in "LMR" if any(v[c]["U"] for v in vagues)), permis)
         cra["RW"] = dans_cour + [[-1, 0]] * (combat.CASES_COUR - len(dans_cour))
         for w, q in dans_cour:
             info["soldats"][w] = info["soldats"].get(w, 0) + q
-        return cra, dict(info, cour=sum(q for _, q in dans_cour), depasse=depasse, apprend=apprend)
+        return cra, dict(info, cour=sum(q for _, q in dans_cour), apprend=False)
     nb = min((a["vagues_presets"] or VAGUES_MAX) if en_presets(a) else a["vagues"], nb)
     if en_presets(a):
         extra = sur = 0
         base = base if avec_bonus else dict.fromkeys(base, 0)
+        permis = {c: plafond(c, 0) for c in "LMR"}, places
         vagues, manques, utilisees = remplir_presets(a, presets, stock, nb, {c: plafond(c, 0) for c in "LRM"}, places, unites,
                                                      lambda w: combat.outil_utilisable(fiches_outils, w, KID, TYPE_TOUR))
         return _paquet(a, cmd, niv, tour, camp, ecurie, vagues, nb, manques, utilisees,
-                       ", ".join("%s %d" % (combat.NOMS_COTES[c], sum(q for _, q in vagues[0][c]["U"])) for c in ("L", "M", "R") if vagues[0][c]["U"]))
+                       ", ".join("%s %d" % (combat.NOMS_COTES[c], sum(q for _, q in vagues[0][c]["U"])) for c in ("L", "M", "R") if vagues[0][c]["U"]), permis)
     ordre = tours.deplier(list(a["soldats"]) + pain)
     vagues, reste, _, utilisees = combat.remplir_cotes_complets(
         stock, ordre, cotes, niv, nb, base[combat.EFFET_FLANC] + extra, base[combat.EFFET_FRONT] + extra, 0)
@@ -1536,12 +1520,14 @@ def construire_attaque(a, aci, pos, tour, camp, effets, types_effets=None, extra
                     raise PlusDeSoldats("plus assez d'engins (%s)" % texte)
                 manques.append(texte)
     return _paquet(a, cmd, niv, tour, camp, ecurie, vagues, pleines, manques, utilisees,
-                   ", ".join("%s %d" % (combat.NOMS_COTES[c], plafond(c, extra)) for c in cotes))
+                   ", ".join("%s %d" % (combat.NOMS_COTES[c], plafond(c, extra)) for c in cotes), permis)
 
 
-def _paquet(a, cmd, niv, tour, camp, ecurie, vagues, pleines, manques, utilisees, texte_cotes):
+def _paquet(a, cmd, niv, tour, camp, ecurie, vagues, pleines, manques, utilisees, texte_cotes, permis):
+    """permis : (soldats, engins) au plus par cote ; recompte juste avant l'envoi."""
     while len(vagues) > 1 and not any(vagues[-1][c]["U"] for c in "LRM"):
         vagues.pop()
+    manques = cases.controler(vagues, *permis) + list(manques)
     cra = T.construire_cra(camp[0], camp[1], tour[1], tour[2], KID, cmd["ID"], 0, 0, 0)
     cra["A"] = [combat.vers_paquet(v) for v in vagues]
     cra.update(champs_cheval(a["cheval"], ecurie))
@@ -1551,7 +1537,7 @@ def _paquet(a, cmd, niv, tour, camp, ecurie, vagues, pleines, manques, utilisees
             for w, q in v[c]["U"]:
                 soldats[w] = soldats.get(w, 0) + q
     return cra, {"lid": cmd["ID"], "nom": cmd.get("N", ""), "niveau": niv, "vagues": len(vagues), "pleines": pleines, "soldats": soldats,
-                 "cotes": texte_cotes, "manques": manques, "utilisees": utilisees, "cour": 0, "depasse": False, "apprend": not en_presets(a),
+                 "cotes": texte_cotes, "manques": manques, "utilisees": utilisees, "cour": 0, "au_dessus": cases.au_dessus(vagues, niv), "apprend": not en_presets(a),
                  "bilan": tours.bilan_commandant(cmd)}
 
 
@@ -1602,7 +1588,7 @@ class ModuleBerimond:
         self.armee, self.voie, self.temps = cfg["attaque"], cfg["attaque"].get("voie"), None       # ce qui sert maintenant (voir _plan)
         self.sans_tour, self.lu_attaquables = {}, float("-inf")     # voie -> depuis quand elle n'a plus de tour ; heure de la derniere liste
         self.niveau_joueur = None            # niveau + niveau legendaire (liste des chateaux, puis gxp) : places de la cour
-        self.nombres_refuses, self.cours_ok, self.sans_cour = set(), set(), set()       # vague par vague : ce que le jeu a refuse ou accepte
+        self.cours_ok, self.sans_cour = set(), set()       # vague par vague : ce que le jeu a refuse ou accepte
         self.sans_bonus = set()              # preselections : commandants dont le jeu refuse les soldats en plus du bonus
         self.en_route, self.rentrent, self.extras = {}, {}, {}   # lid -> armee ; lid -> (heure du retour, soldats)
         self.pause_attaques, self.refus_suite, self.defaites, self.attaques_arretees = 0, 0, 0, None
@@ -2808,12 +2794,12 @@ class ModuleBerimond:
             if envois >= evenements.ESSAIS_TROP:
                 break
             sur = self.extras.get(cle, [0])[0]
-            essai = sur if prudent else self._extra(cle)
+            essai = sur if prudent or en_vagues(self.armee) else self._extra(cle)      # vague par vague : rien n'est essaye en plus
             try:
                 cra, info = construire_attaque(dict(self.armee, complement=self._pain(), cheval=self._cheval()), aci, pos, tour, (self.camp["x"], self.camp["y"]), self.effets,
                                                self.types_effets, essai, sur, self.vagues_base,
                                                self.ecurie[0] if self.ecurie else None, self.presets, self.unites, self.fiches_outils,
-                                               cle not in self.sans_bonus, (pos, tour[7]) not in self.nombres_refuses,
+                                               cle not in self.sans_bonus,
                                                not sans_cour and pos not in self.sans_cour,
                                                self.niveau_joueur or (self.camp or {}).get("joueur"), reduite)
             except ValueError as ex:
@@ -2881,9 +2867,11 @@ class ModuleBerimond:
             return nouveau
         if info["cour"] and pos not in self.cours_ok and not sans_cour:
             return True                                   # d'abord la meme attaque sans la cour
-        if info["depasse"] and (pos, niveau) not in self.nombres_refuses:
-            self.nombres_refuses.add((pos, niveau))       # les nombres ecrits depassent la place : limites a la place, apprise petit a petit
-            self._dire("nombres-%d" % pos, "   commandant %d : tes nombres depassent la place permise par le jeu ; le bot met le maximum possible." % pos)
+        if en_vagues(self.armee):                         # une fois au plus, et seulement si le bonus a servi : jamais la meme attaque deux fois
+            if not info["au_dessus"] or cle in self.sans_bonus:
+                return False
+            self.sans_bonus.add(cle)
+            self._noter("   commandant %d : trop de soldats pour le jeu ; ses attaques suivantes partent sans compter son bonus." % pos)
             return True
         if info["apprend"]:
             self._noter_extra(cle, essai, False)

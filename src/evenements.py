@@ -48,6 +48,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import cases            # noqa: E402
 import combat           # noqa: E402
 import montee           # noqa: E402
 import tours            # noqa: E402
@@ -114,8 +115,27 @@ def _paires(liste, cases, connus, place=QUANTITE_MAX):
             and sum(p[1] for p in liste) <= place)
 
 
-def nomades_valides(c, genre="nomades"):
-    """Reglages d'un camp d'evenement (nomades, ou samourais avec genre="samourais")."""
+def engins_grille(genre):
+    """Engins permis dans une attaque reglee case par case (26/12) : ceux de l'evenement, puis ses coffres ou ses bannieres."""
+    if genre == "corbeaux":
+        return tuple(ENGINS_CORBEAUX) + tuple(BANNIERES_CORBEAUX)
+    if genre == "khan":
+        return tuple(ENGINS) + tuple(BANNIERES)
+    return tuple(CAMPS[genre]["engins"]) + tuple(CAMPS[genre]["coffres"])
+
+
+def nom_engin(w):
+    for d in (ENGINS, ENGINS_SAMOURAIS):
+        if w in d:
+            return d[w][0]
+    for d, nom in ((COFFRES, "coffre"), (COFFRES_SAMOURAIS, "coffre"), (BANNIERES, "rage")):
+        if w in d:
+            return "%s +%d %%" % (nom, d[w])
+    return NOMS_BANNIERES_CORBEAUX.get(w) or nom_engin_corbeaux(w)
+
+
+def nomades_valides(c, genre="nomades", engins=None):
+    """Reglages d'un camp d'evenement (nomades, ou samourais avec genre="samourais"). engins : ceux permis case par case (Khan)."""
     d = CAMPS[genre]
     try:
         if not (isinstance(c, dict) and entier(c.get("x")) is not None and 0 <= c["x"] <= 2000 and entier(c.get("y")) is not None
@@ -137,6 +157,9 @@ def nomades_valides(c, genre="nomades"):
             if not (isinstance(k, dict) and isinstance(k.get("actif"), bool) and isinstance(k.get("types"), list)
                     and all(w in d["coffres"] for w in k["types"]) and len(set(k["types"])) == len(k["types"])
                     and k.get("ordre") in ("forts", "faibles") and (k["types"] or not k["actif"])):
+                return False
+        elif c.get("mode") == cases.MODE:
+            if not cases.valide(c.get("grille"), tours.IDS_UNITES_TOURS, engins or engins_grille(genre)):
                 return False
         else:
             return False                       # 15/11 : plus de mode preselections pour les nomades (demande du joueur)
@@ -227,10 +250,11 @@ def _poser_outils(vague, cote, liste, cases, place, stock):
 
 
 def construire_attaque(cfg, adi, pos, camp, chateau, effets, appris, camps=None, types_effets=None, presets=None, cheval_inconnu_ok=False,
-                       niveau_joueur=None, zone=ZONE_CAMP, indice_palier=8, outils_suite=None, genre="nomades"):
+                       niveau_joueur=None, zone=ZONE_CAMP, indice_palier=8, outils_suite=None, genre="nomades", sans_bonus=False):
     """Paquet cra du commandant numero `pos` sur le camp nomade `camp` (entree de carte [27,x,y,...]). -> (cra, infos).
     Leve ValueError (commandant absent), PlusDeSoldats (plus assez de soldats ou d'engins), ArretModule.
-    genre : "nomades" ou "samourais" (engins, coffres et textes de l'evenement, CAMPS)."""
+    genre : "nomades" ou "samourais" (engins, coffres et textes de l'evenement, CAMPS).
+    sans_bonus : case par case, le jeu a deja refuse les soldats en plus du bonus de ce commandant."""
     ev = CAMPS[genre]
     b = tours.cfg_royaume(cfg, KID)
     cmds = tours.positions_commandants(adi)
@@ -245,13 +269,23 @@ def construire_attaque(cfg, adi, pos, camp, chateau, effets, appris, camps=None,
     bc_a = combat.bonus_commandant(cmd, effets, zone, combat.EFFET_FRONT) if effets else 0
     bonus_f = bc_f + bonus_chateau(adi, types_effets, combat.EFFET_FLANC, zone)
     bonus_a = bc_a + bonus_chateau(adi, types_effets, combat.EFFET_FRONT, zone)
+    par_cases, bonus_suite = b.get("mode") == cases.MODE, 0
+    if par_cases and sans_bonus:
+        bonus_f = bonus_a = 0
     extra = combat.vagues_supplementaires(cmd, effets, zone) if effets else 0
     nb_vagues = int(cfg.get("vagues_base", tours.NB_VAGUES_BASE)) + extra
     places = {"L": combat.soldats_flanc(niv, bonus_f), "R": combat.soldats_flanc(niv, bonus_f), "M": combat.soldats_centre(niv, bonus_a)}
     place_outils = {"L": combat.outils_flanc(niv), "R": combat.outils_flanc(niv), "M": combat.outils_front(niv)}
     stock = combat.inventaire_depuis_adi((adi.get("gui") or {}).get("I", []))
     manques = []
-    if b.get("mode") == "presets":
+    if par_cases:
+        vagues, reste = cases.remplir(b["grille"], stock, nb_vagues, places, place_outils, tours.niveaux_unite, PlusDeSoldats,
+                                      "Khan" if outils_suite else ev["nom"])
+        if outils_suite:
+            bonus_suite = sum(q * outils_suite["bonus"].get(w, 0) for v in vagues for c in "LRM" for w, q in v[c]["T"])
+        soldat_affiche = "+".join(str(w) for w in dict.fromkeys(w for v in vagues for c in "MLR" for w, _ in v[c]["U"]))
+        mode = "case par case"
+    elif b.get("mode") == "presets":
         vagues, reste = [], dict(stock)
         for i in range(nb_vagues):
             num = tours.preselection_pour_vague(b, i)
@@ -309,16 +343,15 @@ def construire_attaque(cfg, adi, pos, camp, chateau, effets, appris, camps=None,
                 raise PlusDeSoldats("%s : plus assez d'engins pour la vague 1 (%s : %d x %s voulus, %d en stock)."
                                     % (ev["nom"], combat.NOMS_COTES[c], voulu, ev["engins"].get(wid, ("engin %d" % wid,))[0], a))
         k = cfg.get("coffres") or {}
-        bonus_suite = 0
         if outils_suite is not None:
             # Khan : bannieres aux vagues suivantes, juste assez pour atteindre le bonus de rage voulu (suite["pourcent"])
             ordre = sorted(outils_suite["types"], key=lambda w: outils_suite["bonus"].get(w, 0), reverse=True)
             for vague in vagues[1:]:
                 for c in cotes:
-                    place, cases = place_outils[c], CASES_ENGINS["centre" if c == "M" else "flanc"]
+                    place, nb_cases = place_outils[c], CASES_ENGINS["centre" if c == "M" else "flanc"]
                     for w in ordre:
                         manque = outils_suite["pourcent"] - bonus_suite
-                        if manque <= 0 or place <= 0 or len(vague[c]["T"]) >= cases or not vague[c]["U"]:
+                        if manque <= 0 or place <= 0 or len(vague[c]["T"]) >= nb_cases or not vague[c]["U"]:
                             break
                         q = min(place, reste.get(w, 0), -(-manque // outils_suite["bonus"][w]))
                         if q > 0:
@@ -342,6 +375,7 @@ def construire_attaque(cfg, adi, pos, camp, chateau, effets, appris, camps=None,
         soldat_affiche, mode = "+".join(str(u) for u in utilisees), "R %s" % code
     while len(vagues) > 1 and not any(vagues[-1][c]["U"] for c in "LRM"):
         vagues.pop()                                  # vagues finales sans aucun soldat (stock epuise) : inutiles
+    manques = cases.controler(vagues, places, place_outils) + manques
     cour = [[-1, 0]] * 8
     n_cour = 0
     if cfg.get("remplir_cour"):
@@ -374,7 +408,7 @@ def construire_attaque(cfg, adi, pos, camp, chateau, effets, appris, camps=None,
              "vagues_remplies": len(vagues), "mode": mode, "vagues": len(vagues), "vagues_en_plus": extra, "manques": manques,
              "plafond_flanc": places["L"], "plafond_front": places["M"], "cour": cour[0][1] if cour[0][0] != -1 else 0,
              "coffres": sum(q for v in vagues for c in "LRM" for w, q in v[c]["T"] if w in ev["coffres"]),
-             "bonus_suite": bonus_suite if b.get("mode") != "presets" else 0}
+             "bonus_suite": bonus_suite, "cases": par_cases, "bonus": bonus_f or bonus_a, "au_dessus": cases.au_dessus(vagues, niv)}
     return cra, infos
 
 
@@ -385,6 +419,9 @@ def resume_config(cfg):
          % (ev["titre"], cfg["x"], cfg["y"], ";".join(str(p) for p in cfg["commandants"]))]
     if b["mode"] == "presets":
         l.append("armee : PRESELECTIONS (vague 1 : %d, vague 2 : %d, vague 3 : %d, vague 4 et suivantes : %d)" % tuple(b["presets"][:4]))
+    elif b["mode"] == cases.MODE:
+        l.append("armee : CASE PAR CASE")
+        l += ["   " + x for x in cases.resume(b["grille"], tours.nom_unite, nom_engin)]
     else:
         e = cfg["engins"]
         l.append("armee : REMPLISSAGE AUTOMATIQUE, cotes : %s, soldats vague 1 : %s, vagues suivantes : %s" % (
@@ -612,7 +649,7 @@ class ModuleNomades(montee.ModuleMontee):
     def _construire(self, adi, pos, tour, kid, chateau):
         return construire_attaque(self.cfg, adi, pos, tour, chateau, self.effets, self._chevaux(kid), self.camps, self.types_effets,
                                   presets=self.presets, cheval_inconnu_ok=self.simulation, niveau_joueur=self.niveau_joueur,
-                                  zone=self.TYPE_CIBLE, genre=self.GENRE)
+                                  zone=self.TYPE_CIBLE, genre=self.GENRE, sans_bonus=pos in self.cases_sans_bonus)
 
 
 class ModuleSamourais(ModuleNomades):
@@ -647,7 +684,7 @@ def khan_valides(c):
         if not isinstance(c, dict):
             return False
         b = c.get("bannieres")
-        if not (nomades_valides(dict(c, x=0, y=0, coffres={"actif": False, "types": [], "ordre": "forts"}))
+        if not (nomades_valides(dict(c, x=0, y=0, coffres={"actif": False, "types": [], "ordre": "forts"}), engins=engins_grille("khan"))
                 and isinstance(b, list) and b and all(w in BANNIERES for w in b) and len(set(b)) == len(b)
                 and isinstance(c.get("declencher"), bool)):
             return False
@@ -974,7 +1011,8 @@ class ModuleKhan(ModuleNomades):
         pourcent = bannieres_pour(besoin, p["rage_attaque"])
         cra, info = construire_attaque(self.cfg, adi, pos, tour, chateau, self.effets, self._chevaux(kid), self.camps, self.types_effets,
                                        cheval_inconnu_ok=self.simulation, niveau_joueur=self.niveau_joueur, zone=ZONE_KHAN,
-                                       indice_palier=9, outils_suite={"types": self.cfg["bannieres"], "bonus": BANNIERES, "pourcent": pourcent})
+                                       indice_palier=9, outils_suite={"types": self.cfg["bannieres"], "bonus": BANNIERES, "pourcent": pourcent},
+                                       sans_bonus=pos in self.cases_sans_bonus)
         attendue = int(p["rage_attaque"] * (1 + info["bonus_suite"] / 100.0))
         self.rage_prevue[info["lid"]] = attendue
         credit = self.credit_khan()[0]
@@ -990,7 +1028,8 @@ def config_khan(tout):
     c = ev.get("khan") if isinstance(ev, dict) else None
     if not khan_valides(c):
         raise ArretModule("Khan : les reglages sont invalides ou absents. Regle-les dans l'interface (page Khan).")
-    cfg = config_module({"tours": tout.get("tours"), RUBRIQUE: {"nomades": dict(c, x=0, y=0, coffres={"actif": False, "types": [], "ordre": "forts"})}})
+    cfg = config_module({"tours": tout.get("tours"), RUBRIQUE: {"nomades": dict(c, x=0, y=0, coffres={"actif": False, "types": [], "ordre": "forts"})}},
+                        engins=engins_grille("khan"))
     cfg.update(bannieres=list(c["bannieres"]), declencher=c["declencher"])
     if c["declencher"]:
         cfg.update(en_cours=c["en_cours"], objectif_declenchements=c.get("objectif_declenchements", c.get("objectif_defenses", 0)), objectif_points=c.get("objectif_points", 0),
@@ -1001,8 +1040,9 @@ def config_khan(tout):
 def resume_khan(cfg):
     l = [x for x in resume_config(cfg) if not x.startswith(("vagues suivantes, coffres", "arret :"))]
     l[0] = "KHAN : camp du Khan de l'alliance, commandants %s (le module tours ne les prend pas)" % ";".join(str(p) for p in cfg["commandants"])
-    l.append("vagues suivantes : bannieres de rage (%s), juste ce qu'il faut pour remplir la barre" % ", ".join(
-        "+%d %%" % BANNIERES[w] for w in cfg["bannieres"]))
+    if tours.cfg_royaume(cfg, KID)["mode"] != cases.MODE:
+        l.append("vagues suivantes : bannieres de rage (%s), juste ce qu'il faut pour remplir la barre" % ", ".join(
+            "+%d %%" % BANNIERES[w] for w in cfg["bannieres"]))
     if cfg["declencher"]:
         l.append("le bot garde %d attaque(s) du Khan en route vers ton chateau principal (il declenche le Khan des que la barre est "
                  "pleine et qu'il en manque une)" % cfg["en_cours"])
@@ -1182,7 +1222,11 @@ def depasse_limite(grille, cotes):
 
 def corbeaux_valides(c):
     try:
-        if not (isinstance(c, dict) and tours.commandants_valides(c.get("commandants")) and combat.normaliser_cotes(c.get("cotes")) is not None):
+        if not isinstance(c, dict) or not tours.commandants_valides(c.get("commandants")):
+            return False
+        if c.get("mode") == cases.MODE:
+            return cases.valide(c.get("grille"), tours.IDS_UNITES_TOURS, engins_grille("corbeaux")) and _depart_corbeaux_valide(c)
+        if combat.normaliser_cotes(c.get("cotes")) is None:
             return False
         s = c.get("soldats")
         if not (isinstance(s, list) and 1 <= len(s) <= tours.NB_SOLDATS_MAX and all(entier(u) is not None and u > 0 for u in s) and len(set(s)) == len(s)):
@@ -1204,14 +1248,17 @@ def corbeaux_valides(c):
         if not (isinstance(b, dict) and isinstance(b.get("types"), list) and all(w in BANNIERES_CORBEAUX for w in b["types"])
                 and len(set(b["types"])) == len(b["types"]) and b.get("ordre") in ("forts", "faibles")):
             return False
-        if c.get("cheval") not in ("C", "F", "CF") or (c["cheval"] == "CF" and not (entier(c.get("distance_plumes")) or 0) > 0):
-            return False
-        if not isinstance(c.get("remplir_cour", True), bool):
-            return False
-        n = c.get("max_attaques", 0)
-        return entier(n) is not None and 0 <= n <= 10 ** 6
+        return _depart_corbeaux_valide(c)
     except (AttributeError, TypeError, KeyError):
         return False
+
+
+def _depart_corbeaux_valide(c):
+    """Cheval, cour et limite d'attaques."""
+    if c.get("cheval") not in ("C", "F", "CF") or (c["cheval"] == "CF" and not (entier(c.get("distance_plumes")) or 0) > 0):
+        return False
+    n = c.get("max_attaques", 0)
+    return isinstance(c.get("remplir_cour", True), bool) and entier(n) is not None and 0 <= n <= 10 ** 6
 
 
 def engins_par_vague(e, n):
@@ -1231,11 +1278,12 @@ def sous_module(ev):
 
 
 def construire_corbeaux(cfg, adi, pos, camp, chateau, effets, appris, types_effets=None, cheval_inconnu_ok=False, legende=None,
-                        extra=0, extra_sur=None, niveau_joueur=None, cour=True):
+                        extra=0, extra_sur=None, niveau_joueur=None, cour=True, sans_bonus=False):
     """Paquet cra du commandant numero `pos` sur un camp des Corbeaux de sang (entree de carte [21,x,y,niveau,...]) -> (cra, infos).
     legende : totaux des competences de legende (combat legendaire, camp de niveau 70 et plus) ; extra : % de soldats en plus
     essayes (appris du jeu) ; extra_sur : % deja acceptes par le jeu (la vague 1 est jugee complete avec ce plafond-la).
     niveau_joueur : niveau + niveau legendaire (pour les places de la cour) ; cour=False : cour vide (refusee par le jeu).
+    sans_bonus : case par case, places sans aucun bonus (le jeu a refuse mieux).
     Leve ValueError (commandant absent), PlusDeSoldats (vague 1 incomplete : soldats ou engins), ArretModule (cheval)."""
     b = tours.cfg_royaume(cfg, KID)
     cmds = tours.positions_commandants(adi)
@@ -1251,6 +1299,10 @@ def construire_corbeaux(cfg, adi, pos, camp, chateau, effets, appris, types_effe
               + bonus_chateau(adi, types_effets, combat.EFFET_FLANC, zone) + int(leg.get("flanc", 0)))
     base_a = ((combat.bonus_commandant(cmd, effets, zone, combat.EFFET_FRONT) if effets else 0)
               + bonus_chateau(adi, types_effets, combat.EFFET_FRONT, zone) + int(leg.get("front", 0)))
+    par_cases = b.get("mode") == cases.MODE
+    if par_cases:                                     # jamais plus que ce que le jeu a deja accepte : rien n'est essaye
+        extra = 0 if sans_bonus else extra if extra_sur is None else min(extra, extra_sur)
+        base_f, base_a = (0, 0) if sans_bonus else (base_f, base_a)
     bonus_f, bonus_a = base_f + extra, base_a + extra
     sur = extra if extra_sur is None else min(extra, extra_sur)
     en_plus = (combat.vagues_supplementaires(cmd, effets, zone) if effets else 0) + int(leg.get("vagues", 0))
@@ -1260,13 +1312,17 @@ def construire_corbeaux(cfg, adi, pos, camp, chateau, effets, appris, types_effe
     place_outils = {"L": combat.outils_flanc(niv, leg.get("outils", 0)), "R": combat.outils_flanc(niv, leg.get("outils", 0)),
                     "M": combat.outils_front(niv)}
     stock = combat.inventaire_depuis_adi((adi.get("gui") or {}).get("I", []))
-    code = combat.normaliser_cotes(b["cotes"])
+    code = combat.normaliser_cotes(b.get("cotes") or "LMR")
     cotes = combat.COTES[code]
     n_eng = min(int(cfg.get("vagues_engins", 1)), nb_vagues)
     # vagues d'engins : les soldats choisis pour elles ; vagues de bannieres : les leurs s'ils sont choisis, sinon les memes
     suite = tours.deplier(cfg.get("soldats_suite") or b["soldats"])
     vagues, reste, utilisees = [], dict(stock), []
-    for n, unites in ((n_eng, tours.deplier(b["soldats"])), (nb_vagues - n_eng, suite)):
+    if par_cases:
+        vagues, reste = cases.remplir(b["grille"], stock, nb_vagues, places, place_outils, tours.niveaux_unite, PlusDeSoldats, "Corbeaux de sang")
+        utilisees = list(dict.fromkeys(w for v in vagues for c in "MLR" for w, _ in v[c]["U"]))
+        n_eng, cotes = 0, ()                          # tout est dans la grille : rien d'autre a poser
+    for n, unites in () if par_cases else ((n_eng, tours.deplier(b["soldats"])), (nb_vagues - n_eng, suite)):
         if n > 0:
             v, reste, _, u = combat.remplir_cotes_complets(reste, unites, cotes, niv, n, bonus_f, bonus_a, 0, tours.ID_ECHELLE)
             vagues += v
@@ -1307,6 +1363,7 @@ def construire_corbeaux(cfg, adi, pos, camp, chateau, effets, appris, types_effe
         manques.append("plus assez de bannieres choisies en stock : %d cote(s) de vague sans bannieres ou incomplets" % sans)
     while len(vagues) > 1 and not any(vagues[-1][c]["U"] for c in "LRM"):
         vagues.pop()                                  # vagues finales sans aucun soldat (stock epuise) : inutiles
+    manques = cases.controler(vagues, places, place_outils) + manques
     # cour (ligne etoile, 19/11) : remplie au maximum comme pour les nomades, avec les soldats qui restent apres les vagues
     # (ceux des vagues d'engins d'abord) ; places : formule du jeu (places_cour), niveau de la cible = niveau du camp
     dans_cour = []
@@ -1340,7 +1397,9 @@ def construire_corbeaux(cfg, adi, pos, camp, chateau, effets, appris, types_effe
     infos = {"pos": pos, "kid": KID, "lid": cmd["ID"], "nom": cmd.get("N", ""), "niveau": niv, "distance": distance,
              "cheval": champs.get("remplace", opt), "sans_plumes": "remplace" in champs,
              "cheval_inconnu": cheval_inconnu, "soldat": "+".join(str(u) for u in utilisees), "vagues_remplies": len(vagues),
-             "mode": "R %s" % code, "vagues": len(vagues), "vagues_en_plus": en_plus, "vagues_engins": min(n_eng, len(vagues)),
+             "mode": "case par case" if par_cases else "R %s" % code, "vagues": len(vagues), "vagues_en_plus": en_plus,
+             "vagues_engins": sum(any(v[c]["T"] for c in "LRM") for v in vagues) if par_cases else min(n_eng, len(vagues)),
+             "cases": par_cases, "bonus": bonus_f or bonus_a, "au_dessus": cases.au_dessus(vagues, niv),
              "manques": manques, "plafond_flanc": places["L"], "plafond_front": places["M"], "extra": extra, "outils_flanc": place_outils["L"],
              "bannieres": sum(q for v in vagues for c in "LRM" for w, q in v[c]["T"] if w in BANNIERES_CORBEAUX), "gloire": gloire,
              "cour": sum(q for _, q in dans_cour)}
@@ -1350,8 +1409,7 @@ def construire_corbeaux(cfg, adi, pos, camp, chateau, effets, appris, types_effe
 def resume_corbeaux(cfg):
     b = tours.cfg_royaume(cfg, KID)
     e, k = cfg["engins"], cfg["bannieres"]
-    return ["CORBEAUX DE SANG : les %d camps du royaume vert a moins de %d cases du chateau principal, le plus proche libre d'abord ; commandants %s "
-            "(le module tours ne les prend pas ; les forteresses peuvent en garder)" % (NB_CAMPS_CORBEAUX, b["rayon"], ";".join(str(p) for p in cfg["commandants"])),
+    armee = ["armee : CASE PAR CASE"] + ["   " + x for x in cases.resume(b["grille"], tours.nom_unite, nom_engin)] if b["mode"] == cases.MODE else [
             "armee : cotes %s, soldats des vagues d'engins : %s, des vagues de bannieres : %s" % (
                 combat.texte_cotes(b["cotes"]), ";".join(map(str, b["soldats"])), ";".join(map(str, cfg.get("soldats_suite") or [])) or "les memes"),
             " ; ".join("vague %d d'engins : flanc %s, centre %s" % ((i + 1,) + tuple(
@@ -1359,7 +1417,9 @@ def resume_corbeaux(cfg):
                 for i, g in enumerate(engins_par_vague(e, cfg["vagues_engins"]))),
             "vagues suivantes : %s" % ("bannieres %s, les plus %s d'abord" % (
                 ", ".join("+%d" % BANNIERES_CORBEAUX[w] for w in sorted(k["types"], key=BANNIERES_CORBEAUX.get)), k["ordre"])
-                if k["types"] else "sans bannieres"),
+                if k["types"] else "sans bannieres")]
+    return ["CORBEAUX DE SANG : les %d camps du royaume vert a moins de %d cases du chateau principal, le plus proche libre d'abord ; commandants %s "
+            "(le module tours ne les prend pas ; les forteresses peuvent en garder)" % (NB_CAMPS_CORBEAUX, b["rayon"], ";".join(str(p) for p in cfg["commandants"]))] + armee + [
             "cour : %s" % ("remplie au maximum a chaque attaque" if cfg.get("remplir_cour", True) else "vide"),
             "arret : %s" % ("apres %d attaques" % cfg["max_attaques"] if cfg.get("max_attaques") else "aucune limite (jusqu'a l'arret du bot)")]
 
@@ -1505,7 +1565,7 @@ class ModuleCorbeaux(tours.ModuleTours):
         return construire_corbeaux(self.cfg, adi, pos, tour, chateau, self.effets, self._chevaux(kid), self.types_effets,
                                    cheval_inconnu_ok=self.simulation, legende=self.legende,
                                    extra=bas if extra is None else extra, extra_sur=bas, niveau_joueur=self.niveau_joueur,
-                                   cour=pos not in self.sans_cour)
+                                   cour=pos not in self.sans_cour, sans_bonus=pos in self.cases_sans_bonus)
 
     async def _lire_niveau(self):
         """Niveau + niveau legendaire du joueur (places de la cour) : reponse jaa a jca (gca.O : L, LL), comme le jeu au
@@ -1610,8 +1670,9 @@ class ModuleCorbeaux(tours.ModuleTours):
                 self.engagees[cle] = self.horloge() + 300
                 self._noter("   %s : en mode paix, pas attaquable pour l'instant ; camp saute 5 min." % nom)
                 return False
+        par_cases = tours.cfg_royaume(self.cfg, kid)["mode"] == cases.MODE
         for essai in range(ESSAIS_TROP):
-            e = self._extra_a_essayer(pos)
+            e = self.extras.get(pos, [0, None])[0] if par_cases else self._extra_a_essayer(pos)
             try:
                 cra, info = self._construire(adi, pos, tour, kid, (cx, cy), extra=e)
             except PlusDeSoldats as ex:
@@ -1647,7 +1708,8 @@ class ModuleCorbeaux(tours.ModuleTours):
             d = T.json_ou_none(rep[2]) if rep else None
             if rep and rep[1] == 0 and isinstance(d, dict) and "AAM" in d:
                 tt = (d["AAM"].get("M") or {}).get("TT") or 60
-                self._accepte(pos, e)
+                if not par_cases:                         # case par case : rien n'a ete essaye en plus
+                    self._accepte(pos, e)
                 self._attaque_partie()
                 self.echecs = 0
                 self.nb_attaques += 1
@@ -1672,6 +1734,10 @@ class ModuleCorbeaux(tours.ModuleTours):
                 self.sans_cour.add(pos)
                 self._noter("   commandant %d : le jeu refuse %d soldats dans la cour ; il attaquera sans cour." % (pos, info["cour"]))
                 continue
+            if rep and rep[1] == CODE_TROP_DE_SOLDATS and par_cases:
+                if self._refus_du_bonus(pos, info):
+                    continue
+                break                                 # jamais la meme attaque deux fois : camp laisse de cote
             if rep and rep[1] == CODE_TROP_DE_SOLDATS:
                 self._refuse(pos, e)
                 self._noter("   commandant %d : %d / %d soldats par flanc / au centre, c'est trop pour le jeu ; nouvel essai avec moins."
@@ -1796,6 +1862,13 @@ LANCEUR_CLE = ModuleNomades.NOM_MODULE
 LANCEUR_PRIORITE = -5          # comme Tours lev max : apres la defense ; avant les forteresses seulement pour sauter le blocage
 
 
+def _bloc_grille(c):
+    """Reglages communs d'une armee case par case (les soldats de la grille servent aussi pour la cour)."""
+    g = json.loads(json.dumps(c["grille"]))
+    s = cases.soldats_de(g)
+    return {"mode": cases.MODE, "grille": g, "soldats": s, "soldat": s[0], "cotes": "LMR"}
+
+
 def config_corbeaux(tout):
     """Reglages evenements.corbeaux -> configuration du sous-module Corbeaux de sang (ArretModule sinon)."""
     ev = tout.get(RUBRIQUE) if isinstance(tout, dict) else None
@@ -1804,33 +1877,37 @@ def config_corbeaux(tout):
         raise ArretModule("Evenements : les reglages des Corbeaux de sang sont invalides ou absents. Regle-les dans l'interface "
                           "(page Evenements).")
     ct = tout.get("tours") if isinstance(tout.get("tours"), dict) else {}
-    bloc = {"mode": "auto", "cheval": c["cheval"], "echelles": False, "rayon": RAYON_CORBEAUX,
-            "cotes": combat.normaliser_cotes(c["cotes"]), "soldats": list(c["soldats"]), "soldat": c["soldats"][0]}
+    par_cases = c.get("mode") == cases.MODE
+    bloc = {"mode": "auto", "cheval": c["cheval"], "echelles": False, "rayon": RAYON_CORBEAUX}
+    if par_cases:
+        bloc.update(_bloc_grille(c))
+    else:
+        bloc.update({"cotes": combat.normaliser_cotes(c["cotes"]), "soldats": list(c["soldats"]), "soldat": c["soldats"][0]})
     if c["cheval"] == "CF":
         bloc["distance_plumes"] = c["distance_plumes"]
     cfg = {"sous_module": "corbeaux", "commandants": list(c["commandants"]), "royaumes": [KID], "reglages": {str(KID): bloc},
            "chateaux": tours.chateaux_module(ct, c), "vagues_base": ct.get("vagues_base", tours.NB_VAGUES_BASE), "avec_bonus": True,
-           "niveau_min": 0, "achat_echelles": False, "vagues_engins": c["vagues_engins"],
-           "engins": [{g: [list(p) for p in e[g]] for g in ("flanc", "centre")}
+           "niveau_min": 0, "achat_echelles": False, "vagues_engins": 0 if par_cases else c["vagues_engins"],
+           "engins": [] if par_cases else [{g: [list(p) for p in e[g]] for g in ("flanc", "centre")}
                       for e in engins_par_vague(migrer_engins_corbeaux(c["engins"]), c["vagues_engins"])],
-           "bannieres": {"types": list(c["bannieres"]["types"]), "ordre": c["bannieres"]["ordre"]},
-           "soldats_suite": list(c.get("soldats_suite") or []), "max_attaques": c.get("max_attaques", 0),
+           "bannieres": {"types": [], "ordre": "forts"} if par_cases else {"types": list(c["bannieres"]["types"]), "ordre": c["bannieres"]["ordre"]},
+           "soldats_suite": [] if par_cases else list(c.get("soldats_suite") or []), "max_attaques": c.get("max_attaques", 0),
            "remplir_cour": c.get("remplir_cour", True)}
     if "chateaux_manuels" in ct:
         cfg["chateaux_manuels"] = ct["chateaux_manuels"]
     return cfg
 
 
-def config_module(tout):
+def config_module(tout, engins=None):
     """Reglages de la rubrique evenements -> configuration du sous-module actif (nomades, corbeaux de sang ou samourais ;
-    ArretModule sinon)."""
+    ArretModule sinon). engins : ceux permis case par case (Khan)."""
     ev = tout.get(RUBRIQUE) if isinstance(tout, dict) else None
     genre = sous_module(ev)
     if genre == "corbeaux":
         return config_corbeaux(tout)
     d = CAMPS[genre]
     c = ev.get(genre) if isinstance(ev, dict) else None
-    if not nomades_valides(c, genre):
+    if not nomades_valides(c, genre, engins):
         raise ArretModule("Evenements : les reglages des %s sont invalides ou absents. Regle-les dans l'interface (page Evenements)."
                           % d["nom"].lower())
     ct = tout.get("tours") if isinstance(tout.get("tours"), dict) else {}
@@ -1839,6 +1916,8 @@ def config_module(tout):
         bloc["distance_plumes"] = c["distance_plumes"]
     if c["mode"] == "auto":
         bloc.update({"cotes": combat.normaliser_cotes(c["cotes"]), "soldats": list(c["soldats"]), "soldat": c["soldats"][0]})
+    elif c["mode"] == cases.MODE:
+        bloc.update(_bloc_grille(c))
     else:
         bloc.update({"presets": list(c["presets"]), "soldat": tours.ID_SOLDAT})
     cfg = {"commandants": list(c["commandants"]), "royaumes": [KID], "reglages": {str(KID): bloc},
@@ -1846,7 +1925,7 @@ def config_module(tout):
            "niveau_min": 0, "achat_echelles": False, "kid": KID, "x": c["x"], "y": c["y"], "passes": list(c["passes"]),
            "engins": {g: [list(p) for p in (c.get("engins") or d["defaut"])[g]] for g in ("flanc", "centre")},
            "coffres": dict(c.get("coffres") or {"actif": False, "types": [], "ordre": "forts"}),
-           "soldats_suite": list(c.get("soldats_suite") or []),
+           "soldats_suite": [] if c["mode"] == cases.MODE else list(c.get("soldats_suite") or []),
            "remplir_cour": bool(c.get("remplir_cour") or c.get("soldats_cour")), "max_attaques": c.get("max_attaques", 0),
            d["cle_max"]: c.get(d["cle_max"], 0), "sous_module": genre}
     if "chateaux_manuels" in ct:

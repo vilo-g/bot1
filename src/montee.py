@@ -782,6 +782,8 @@ class ModuleMontee(tours.ModuleTours):
             self._noter("   commandant %d : depart refuse, %s venait d'etre bloque%s par un combat ; il repart apres le saut."
                         % (pos, self.LA_CIBLE, "e" if self.LA_CIBLE.startswith("la ") else ""))
             return 0.1
+        if rep and rep[1] == tours.CODE_TROP_DE_SOLDATS and self._refus_du_bonus(pos, info):
+            return 0.1
         if rep and rep[1] == tours.CODE_TROP_DE_SOLDATS and self.COUR_DU_MODULE_TOURS and self._cour_refusee_par(pos, info):
             return 0.1                                    # cour refusee par le jeu : ce commandant repart tout de suite sans cour
         if rep and rep[1] == tours.CODE_COMMANDANT_PRIS:     # commandant deja utilise (parti en dehors du bot) : pas une erreur

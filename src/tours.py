@@ -34,6 +34,7 @@ import unicodedata
 RACINE = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(RACINE, "outils"))
+import cases            # noqa: E402
 import combat           # noqa: E402
 import test_envoi as T  # noqa: E402
 import vente            # noqa: E402
@@ -772,6 +773,9 @@ def lignes_reglages(b):
         l.append("mode : PRESELECTIONS  (vague 1 : %d, vague 2 : %d, vague 3 : %d, vague 4 et suivantes : %d)" % tuple(p[:4]))
         l.append("soldats manquants d'une preselection : %s, puis unites a distance les plus fortes, puis corps a corps ; echelles : %s"
                  % (nom_unite(soldats_de(b)[0]), "oui (%d sur la vague 1 d'un cote sans soldat)" % NB_ECHELLES if b.get("echelles") else "non"))
+    elif b["mode"] == cases.MODE:
+        l.append("mode : CASE PAR CASE")
+        l += ["   " + x for x in cases.resume(b["grille"], nom_unite)]
     else:
         cotes = b["cotes"]
         l.append("mode : REMPLISSAGE AUTOMATIQUE, cotes : %s" % combat.texte_cotes(cotes))
@@ -836,7 +840,9 @@ def memoriser_config(cfg_tours, chemin=None, rubrique="tours"):
 
 def reglages_valides(b):
     try:
-        if b["mode"] not in ("auto", "presets") or "echelles" not in b:
+        if b["mode"] not in ("auto", "presets", cases.MODE) or "echelles" not in b:
+            return False
+        if b["mode"] == cases.MODE and not cases.valide(b.get("grille"), IDS_UNITES_TOURS, cases.ENGINS_TOURS):
             return False
         if b["mode"] == "auto" and b["cotes"] not in combat.COTES:
             return False
@@ -1324,7 +1330,7 @@ def vagues_pete_engin(cfg, nb_remplies):
     sur chaque cote choisi (pour faire partir les engins de la cible) ; il reste toujours au moins une vague pleine (sinon la
     derniere vague remplie est pleine)."""
     p = cfg.get("petes")
-    if cfg.get("mode") == "presets" or not isinstance(p, list):
+    if cfg.get("mode") in ("presets", cases.MODE) or not isinstance(p, list):
         return set()
     ok = {n for n in p if isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= NB_VAGUES_BASE}
     idx = {i for i in range(nb_remplies) if min(i + 1, NB_VAGUES_BASE) in ok}
@@ -1374,12 +1380,13 @@ def assembler_vagues(nb_vagues, nb_remplies, petes, vagues_petes, pleines, manqu
 
 
 def construire_attaque(cfg, adi, pos, tour, kid, chateau, effets, appris, cheval_inconnu_ok=False, presets=None, fiches_outils=None,
-                       zone=combat.ZONE_TOUR, unites=None, niveau_joueur=None, cour=True):
+                       zone=combat.ZONE_TOUR, unites=None, niveau_joueur=None, cour=True, sans_bonus=False):
     """Prepare le paquet cra du commandant numero `pos` sur la tour `tour` (entree de carte [2,x,y,-1,niv,minuteur,kid]).
     `cfg` : la configuration complete (les reglages du royaume `kid` sont pris dans cfg["reglages"]) ou deja un bloc fusionne
     (voir cfg_royaume). Reglage "remplir_cour" (30/11) : la cour (ligne etoile) est remplie au maximum, comme pour les
     evenements, avec les soldats qui restent une fois les vagues pleines (ceux choisis, puis ceux des vagues) ; places : formule
     du jeu (combat.places_cour) avec niveau_joueur = niveau + niveau legendaire. cour=False : cour vide (refusee par le jeu).
+    Case par case (26/12) : places avec le bonus du commandant, sauf sans_bonus (le jeu l'a refuse une fois).
     Retourne (cra, infos) ; leve ArretModule / ValueError si impossible."""
     if "reglages" in cfg:
         cfg = cfg_royaume(cfg, kid)
@@ -1400,16 +1407,25 @@ def construire_attaque(cfg, adi, pos, tour, kid, chateau, effets, appris, cheval
     nb_vagues = int(cfg.get("vagues_base", NB_VAGUES_BASE)) + extra
     # vagues a remplir (reglage "vagues_remplies", 1 a 4 ; absent ou 4 = toutes) : les suivantes partent vides
     vr = cfg.get("vagues_remplies")
-    nb_remplies = min(nb_vagues, vr) if isinstance(vr, int) and not isinstance(vr, bool) and 1 <= vr < NB_VAGUES_BASE else nb_vagues
+    par_cases = cfg.get("mode") == cases.MODE
+    nb_remplies = min(nb_vagues, vr) if not par_cases and isinstance(vr, int) and not isinstance(vr, bool) and 1 <= vr < NB_VAGUES_BASE else nb_vagues
     petes = vagues_pete_engin(cfg, nb_remplies)        # 07/12 : vagues pete-engin (1 soldat par cote choisi)
     vide = lambda: {c: {"T": [], "U": []} for c in ("L", "R", "M")}     # noqa: E731
     soldat_affiche = cfg.get("soldat", ID_SOLDAT)
     stock = combat.inventaire_depuis_adi(adi.get("gui", {}).get("I", []))
     bonus_f = bonus_a = 0
-    if cfg.get("avec_bonus") and effets:
+    if (cfg.get("avec_bonus") or par_cases) and effets and not (par_cases and sans_bonus):
         bonus_f = combat.bonus_commandant(cmd, effets, zone, combat.EFFET_FLANC)
         bonus_a = combat.bonus_commandant(cmd, effets, zone, combat.EFFET_FRONT)
-    if cfg.get("mode") == "presets":
+    place_soldats = {"L": combat.soldats_flanc(niv, bonus_f), "R": combat.soldats_flanc(niv, bonus_f), "M": combat.soldats_centre(niv, bonus_a)}
+    place_outils = {"L": combat.outils_flanc(niv), "R": combat.outils_flanc(niv), "M": combat.outils_front(niv)}
+    if par_cases:
+        vagues, stock = cases.remplir(cfg["grille"], stock, nb_vagues, place_soldats, place_outils, niveaux_unite, PlusDeSoldats,
+                                      "royaume %s" % ROYAUMES.get(kid, kid))
+        manques, nb_vagues = [], len(vagues)
+        nb_remplies = nb_vagues
+        soldat_affiche = "+".join(str(w) for w in dict.fromkeys(w for v in vagues for c in "MLR" for w, _ in v[c]["U"]))
+    elif cfg.get("mode") == "presets":
         vagues, manques = [], []
         outil_ok = lambda wid: combat.outil_utilisable(fiches_outils, wid, kid, zone)   # noqa: E731
         secours = []
@@ -1467,12 +1483,15 @@ def construire_attaque(cfg, adi, pos, tour, kid, chateau, effets, appris, cheval
         manques = mp + manques
         if not any(vg[c]["U"] for vg in pleines for c in "LRM"):
             raise PlusDeSoldats("Plus aucun soldat de l'unite %d en stock dans le royaume %s." % (cfg.get("soldat", ID_SOLDAT), kid))
+    verifies = cases.controler(vagues, place_soldats, place_outils)
+    if verifies:
+        manques = verifies + list(manques)
     # cour (30/11) : remplie au maximum, avec les soldats qui restent une fois les vagues pleines (jamais pris aux vagues)
     dans_cour = []
     if cour and cfg.get("remplir_cour"):
         if niveau_joueur:
             places = combat.places_cour_commandant(cmd, effets, zone, niveau_joueur, niv)
-            ordre = deplier(cfg.get("soldats_ordre") or soldats_de(cfg)) + [w for v in vagues for c in ("M", "L", "R") for w, _ in v[c]["U"]]
+            ordre = deplier(cases.soldats_de(cfg["grille"]) if par_cases else cfg.get("soldats_ordre") or soldats_de(cfg)) + [w for v in vagues for c in ("M", "L", "R") for w, _ in v[c]["U"]]
             dans_cour = combat.remplir_cour(stock, ordre, places)
             if not dans_cour:
                 manques.append("cour vide : plus aucun des soldats choisis en stock une fois les vagues pleines")
@@ -1493,8 +1512,9 @@ def construire_attaque(cfg, adi, pos, tour, kid, chateau, effets, appris, cheval
              "bilan": bilan_commandant(cmd),
              "distance": distance, "cheval": champs.get("remplace", opt), "sans_plumes": "remplace" in champs, "cheval_inconnu": cheval_inconnu,
              "soldat": soldat_affiche, "vagues_remplies": nb_remplies, "petes": sorted(i + 1 for i in petes),
-             "mode": "P (preselections)" if cfg.get("mode") == "presets" else "R %s" % cfg.get("cotes"), "vagues": nb_vagues, "vagues_en_plus": extra, "manques": manques,
-             "plafond_flanc": combat.soldats_flanc(niv, bonus_f), "plafond_front": combat.soldats_centre(niv, bonus_a),
+             "cases": par_cases, "bonus": bonus_f or bonus_a, "au_dessus": cases.au_dessus(vagues, niv),
+             "mode": "case par case" if par_cases else "P (preselections)" if cfg.get("mode") == "presets" else "R %s" % cfg.get("cotes"), "vagues": nb_vagues, "vagues_en_plus": extra, "manques": manques,
+             "plafond_flanc": place_soldats["L"], "plafond_front": place_soldats["M"],
              "cour": sum(q for _, q in dans_cour)}
     return cra, infos
 
@@ -1832,6 +1852,7 @@ class ModuleTours:
         self.pauses_dites = set()  # raisons deja ecrites (jusqu'a la prochaine attaque partie)
         self.suite_90, self.refus_90 = 0, {}      # refus 90 de suite ; par cible
         self.sans_plumes_dit = False
+        self.cases_sans_bonus = set()       # case par case : commandants dont le jeu a refuse les soldats en plus du bonus
         self.a_pied = set()        # royaumes ou le cheval en pieces a ete refuse a la place des plumes : a pied
         # armees encore en route au lancement precedent : gardees dans captures/etat_<module>.json (pas de journal = tests : rien)
         if fichier_etat is JOURNAL_DEFAUT:
@@ -2633,6 +2654,8 @@ class ModuleTours:
                     pass
             self._sauver_etat()
             return True
+        if rep and rep[1] == CODE_TROP_DE_SOLDATS and self._refus_du_bonus(pos, info):
+            return await self.attaquer(pos, tour, kid)
         if rep and rep[1] == CODE_TROP_DE_SOLDATS and self._cour_refusee_par(pos, info):
             return await self.attaquer(pos, tour, kid)      # aussitot, sans cour (les vagues, elles, sont acceptees d'habitude)
         if rep and rep[1] == CODE_COMMANDANT_PRIS:
@@ -3086,7 +3109,16 @@ class ModuleTours:
         return construire_attaque(self.cfg, adi, pos, tour, kid, chateau, self.effets, self._chevaux(kid),
                                   cheval_inconnu_ok=self.simulation, presets=self.presets, fiches_outils=self.fiches_outils,
                                   unites=getattr(self, "unites", None), niveau_joueur=self.niveau_joueur,
-                                  cour=not self.cour_refusee and pos not in self.sans_cour)
+                                  cour=not self.cour_refusee and pos not in self.sans_cour, sans_bonus=pos in self.cases_sans_bonus)
+
+    def _refus_du_bonus(self, pos, info):
+        """Case par case, refus "trop de soldats" : ce commandant ne depasse plus les places SANS bonus. True : nouvel essai utile (jamais la
+        meme attaque deux fois)."""
+        if not info.get("cases") or not info.get("au_dessus") or pos in self.cases_sans_bonus:
+            return False
+        self.cases_sans_bonus.add(pos)
+        self._noter("   commandant %d : trop de soldats pour le jeu ; ses attaques suivantes partent sans compter son bonus." % pos)
+        return True
 
     # ---------------------------------------------------------------- cour : niveau du joueur (30/11)
     def _cour_voulue(self):
@@ -3150,7 +3182,7 @@ class ModuleTours:
                        info["distance"], info["cheval"]))
         self.sortie("  %d vague(s)%s ; plafond par flanc %d, front %d (bonus du commandant %s)"
                     % (info["vagues"], " dont %d en plus grace au commandant" % info["vagues_en_plus"] if info["vagues_en_plus"] else "",
-                       info["plafond_flanc"], info["plafond_front"], "applique" if self.cfg.get("avec_bonus") else "ignore"))
+                       info["plafond_flanc"], info["plafond_front"], "applique" if info.get("bonus") else "ignore"))
         for ligne in T.resume_armee(cra):
             self.sortie("    " + ligne)
         while True:
@@ -3307,6 +3339,8 @@ class ModuleTours:
             modes = {b["mode"] for b in blocs}
             if modes == {"presets"}:
                 quoi = "des preselections choisies (ni de l'unite %s du remplissage automatique)" % unites
+            elif cases.MODE in modes:
+                quoi = "des attaques reglees"
             elif modes == {"auto"}:
                 quoi = "de l'unite %s" % unites
             else:

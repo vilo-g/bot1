@@ -258,6 +258,22 @@ demandées par le bot n'ouvrent plus de fenêtre d'attaque dans le jeu. Une atta
 commandant n'est pas repris avant son retour, et la tour attaquée est laissée de côté jusqu'à l'arrivée de ton armée
 (+ 90 s) ; console `tour feu (x,y) : attaque lancee a la main, le bot ne l'attaque pas ...`.
 
+## Case par case (26/12)
+
+Interface seulement (`mode` = `cases`, réglage `grille` du royaume). Le bouton « Régler l'attaque » ouvre une fenêtre : vagues 1, 2, 3,
+puis « 4 et suivantes » (sert pour toutes les autres). Le même mode existe pour les Forteresses, les Nomades, les Samouraïs, le Khan,
+les Corbeaux et Bérimond ; Tours lev max prend l'armée réglée ici. Code commun : `src/cases.py`.
+
+- Cases : 2 soldats et 2 engins par flanc, 6 soldats et 3 engins au centre. Un nombre, ou « max » (0 dans `config.json`).
+- **Partage** : les nombres d'abord, dans l'ordre des cases ; les « max » prennent le reste en parts égales. Pour 64 places :
+  max + max = 32 + 32 ; 20 + max = 20 + 44 ; 50 + 40 = 50 + 14.
+- **Soldats manquants** : le soldat de secours s'il est choisi ; sinon, ou s'il n'en reste pas assez, l'attaque attend et repart toute
+  seule. Engins manquants : l'attaque attend, sans remplacement.
+- **Jamais trop** : places calculées avec le niveau de la cible et le bonus de ce commandant, puis tout est recompté juste avant
+  l'envoi (`cases.controler`, pour tous les modes) et baissé si besoin.
+- Si le jeu refuse quand même (313) et que l'attaque comptait sur le bonus : un seul autre essai, sans bonus, et le bot garde cette
+  limite pour ce commandant. La même attaque n'est jamais renvoyée.
+
 ## Présélections (mode P)
 
 Les présélections sont enregistrées **côté serveur**. Le bot les lit au lancement avec `gas {}` (la requête du jeu à l'ouverture
