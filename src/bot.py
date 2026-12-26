@@ -1265,7 +1265,16 @@ async def principal(args):
             async with SessionBot(sortie=sortie, bloquer_pubs=not getattr(args, "sans_bloqueur_pub", False), arret=arret,
                                   demander_identifiants=lambda: connexion_bot.demander_identifiants_ecran(args.pseudo)) as jeu:
                 async def vivante():
-                    return await connexion_bot._vivante(jeu)
+                    ok = await connexion_bot._vivante(jeu)
+                    if ok and relancer:                       # 26/12 : connexion ouverte mais jeu muet : le jeu est recharge
+                        try:
+                            muet = await connexion_bot.jeu_muet(jeu)
+                        except asyncio.TimeoutError:          # Chrome lent : ce n'est pas le jeu, _vivante le verra
+                            muet = False
+                        if muet:
+                            raise connexion_bot.PageMuette("le jeu ne repond plus a rien depuis %s"
+                                                           % duree(time.time() - jeu.dernier_message))
+                    return ok
                 if not args.simulation:
                     import sessions
                     if compteur is None:                      # une seule session, meme apres une relance

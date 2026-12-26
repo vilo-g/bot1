@@ -475,6 +475,19 @@ Commun à tous les modules (`EtatCarte`, dans `src/tours.py`) :
 
 Testé sur un faux jeu seulement.
 
+## Attendre au lieu de s'arrêter (26/12)
+
+- **Jeu muet** (`connexion_bot.jeu_muet`) : connexion ouverte mais aucun message depuis 2 min ; le bot pose deux questions au jeu
+  (20 s chacune). Aucune réponse : le jeu est rechargé et les modules relancés. Seulement si la relance automatique est cochée.
+- **Plus de soldats** (tours, forteresses) : le module attend et regarde de nouveau après 5 min, puis toutes les 10 min. Dit une
+  fois par heure au plus.
+- **Événement pas commencé** (nomades, samouraïs, corbeaux, Khan) : nouveau regard toutes les 10 min, commandants laissés aux
+  autres modules. Des coordonnées fausses donnent le même message.
+- **Rappel du Khan** : 6 essais à 10 s d'écart ; soldats envoyés gardés dans `captures/khan_envois.json`, donc rappelés même après
+  une relance du bot.
+
+Testé sur un faux jeu seulement.
+
 ## Ajouter un module
 
 Un fichier `src/<nom>.py` qui fournit :

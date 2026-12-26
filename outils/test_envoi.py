@@ -565,6 +565,7 @@ class Jeu:
         self.debloques = {}          # {chateau: set(unites debloquees)}
         self.abonnements = None      # {type d'abonnement: heure de fin} ; None = pas donne par le jeu
         self.places = None           # {"equipement": (libres, total), "gemmes": (libres, total)} ; None = pas donne par le jeu
+        self.dernier_message = time.time()   # 26/12 : heure du dernier message du jeu (connexion ouverte mais jeu muet : voir src/bot.py)
         self._trames_lues = 0
         self.nb_jca = 0              # change a chaque chateau ouvert par le bot ou rouvert pour le joueur : un module qui croit
                                      # "son" chateau encore ouvert (achats) le rouvre si ce nombre a change
@@ -737,6 +738,7 @@ class Jeu:
         for texte in textes:
             m = RE_MSG.match(texte)
             if m:
+                self.dernier_message = time.time()
                 msg = (m.group(1), int(m.group(3)), m.group(4) or "")
                 self.noter_compte(msg)
                 if msg[0] == "bie" and msg[1] == 0:    # 03/12 : garde meme si un module vide les messages (connexion, achat a la main...)

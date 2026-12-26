@@ -343,7 +343,7 @@ class ModuleMontee(tours.ModuleTours):
         return {"royaume": self.kid, "x": self.x, "y": self.y, "niveau": niveau(self.kid, v) if v is not None else None,
                 "victoires": v, "niveau_vise": self.niveau_vise, "victoires_visees": self.cible_v, "en_route": len(self.vol),
                 "attaques": self.nb_attaques, "passes": {c: n for c, n in self.utilises.items() if n}, "fini": self.fini,
-                "pause": self.raison_pause if self.horloge() < self.pause_jusqua else ""}
+                "pause": self.texte_preparation() or (self.raison_pause if self.horloge() < self.pause_jusqua else "")}
 
     # ------------------------------------------------------------------ reservations
     def commandants_gardes(self):

@@ -109,6 +109,31 @@ async def _vivante(jeu, essais=3, pause=5):
     raise PageMuette("la page du jeu ne repond plus")
 
 
+SILENCE_MAX = 120          # 26/12 : secondes sans aucun message du jeu avant de lui poser une question
+SILENCE_ESSAIS = (20, 20)  # secondes laissees pour repondre a chacune
+
+
+async def jeu_muet(jeu, dormir=asyncio.sleep):
+    """26/12 : la connexion est ouverte mais le serveur ne dit plus rien (vu le 23/12) ? -> True si, apres SILENCE_MAX s sans aucun
+    message, deux questions (monnaies du compte, petite zone de carte) restent sans la moindre reponse."""
+    if time.time() - getattr(jeu, "dernier_message", float("inf")) < SILENCE_MAX:
+        return False
+    await jeu.relever()                               # des messages attendent peut-etre dans la page
+    vu = jeu.dernier_message
+    if time.time() - vu < SILENCE_MAX:
+        return False
+    for delai in SILENCE_ESSAIS:
+        await jeu.envoyer("gcu", {})
+        await jeu.envoyer("gaa", {"KID": 0, "AX1": 0, "AY1": 0, "AX2": 12, "AY2": 12})
+        fin = time.time() + delai
+        while time.time() < fin:
+            await dormir(1)
+            await jeu.relever()
+            if jeu.dernier_message > vu:
+                return False
+    return True
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description="Connexion du bot au jeu, avec deconnexion propre a l'arret.")
     p.add_argument("--pseudo")

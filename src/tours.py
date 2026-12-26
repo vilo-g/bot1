@@ -1478,6 +1478,11 @@ class PasDeReponse(ArretModule):
     """26/12 : le jeu n'a pas repondu au demarrage du module : ce n'est pas un reglage faux, le module reessaie plus tard."""
 
 
+class EvenementAbsent(PasDeReponse):
+    """26/12 : le camp de l'evenement n'est pas la (pas encore commence ?) : le module regarde de nouveau de temps en temps."""
+
+
+ATTENTE_EVENEMENT = 600                # secondes entre deux regards
 ATTENTE_PREPARATION = (60, 120, 300)   # 26/12 : secondes avant un nouvel essai de demarrage quand le jeu n'a pas repondu
 
 
@@ -1486,12 +1491,15 @@ async def preparer_ou_attendre(module):
     (avant le 26/12 : module pas demarre jusqu'au prochain lancement). Un reglage faux l'arrete toujours."""
     try:
         await module.preparer()
-        module.a_preparer = 0
+        module.a_preparer, module.preparer_dit = 0, None
         return None
     except PasDeReponse as ex:
-        attente = ATTENTE_PREPARATION[min(module.a_preparer, len(ATTENTE_PREPARATION) - 1)]
-        if not module.a_preparer:
-            module._noter("%s : le module attend et reessaie tout seul." % ex)
+        absent = isinstance(ex, EvenementAbsent)
+        attente = ATTENTE_EVENEMENT if absent else ATTENTE_PREPARATION[min(module.a_preparer, len(ATTENTE_PREPARATION) - 1)]
+        if module.preparer_dit != type(ex):               # dit une fois par raison
+            module.preparer_dit = type(ex)
+            module._noter("%s Le module attend et regarde de nouveau toutes les %s." % (ex, duree(attente)) if absent else
+                          "%s : le module attend et reessaie tout seul." % ex)
         module.a_preparer += 1
         module.preparer_a = module.horloge() + attente
         return attente
@@ -1658,6 +1666,12 @@ class ModuleTours:
     ATTENTE_APRES_ATTAQUE = 90     # secondes, apres le trajet aller, avant de relire la cible sur la carte
     a_preparer = 0                 # 26/12 : essais de demarrage sans reponse du jeu (0 = demarre), voir preparer_ou_attendre
     preparer_a = 0
+    preparer_dit = None            # derniere raison dite (classe de l'exception)
+
+    def texte_preparation(self):
+        """Pour l'interface : pourquoi le module n'a pas encore demarre ("" : il marche)."""
+        return "" if not self.a_preparer else "l'événement n'a pas commencé" if self.preparer_dit is EvenementAbsent else (
+            "le jeu ne répond pas")
     TYPES_CIBLES = (2,)            # types d'objets de la carte que ce module attaque (2 = tour) : voir cible_du_joueur
 
     def __init__(self, jeu, cfg, sources, effets=None, appris=None, sortie=print, lire=None, vivante=None,
@@ -1688,6 +1702,8 @@ class ModuleTours:
         self.absents = set()       # numeros absents de la liste du jeu
         self.en_route = {}         # (royaume, x, y) de la tour -> (numero de commandant, instant d'arrivee prevu)
         self.bilans = {}           # (royaume, x, y) -> (identifiant, victoires, defaites) du commandant au depart (combat ou pas, 01/12)
+        self.attend_soldats = False    # plus de soldats nulle part, deja dit
+        self.sans_stock_suite = {}     # royaume -> fois de suite sans soldats (remis a 0 par une attaque)
         self.sans_stock = {}       # royaume -> instant jusqu'auquel on le laisse de cote (plus de soldat dans son chateau)
         self.refus_cibles = {}     # (royaume, x, y) -> nombre de fois ou le serveur a ignore une attaque sur cette cible
         self.sans_info = {}        # (royaume, x, y) -> demandes d'infos (adi/abi) restees sans reponse de suite
@@ -1887,10 +1903,12 @@ class ModuleTours:
             except OSError:
                 pass
 
-    def _attente_msg(self, cle, texte):
-        """Affiche un message d'attente seulement quand la raison change (ou toutes les 5 minutes)."""
+    def _attente_msg(self, cle, texte, redire=300):
+        """Affiche un message d'attente seulement quand la raison change (ou toutes les `redire` secondes)."""
         t = self.horloge()
-        if cle != self._dernier_msg[0] or t - self._dernier_msg[1] > 300:
+        if self.attend_soldats and cle != "aucun-soldat":
+            return                                        # 26/12 : deja dit ; ses essais toutes les 10 min n'ecrivent rien
+        if cle != self._dernier_msg[0] or t - self._dernier_msg[1] > redire:
             self.sortie(texte)
             self._dernier_msg = (cle, t)
 
@@ -1899,6 +1917,8 @@ class ModuleTours:
         e = self.par_royaume.setdefault(kid, [0, set()])
         e[0] += 1
         e[1].add(cle)
+        self.sans_stock_suite.pop(kid, None)              # une attaque est partie : il y a des soldats
+        self.attend_soldats = False
 
     def attaques_par_royaume(self):
         """Pour le tableau de bord (bot_etat.json) : {royaume: [attaques, cibles differentes]}."""
@@ -1972,12 +1992,23 @@ class ModuleTours:
         for kid, fin in list(self.sans_stock.items()):
             if fin <= t:
                 continue
-            debut = fin - PAUSE_SANS_STOCK
+            debut = fin - self._pause_stock(kid)
             rentres = [p for p, k in self.royaume_du_commandant.items() if k == kid and debut < self.libre_a.get(p, 0) <= t]
             if rentres:
                 del self.sans_stock[kid]
                 self._noter("   soldats revenus au %s (commandant %s) : le royaume est repris."
                             % (ROYAUMES.get(kid, kid), ";".join(str(p) for p in sorted(rentres))))
+
+    def _pause_stock(self, kid):
+        """Duree de la mise de cote en cours : 5 min la 1re fois, puis 10 min tant qu'il n'y a pas de soldats (26/12)."""
+        return PAUSE_SANS_STOCK * min(2, max(1, self.sans_stock_suite.get(kid, 1)))
+
+    def _mettre_sans_stock(self, kid, raison):
+        """Plus de soldats dans ce chateau : royaume laisse de cote. Dit la 1re fois seulement (jusqu'a la prochaine attaque)."""
+        n = self.sans_stock_suite[kid] = self.sans_stock_suite.get(kid, 0) + 1
+        self.sans_stock[kid] = self.horloge() + self._pause_stock(kid)
+        if n == 1:
+            self._noter("   %s Ce royaume est laisse de cote ; le bot regarde de nouveau toutes les 5 a 10 min." % raison)
 
     def _soldats_en_route(self):
         """True si au moins un commandant (de n'importe quel module) est parti et doit revenir avec ses soldats."""
@@ -2355,8 +2386,7 @@ class ModuleTours:
                         % (nom, e.texte or "pas attaquable pour le moment", duree(e.secondes + 30)))
             return False
         except PlusDeSoldats as e:
-            self.sans_stock[kid] = self.horloge() + PAUSE_SANS_STOCK
-            self._noter("   %s Ce royaume est laisse de cote %s." % (e, duree(PAUSE_SANS_STOCK)))
+            self._mettre_sans_stock(kid, e)
             return False
         except ValueError as e:
             self.absents.add(pos)
@@ -2970,7 +3000,9 @@ class ModuleTours:
         self.bilans = {k: v for k, v in self.bilans.items() if k in self.en_route}
         if self.partage.limite_atteinte():
             return ATTENTE_LIMITE                      # 23/12 : limite d'attaques du jour (dite une fois par le lanceur)
-        self._verifier_stock()
+        attente = self._verifier_stock()
+        if attente:
+            return attente                             # 26/12 : pas de soldats : rien a attaquer pour l'instant
         libres = self._libres()
         if not libres:
             restants = [self.libre_a.get(p, 0) for p in self.cfg["commandants"] if p not in self.absents]
@@ -3056,17 +3088,23 @@ class ModuleTours:
                 self._attente_msg("pause-prioritaire", "   pause : un module prioritaire (forteresses, defense ou combat de Tours lev max) "
                                   "a quelque chose a faire tout de suite, il passe d'abord ; reprise juste apres.")
             return 1
-        self._verifier_stock()
         return 5
 
+    def _attente_stock(self):
+        """Secondes avant de regarder de nouveau s'il y a des soldats."""
+        t = self.horloge()
+        return max(1, min([10 if self._soldats_en_route() else 60] + [v - t for v in self.sans_stock.values() if v > t]))
+
     def _verifier_stock(self):
+        """Plus de soldats dans aucun royaume : secondes a attendre, sinon None. 26/12 : le module attend des soldats (recrutement,
+        transferts, retours) ; avant, il s'arretait jusqu'au prochain lancement."""
         if not self._royaumes_avec_stock():
             if self._soldats_en_route():
                 t = self.horloge()
                 retour = min(v for v in self.libre_a.values() if v > t)
                 self._attente_msg("sans-soldats", "Plus de soldats disponibles pour l'instant : le module attend le retour des "
                                   "soldats partis en attaque (premier retour dans %s)." % duree(retour - t))
-                return
+                return self._attente_stock()
             blocs = [self._reglages(k) for k in self.cfg["royaumes"]]
             unites = "/".join(str(u) for u in sorted({x for b in blocs for x in soldats_de(b)}))
             modes = {b["mode"] for b in blocs}
@@ -3076,8 +3114,11 @@ class ModuleTours:
                 quoi = "de l'unite %s" % unites
             else:
                 quoi = "des preselections choisies ni de l'unite %s du remplissage automatique" % unites
-            raise ArretModule("Plus aucun soldat %s dans le chateau de depart d'aucun des royaumes choisis : "
-                              "arret du module." % quoi)
+            self.attend_soldats = True
+            self._attente_msg("aucun-soldat", "Plus aucun soldat %s dans le chateau de depart d'aucun des royaumes choisis : "
+                              "le module attend et repart des qu'il y en a." % quoi, 3600)
+            return self._attente_stock()
+        return None
 
     async def lancer(self):
         if royaumes_en_presets(self.cfg) and not self.presets:

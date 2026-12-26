@@ -564,7 +564,7 @@ class ModuleNomades(montee.ModuleMontee):
             raise tours.PasDeReponse("le jeu ne donne pas la carte autour du %s (%d,%d)" % (camp, self.x, self.y))
         if e is None or not self._est_la_tour(e):
             vu = (autre.get(e[0]) if isinstance(e, list) and e else None)
-            raise ArretModule("%s : il n'y a pas de %s en (%d,%d) (%s). L'evenement des %s est-il en cours ? Verifie les coordonnees "
+            raise tours.EvenementAbsent("%s : il n'y a pas de %s en (%d,%d) (%s). L'evenement des %s est-il en cours ? Verifie les coordonnees "
                               "dans l'interface (page Evenements) ; si c'est un autre evenement, active son sous-module dans la page "
                               "Evenements." % (self.ev["titre"], camp, self.x, self.y, "rien a cet endroit" if e is None else
                                                vu or "autre chose : type %s" % e[0], self.ev["nom"].lower()))
@@ -820,7 +820,7 @@ class ModuleKhan(ModuleNomades):
         d = T.json_ou_none(rep[2]) if rep and rep[1] == 0 else None
         ai = ((d.get("gaa") or {}).get("AI") or [None])[0] if isinstance(d, dict) else None
         if not (isinstance(d, dict) and entier(d.get("X")) is not None and entier(d.get("Y")) is not None and isinstance(ai, list)):
-            raise ArretModule("KHAN : le jeu ne donne pas de camp du Khan (%s). L'evenement des nomades est-il en cours, et ton "
+            raise tours.EvenementAbsent("KHAN : le jeu ne donne pas de camp du Khan (%s). L'evenement des nomades est-il en cours, et ton "
                               "alliance a-t-elle un camp du Khan ?" % ("code %s" % rep[1] if rep else "pas de reponse"))
         self.x, self.y = d["X"], d["Y"]
         if not self._est_la_tour(ai):
@@ -830,7 +830,7 @@ class ModuleKhan(ModuleNomades):
         if not await self._lire_rage() or self.rage is None:
             if self.sei_muet:
                 raise tours.PasDeReponse("KHAN : le jeu ne donne pas ta rage")
-            raise ArretModule("KHAN : le jeu ne donne pas ta rage (evenement des nomades introuvable).")
+            raise tours.EvenementAbsent("KHAN : le jeu ne donne pas ta rage (evenement des nomades introuvable).")
         p = self.palier()
         if not p.get("rage_attaque"):
             raise ArretModule("KHAN : palier du camp inconnu (%s) : donnees du jeu a mettre a jour (captures\\items.json)." % self.camp_id)
@@ -880,8 +880,12 @@ class ModuleKhan(ModuleNomades):
                     self._noter("KHAN : objectif atteint (%s). Plus de declenchement ni d'attaque ; le bot defend les %d attaque(s) "
                                 "du Khan encore en route, puis remet ta defense du debut." % (raison, self.defense.en_route()))
             if self.fin_demandee and not self.vol and not self.combats and self.defense.en_route() == 0:
-                await self.defense.restaurer()
-                await self.defense.rappeler()
+                if not self.defense.remise:                # 26/12 : une seule fois, le rappel peut demander plusieurs passages
+                    self.defense.remise = True
+                    await self.defense.restaurer()
+                attente = await self.defense.rappeler()
+                if attente is not None:
+                    return attente
                 self._terminer(self.fin_demandee)
         return await super()._passage()
 
@@ -1394,10 +1398,10 @@ class ModuleCorbeaux(tours.ModuleTours):
             texte = texte.replace(a, b)
         super()._noter(texte)
 
-    def _attente_msg(self, cle, texte):
+    def _attente_msg(self, cle, texte, redire=300):
         for a, b in self.TEXTES:
             texte = texte.replace(a, b)
-        super()._attente_msg(cle, texte)
+        super()._attente_msg(cle, texte, redire)
 
     # ---- les camps sur la carte
     def _est_camp(self, e):
@@ -1492,6 +1496,8 @@ class ModuleCorbeaux(tours.ModuleTours):
             t = self.horloge()
             self._attente_msg("sans-soldats", "Corbeaux de sang : pas assez de soldats ou d'engins pour la vague 1 ; nouvel essai au "
                               "retour d'un commandant ou dans %s." % duree(max(0, self.sans_stock.get(KID, t) - t)))
+            return self._attente_stock()                  # 26/12 : sinon ce message et "aucun camp" se repetaient
+        return None
 
     def _construire(self, adi, pos, tour, kid, chateau, extra=None):
         bas = self.extras.get(pos, [0, None])[0]
@@ -1723,7 +1729,7 @@ class ModuleCorbeaux(tours.ModuleTours):
         t = self.horloge()
         return {"evenement": "corbeaux", "attaques": self.nb_attaques, "en_route": len(self.en_route), "arrivees": self.arrivees,
                 "camps": len(camps), "max_attaques": self.max_corbeaux, "fini": self.fini,
-                "pause": "plus assez de soldats ou d'engins pour la vague 1" if self.sans_stock.get(KID, 0) > t else ""}
+                "pause": self.texte_preparation() or "plus assez de soldats ou d'engins pour la vague 1" if self.sans_stock.get(KID, 0) > t else ""}
 
     async def preparer(self):
         """Cherche les 10 camps autour du chateau principal (20 cases au plus) : aucun = l'evenement n'est pas en cours, ou
@@ -1738,8 +1744,7 @@ class ModuleCorbeaux(tours.ModuleTours):
         if not camps and any(z not in lues for zones in self._couronnes(KID) for z in zones):
             raise tours.PasDeReponse("CORBEAUX DE SANG : le jeu ne donne pas toute la carte autour du chateau")      # 26/12
         if not camps:
-            self.fini = True
-            raise ArretModule("CORBEAUX DE SANG : aucun camp des Corbeaux de sang a moins de %d cases de ton chateau principal du vert. "
+            raise tours.EvenementAbsent("CORBEAUX DE SANG : aucun camp des Corbeaux de sang a moins de %d cases de ton chateau principal du vert. "
                               "L'evenement n'est pas en cours, ou ce n'est pas le bon sous-module : dans la page Evenements, active "
                               "celui de l'evenement en cours (Nomades ou Corbeaux de sang)." % self._reglages(KID)["rayon"])
         self._noter("CORBEAUX DE SANG : %d camp(s) vu(s) sur %d a moins de %d cases du chateau principal (le plus proche en (%d,%d))%s."

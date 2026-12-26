@@ -620,9 +620,12 @@ class ModuleForteresses(tours.ModuleTours):
                 retour = min(v for v in self.libre_a.values() if v > t)
                 self._attente_msg("sans-soldats", "Plus de soldats disponibles pour l'instant : le module attend le retour des "
                                   "soldats partis en attaque (premier retour dans %s)." % duree(retour - t))
-                return
-            raise ArretModule("Plus aucun soldat offensif utilisable dans le chateau de depart d'aucun des royaumes choisis, et "
-                              "aucun soldat en route pour revenir : arret du module.")
+                return self._attente_stock()
+            self.attend_soldats = True
+            self._attente_msg("aucun-soldat", "Plus aucun soldat offensif utilisable dans le chateau de depart d'aucun des royaumes "
+                              "choisis : le module attend et repart des qu'il y en a.", 3600)      # 26/12 (avant : arret du module)
+            return self._attente_stock()
+        return None
 
     def _portee(self, kid):
         """(haut gauche, haut droite, bas gauche, bas droite) : distance maximale de chaque quart du royaume (02/12)."""
@@ -1433,7 +1436,7 @@ class ModuleForteresses(tours.ModuleTours):
         self.engagees = {k: v for k, v in self.engagees.items() if v > t}
         if self.partage.limite_atteinte():
             return tours.ATTENTE_LIMITE                  # 23/12 : limite d'attaques du jour
-        self._verifier_stock()
+        sans_soldats = self._verifier_stock()        # secondes a attendre (la carte, elle, continue d'etre lue), sinon None
         libres = self._libres()
         if self.reserve_active():
             libres.sort(key=lambda p: p in self.communs)     # les commandants propres d'abord : les communs restent libres pour l'autre module
@@ -1442,7 +1445,8 @@ class ModuleForteresses(tours.ModuleTours):
             if not restants:
                 raise ArretModule("Aucun des commandants choisis n'existe dans ta liste : arret.")
             attente = max(5, min(restants) - t)
-            self._attente_msg("commandants", "En attente : un commandant revient au plus tard dans %s." % duree(attente))
+            if not sans_soldats:
+                self._attente_msg("commandants", "En attente : un commandant revient au plus tard dans %s." % duree(attente))
             if self._minuteurs_en_cours():
                 await self._rafraichir()
                 return 0.1
@@ -1463,6 +1467,8 @@ class ModuleForteresses(tours.ModuleTours):
             await self._rafraichir()                 # minuteurs : quelques zones par passage seulement
         t = self.horloge()
         cands = self._candidats()
+        if sans_soldats and not cands and not self._lecture_en_cours() and not self._minuteurs_en_cours():
+            return min(sans_soldats, 2) if self._a_relire and not self.carte_muette() else sans_soldats
         if not cands:
             proch = self._prochaine()
             if self._lecture_en_cours():
@@ -1504,7 +1510,6 @@ class ModuleForteresses(tours.ModuleTours):
                     break
             if self.max_attaques and self.nb_attaques >= self.max_attaques:
                 return 0
-        self._verifier_stock()
         return PAUSE_LECTURE if self._lecture_en_cours() or self.relecture_demarrage() else 5
 
 

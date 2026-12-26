@@ -39,6 +39,7 @@ import tours            # noqa: E402
 from tours import T, duree   # noqa: E402
 
 FICHIER_INITIALE = os.path.join(tours.DOSSIER_CAPTURES, "khan_defense_initiale.json")
+FICHIER_ENVOIS = os.path.join(tours.DOSSIER_CAPTURES, "khan_envois.json")      # 26/12 : soldats chez le joueur protege
 KID = 0
 TYPE_KHAN = 20              # champ T d'un mouvement : attaque du Khan
 ATTAQUANT_KHAN = -801       # OID / SID de l'attaquant d'une attaque du Khan
@@ -229,7 +230,9 @@ class DefenseKhan:
         self.reposer_a = None                       # instant ou reposer la defense (apres une attaque du Khan)
         self.defense_posee = 0.0                    # instant de la derniere pose
         self.soldats_lus = float("-inf")
-        self.envois = []                            # soutiens partis chez le joueur protege : {"mid","pos"}
+        self.envois = []                            # soutiens partis chez le joueur protege : {"mid","pos","depart","tt"} (gardes, 26/12)
+        self.rappeles = 0                           # rappels reussis, a dire a la fin
+        self.remise = False                         # defense du debut deja remise (fin du module)
         self.initiale = None
         self.manques_notes = set()
         self.achat_pause = {}                       # engin -> pas de nouvel essai d'achat avant
@@ -674,7 +677,10 @@ class DefenseKhan:
                 r = T.json_ou_none(rep[2]) if rep and rep[1] == 0 else None
                 mv = ((r or {}).get("A") or {}).get("M") if isinstance(r, dict) else None
                 if isinstance(mv, dict) and _entier(mv.get("MID")) is not None:
-                    self.envois.append({"mid": mv["MID"], "pos": pos})
+                    tt = mv.get("TT")
+                    self.envois.append({"mid": mv["MID"], "pos": pos, "depart": self.m.horloge(), "wt": HEURES_SOUTIEN,
+                                        "tt": tt if isinstance(tt, (int, float)) and not isinstance(tt, bool) else 1800})
+                    self._sauver_envois()
                     self.m.partage.libre_a[pos] = max(self.m.partage.libre_a.get(pos, 0), self.m.horloge() + HEURES_SOUTIEN * 3600 + 3600)
                     n = sum(q for _, q in armee)
                     envoyes += n
@@ -699,22 +705,87 @@ class DefenseKhan:
                         % sum(n for _, n in reste))
 
     async def rappeler(self):
-        for e in self.envois:
-            if self.m.simulation:
-                continue
+        """Rappelle les soldats envoyes chez le joueur protege -> None (fini), ou secondes avant un nouvel essai. 26/12 : un rappel
+        rate est retente (comme le module defense) ; avant : un seul essai, et ils restaient chez lui jusqu'a 12 h."""
+        if self.m.simulation:
+            return None
+        self._oublier_rentres()
+        libre_a = self.m.partage.libre_a
+        for e in list(self.envois):
             rep = await self._demander("mcm", {"MID": e["mid"]})
-            if not rep or rep[1] != 0:
-                self._noter("   KHAN : rappel refuse (%s) : ces soldats rentreront seuls a la fin des %d h."
-                            % ("code %s" % rep[1] if rep else "pas de reponse", HEURES_SOUTIEN))
-            reel = defense.retour_rappel(T.json_ou_none(rep[2]) if rep and rep[1] == 0 else None)
-            # duree reelle du retour donnee par le jeu (20/11) ; sinon 30 min par prudence
-            self.m.partage.libre_a[e["pos"]] = self.m.horloge() + (reel[0] + 2 if reel else 1800)
+            t = self.m.horloge()
+            if rep and rep[1] == 0:
+                reel = defense.retour_rappel(T.json_ou_none(rep[2]))
+                libre_a[e["pos"]] = t + (reel[0] + 2 if reel else 1800)      # duree donnee par le jeu (20/11) ; sinon 30 min
+                self.rappeles += 1
+            elif rep and rep[1] == defense.CODE_MOUVEMENT_INCONNU:
+                # deja rentres ; ou un essai d'avant est passe sans reponse : sur le retour
+                libre_a[e["pos"]] = t + (min(e["demande"] - e["depart"], e["tt"]) + 30 if e.get("demande") else 0)
+                self.rappeles += 1
+            else:
+                e["essais"] = e.get("essais", 0) + 1
+                e.setdefault("demande", t)
+                raison = "code %s" % rep[1] if rep else "pas de reponse"
+                if e["essais"] < defense.RAPPEL_ESSAIS:
+                    if e["essais"] == 1:
+                        self._noter("   KHAN : rappel des soldats du commandant %d pas passe (%s) : nouvel essai toutes les %d s."
+                                    % (e["pos"], raison, defense.RAPPEL_PAUSE))
+                    continue
+                fin = defense.fin_stationnement(e)
+                libre_a[e["pos"]] = max(t, fin)
+                self._noter("   KHAN : RAPPEL IMPOSSIBLE (%s, %d essais) : les soldats du commandant %d rentreront seuls dans %s au plus. "
+                            "Tu peux les rappeler a la main." % (raison, e["essais"], e["pos"], duree(max(0, fin - t))))
+            self.envois.remove(e)
+            self._sauver_envois()
         if self.envois:
+            return defense.RAPPEL_PAUSE
+        if self.rappeles:
             self._noter("KHAN : soldats envoyes chez le joueur protege rappeles.")
-        self.envois = []
+            self.rappeles = 0
+        return None
+
+    def _oublier_rentres(self):
+        """Soldats jamais rappeles dont les 12 h sont finies : rentres seuls, leur commandant est libre."""
+        t = self.m.horloge()
+        restent = [e for e in self.envois if defense.fin_stationnement(e) > t]
+        if len(restent) != len(self.envois):
+            self.envois = restent
+            self._sauver_envois()
+
+    def _sauver_envois(self):
+        """26/12 : garde sur le PC : apres un arret ou une relance du bot, ces soldats sont toujours rappeles a la fin."""
+        if not FICHIER_ENVOIS:
+            return
+        try:
+            tmp = FICHIER_ENVOIS + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({"chateau": self.c["id"], "envois": self.envois}, f)
+            os.replace(tmp, FICHIER_ENVOIS)
+        except OSError as ex:
+            self._noter("   KHAN : soldats envoyes pas gardes sur le PC (%s)." % ex)
+
+    def _charger_envois(self):
+        try:
+            with open(FICHIER_ENVOIS, encoding="utf-8") as f:
+                d = json.load(f)
+            if d["chateau"] != self.c["id"] or self.envois:
+                return
+            self.envois = [{"mid": int(e["mid"]), "pos": int(e["pos"]), "depart": float(e["depart"]), "tt": float(e["tt"]),
+                            "wt": float(e["wt"])} for e in d["envois"]]
+        except (OSError, ValueError, TypeError, KeyError):
+            return
+        self._oublier_rentres()
+        for e in self.envois:
+            libre_a = self.m.partage.libre_a
+            libre_a[e["pos"]] = max(libre_a.get(e["pos"], 0), defense.fin_stationnement(e))
+        if self.envois:
+            self._noter("KHAN : %d envoi(s) de soldats du lancement precedent encore chez le joueur protege : rappeles a la fin."
+                        % len(self.envois))
 
     # ------------------------------------------------------------------ passage
     async def demarrer(self):
+        if not self.m.simulation:
+            self._charger_envois()
         rep = await self.m._demander("gam", {}, 15)        # mouvements en cours (attaques du Khan deja en route)
         d = T.json_ou_none(rep[2]) if rep and rep[1] == 0 else None
         if isinstance(d, dict):
@@ -738,6 +809,7 @@ class DefenseKhan:
     async def passage(self):
         """A chaque passage du module : arrivees, defense a reposer, soldats revenus a renvoyer."""
         self._arrivees()
+        self._oublier_rentres()
         t = self.m.horloge()
         bloque = KID in (getattr(self.m.partage, "royaumes_bloques", None) or ())
         if bloque:                                         # attaque d'un joueur : le module Defense s'en occupe
