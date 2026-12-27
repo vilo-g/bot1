@@ -189,10 +189,11 @@ des journaux, 42 fois un autre joueur venait de battre la forteresse (1 à 5 min
   (après 2 s de refus) : `... : pas encore ouverte dans le jeu (code 95), nouvel essai toutes les secondes.`
 
 **Heure de l'ouverture** (27/12) : l'attaque est demandée 0,5 s après la fin du minuteur de la carte (donné en secondes entières). Si le
-jeu est toujours en retard, le bot l'apprend : médiane des 9 dernières ouvertures (`retard_jeu`). Avant, une seule forteresse en
-retard suffisait. Dans 8 lancements sur 8 du journal, une des premières s'ouvrait 2 à 7 s en retard (souvent dans les 5 premières
-minutes, quand l'heure de certaines date encore du lancement d'avant), et le bot attendait ensuite autant sur **toutes** les autres,
-jusqu'au lancement suivant. L'attaque part aussi avant la relecture des minuteurs, plus après.
+jeu est toujours en retard, le bot l'apprend après 5 ouvertures : médiane des 9 dernières (`retard_jeu`). Avant, une seule forteresse
+en retard suffisait. Dans les 8 lancements du journal, une des premières s'ouvrait 2 à 7 s en retard (cause inconnue), et le bot
+attendait ensuite autant sur **toutes** les autres, jusqu'au lancement suivant ; pourtant les 17 attaques parties à l'heure annoncée
+avant ce premier retard avaient été acceptées du premier coup. L'attaque part aussi avant la relecture des minuteurs, plus après.
+À observer sur le vrai jeu : peu de lignes « pas encore ouverte ».
 
 ## Réattaque
 

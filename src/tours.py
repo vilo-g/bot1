@@ -2542,8 +2542,8 @@ class ModuleTours:
 
     def retard_jeu(self):
         """Secondes a attendre apres la fin du minuteur de la carte : mediane des 9 derniers retards observes (RETARD_NORMAL tant qu'il
-        y en a moins). Si c'est un peu tot, le jeu refuse et le bot reessaie 1 s plus tard. 27/12 : un seul retard suffisait ; au
-        demarrage, une forteresse dont l'heure datait de la veille retardait de 4 a 7 s toutes les attaques de la session."""
+        y en a moins). Si c'est un peu tot, le jeu refuse et le bot reessaie 1 s plus tard. 27/12 : un seul retard suffisait ; dans
+        les 8 lancements du journal, une des premieres forteresses s'ouvrait 2 a 7 s en retard et retardait toutes les suivantes."""
         z = sorted(self.retards + [RETARD_NORMAL] * (RETARDS_GARDES - len(self.retards)))
         return max(RETARD_NORMAL, min(30, z[len(z) // 2]))
 
