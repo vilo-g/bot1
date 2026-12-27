@@ -184,6 +184,9 @@ Page Tours, carte « Vendre l'équipement et les gemmes » : 6 cases, dans l'ord
   coché = toute la rareté est vendue. Table des bonus et règles : `src/vente.py`. Par prudence, un bonus inconnu (nouveauté du jeu)
   garde l'objet, et une rareté avec des bonus cochés n'est pas vendue si `items.json` est illisible. Un malus (ex. « mur ennemi
   renforcé ») ne compte pas comme un bonus. Les bonus de panoplie ne sont pas regardés ;
+- **Bandeau rouge** (27/12) dans cette fenêtre, toujours visible (la liste défile dessous) : « ATTENTION. Ce que tu coches n'est PAS
+  vendu. TOUT LE RESTE EST VENDU, pour toujours. ». Une case cochée est **verte** (gardé), et la phrase du bas dit ce que donne le
+  choix en cours. Dans la page c'est l'inverse, comme avant : une rareté ou un niveau de gemme coché est **vendu** ;
 - **Héros** (11/12) : case « Vendre aussi les héros de ces raretés » (commandants et baillis ; cochée par défaut) : les héros
   de commandant et de bailli des raretés cochées sont vendus aussi, comme les pièces (même commande `seq`). Décochée : seules
   les pièces (casque, armure, arme, artefact...) sont vendues ;
