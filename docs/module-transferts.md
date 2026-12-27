@@ -75,6 +75,9 @@ Un passe-temps à 0 n'est pas essayé. Tous refusés : plus d'essai avant l'arri
 plusieurs ressources, la plus pressée est essayée seule ; sinon la moitié ; sinon nouvel essai entre ces deux royaumes après 1 h, puis
 2 h, 4 h et 6 h s'il refuse encore.
 
+**Pas d'attente sur place** (27/12) : un envoi qui arrive dans quelques secondes ne bloque plus les autres modules (avant, jusqu'à 18 s
+sans aucune attaque) ; Transferts rend la main et repasse juste après l'arrivée.
+
 ## Lien avec Matériaux
 
 Les deux modules se parlent par `Partage` (`src/tours.py`) :

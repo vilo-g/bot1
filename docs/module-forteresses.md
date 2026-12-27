@@ -185,8 +185,14 @@ messages reçus pendant l'attente (pour comprendre pourquoi le jeu n'a pas répo
 des journaux, 42 fois un autre joueur venait de battre la forteresse (1 à 5 min avant), 8 fois elle s'est ouverte en 8 s au plus.
 - **Ouverte depuis plus de 20 s** d'après la carte : sa zone est relue au premier refus, le bot passe à la suivante. Console :
   `forteresse feu (x,y) : deja battue par un autre joueur, de nouveau attaquable dans 23 h 55 min.` (avant : 15 s d'essais pour rien) ;
-- **ouverte à l'instant** : nouvel essai toutes les secondes, carte relue après 15 s. Console : `... : pas encore ouverte dans le
-  jeu (code 95), nouvel essai toutes les secondes.`
+- **ouverte à l'instant** : nouvel essai toutes les secondes, carte relue après 15 s. Son commandant reste gardé pour elle. Console
+  (après 2 s de refus) : `... : pas encore ouverte dans le jeu (code 95), nouvel essai toutes les secondes.`
+
+**Heure de l'ouverture** (27/12) : l'attaque est demandée 0,5 s après la fin du minuteur de la carte (donné en secondes entières). Si le
+jeu est toujours en retard, le bot l'apprend : médiane des 9 dernières ouvertures (`retard_jeu`). Avant, une seule forteresse en
+retard suffisait. Dans 8 lancements sur 8 du journal, une des premières s'ouvrait 2 à 7 s en retard (souvent dans les 5 premières
+minutes, quand l'heure de certaines date encore du lancement d'avant), et le bot attendait ensuite autant sur **toutes** les autres,
+jusqu'au lancement suivant. L'attaque part aussi avant la relecture des minuteurs, plus après.
 
 ## Réattaque
 
@@ -233,7 +239,8 @@ Les commandants des forteresses sont une liste à part de celle des tours. Un m�
 But : que le module tours n'envoie pas un commandant commun juste avant qu'une forteresse devienne attaquable.
 
 - Une forteresse est « bientôt attaquable » si son minuteur est à moins de `secondes` (limite incluse), ou déjà à 0, et
-  qu'elle n'est pas déjà attaquée (royaumes sans soldat ignorés).
+  qu'elle n'est pas déjà attaquée (royaumes sans soldat ignorés). Celle que le jeu refuse encore quelques secondes (code 95) compte
+  aussi (27/12) : avant, son commandant pouvait partir sur une tour entre deux essais.
 - Le module forteresses garde **un commandant commun par forteresse bientôt attaquable, au plus `max`**, parmi les communs
   qui sont au château. Un commun en déplacement est gardé **dès son retour** s'il y a encore une forteresse proche.
 - Le module tours ne prend pas les commandants gardés (vérifié au début de son passage, puis juste avant chaque envoi, la

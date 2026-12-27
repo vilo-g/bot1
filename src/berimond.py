@@ -2770,6 +2770,8 @@ class ModuleBerimond:
             return attente
         if self._arret_demande():
             return 2
+        if self.partage.place_a_laisser(self.NOM_MODULE, self.horloge()):
+            return 1                                      # 27/12 : une forteresse s'ouvre dans quelques secondes : elle part d'abord
         if not await self._lire_ecurie():
             self.pause_attaques = self.horloge() + 60
             return 60

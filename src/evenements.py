@@ -1430,6 +1430,7 @@ class ModuleCorbeaux(tours.ModuleTours):
     NOM_MODULE = "NOMADES"         # = LANCEUR_CLE du module Evenements : priorite et reservations du lanceur commun
     NOM_CIBLE = "camp"
     ATTENTE_APRES_ATTAQUE = 60     # apres l'arrivee : le camp vaincu a disparu ; la carte est relue avant de le reprendre
+    CARTE_D_ABORD = True           # les camps reviennent ailleurs : cherches au debut de chaque passage
     TYPES_CIBLES = ZONES_CORBEAUX  # attaque lancee a la main sur un camp : voir cible_du_joueur (04/12)
     TEXTES = (("Aucune tour libre", "Aucun camp libre"), ("tour(s) libre(s)", "camp(s) libre(s)"), ("tours relues", "camps relus"),
               ("etaient en fait occupees", "n'etaient plus la"))

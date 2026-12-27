@@ -251,9 +251,12 @@ class ModuleAchats:
         while self.plan:
             if self.partage.urgence_prioritaire(self.NOM_MODULE):
                 return
+            attaques = tours.royaumes_attaques(self.partage)      # 10/12 : pas pendant un canto programme
+            i = next((i for i, e in enumerate(self.plan) if e[0] not in attaques), None)
+            if i is None:
+                return                                   # attaque en cours sur ces mondes (module defense) : plus tard
+            self.plan.insert(0, self.plan.pop(i))        # 27/12 : un monde attaque ne fait plus attendre les autres
             k, w, q = self.plan[0]
-            if k in tours.royaumes_attaques(self.partage):     # 10/12 : pas pendant un canto programme
-                return                                   # attaque en cours sur ce monde (module defense) : plus tard
             t = self.horloge()
             if self.pause.get(w, 0) > t:
                 self.plan.pop(0)

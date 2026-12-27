@@ -421,6 +421,9 @@ modules en auront une aussi. L'ordre tapé (`1;2` ou `2;1`) ne change pas la pri
    Il reprend 1 s après le passage des forteresses.
 3. **Réveil à la seconde** : quand aucune forteresse n'est attaquable, le module forteresses se réveille à l'heure exacte
    où la prochaine le devient (au plus 60 s d'attente d'un coup), au lieu d'au moins 15 s.
+   **Place laissée** (27/12) : si une forteresse s'ouvre dans moins de 4 s et qu'un commandant est là pour elle, les tours (et
+   Berimond) n'envoient rien juste avant (`Partage.place_a_laisser`) : la forteresse part à l'heure, la tour 4,2 s après. Avant, 1
+   forteresse sur 10 partait 4 à 5 s en retard. Une forteresse que le jeu refuse depuis plus de 5 s ne fait plus attendre les tours.
 4. **Au démarrage** (23/12) : le module forteresses relit les minuteurs de toutes les forteresses connues (2 à 3 min pour
    840 forteresses). Avant, les tours attendaient la fin de cette relecture. Maintenant :
    - d'abord les zones où une forteresse est peut-être libre (voir `docs/module-forteresses.md`) : elles restent prioritaires ;
@@ -434,7 +437,7 @@ modules en auront une aussi. L'ordre tapé (`1;2` ou `2;1`) ne change pas la pri
 Partie simulée du démarrage (840 forteresses, 14 commandants propres aux tours), avant puis après : première forteresse à
 12 s puis 2 s, première tour à 171 s puis 44 s, 11 puis 22 attaques en 3 min.
 
-Retard restant : au plus les 4 s obligatoires entre deux attaques (si une tour vient de partir). Sécurité : si le module
+Retard restant : les 4 s obligatoires quand deux forteresses s'ouvrent en même temps. Sécurité : si le module
 forteresses est appelé en urgence mais n'attaque rien, l'urgence est ignorée 30 s (pas de boucle sans fin).
 
 Avec la **réservation** (module forteresses) : le commandant commun gardé reste au château ; quand la forteresse devient
@@ -454,6 +457,7 @@ Chaque module ne connaît que l'objet commun `Partage` (`src/tours.py`) :
 | `routeur` | chaque message de retour d'armée (`cat`) est donné à tous les modules ; seul celui qui a envoyé l'armée le reconnaît |
 | `priorites`, `urgences` | priorité de chaque module ; « j'ai une attaque à faire tout de suite » (les moins prioritaires s'interrompent) |
 | `relectures` | « je relis mes cibles au démarrage » (forteresses) : les tours attaquent entre deux morceaux au lieu d'attendre la fin |
+| `departs` | « ma prochaine attaque part dans N secondes » (forteresse qui s'ouvre) : les moins prioritaires n'envoient rien juste avant |
 | `pause_joueur`, `permis_en_pause` | le joueur joue dans la fenêtre du jeu : `urgence_prioritaire()` répond oui à tous les modules sauf défense et Khan, qui s'arrêtent entre deux actions |
 
 Un commandant peut être dans la liste de plusieurs modules : il ne part qu'avec un seul à la fois. Le lanceur affiche
@@ -508,7 +512,8 @@ Testé sur un faux jeu seulement.
 Un fichier `src/<nom>.py` qui fournit :
 
 - `LANCEUR_NOM` (ex. `"tours"`), `LANCEUR_ETIQUETTE` (préfixe de la console, ex. `"TOURS"`), `LANCEUR_CLE` (= `NOM_MODULE` de
-  sa classe : sa clé dans `Partage`), `LANCEUR_PRIORITE` (facultatif, 50 par défaut) ; des méthodes facultatives `urgence()` et `relecture_demarrage()` ;
+  sa classe : sa clé dans `Partage`), `LANCEUR_PRIORITE` (facultatif, 50 par défaut) ; des méthodes facultatives `urgence()`, `relecture_demarrage()` et
+  `prochain_envoi()` (secondes avant la prochaine attaque prévue, ou `None`) ;
 - `lanceur_config(args, lire, sortie)` → configuration (avant la connexion) ;
 - `lanceur_ressources(cfg, sortie)` → fichiers nécessaires (avant la connexion) ;
 - `async lanceur_demarrer(jeu, cfg, ressources, args, partage, sortie, lire)` → objet avec `cycle()` (renvoie les secondes

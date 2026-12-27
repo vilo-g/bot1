@@ -428,6 +428,8 @@ class ModuleTransferts:
         self.stocks, self.ouverts, self.en_route, self.restant = {}, set(), {}, {}
         self.envois_refuses = {}    # (source, cible, famille) -> (pas de nouvel essai avant, pause)
         self.seules = set()         # ressources que le jeu n'accepte pas avec d'autres (refusees ensemble, acceptees seules)
+        self.reprise, self.repris = None, False    # un envoi arrive : la suite dans quelques secondes, jamais deux fois de suite
+        self.envoi_permis = float("-inf")          # apres un envoi accelere jusqu'au bout : 2 s avant le suivant
         self.passes_refuses = {}    # royaume -> le jeu refuse les passe-temps sur l'envoi en route : plus rien avant son arrivee
         self.chantiers = []         # ce que le module materiaux va consommer (voir materiaux.besoins)
         self.arrive = {}            # royaume -> part des ressources qui arrive (taxe du jeu, lue sur le premier envoi)
@@ -476,7 +478,8 @@ class ModuleTransferts:
         return await self.jeu.attendre(cmd, delai)
 
     # ------------------------------------------------------------------ passage
-    async def cycle(self, relire=True):
+    async def cycle(self):
+        self.repris, self.reprise = self.reprise is not None, None
         rep = await self._demander("dcl", {"CD": 1}, 15)
         self.stocks = lire_stocks(rep[2]) if rep and rep[1] == 0 else {}
         if not self.stocks:
@@ -487,9 +490,9 @@ class ModuleTransferts:
             self.sortie("envois en cours pas recus : nouvel essai dans 1 min.")
             return 60
         ouverts, self.en_route, restant = lire_kpi(T.json_ou_none(rep[2]))
-        if relire and any(rs < 3 for rs in restant.values()):      # un envoi arrive a cette seconde : stocks relus juste apres
-            await asyncio.sleep(4)
-            return await self.cycle(relire=False)
+        if not self.repris and any(rs < 3 for rs in restant.values()):      # un envoi arrive a cette seconde : stocks relus juste apres
+            self.reprise = 4                               # (27/12 : les autres modules passent pendant ce temps)
+            return self.reprise
         self.restant = {k: rs for k, rs in restant.items() if rs > 0}
         self.ouverts = ouverts or set(self.stocks)
         await self._lire_chantiers()
@@ -508,9 +511,10 @@ class ModuleTransferts:
             if self.partage.en_pause(self.NOM_MODULE) or (not urgent and self.partage.urgence_prioritaire(self.NOM_MODULE)):
                 self._annoncer()
                 return 5                                   # attaque ou forteresse d'abord (sauf penurie) : la suite au passage suivant
+            await asyncio.sleep(max(0, min(2, self.envoi_permis - self.horloge())))       # 27/12 : seulement s'il y a un autre envoi
             await self._envoyer(*plan[0])
         self._annoncer()
-        return self._prochain()
+        return self.reprise or self._prochain()
 
     def _prochain(self):
         """Secondes avant le prochain passage : des qu'une voie se libere ou qu'une reserve arrive au seuil."""
@@ -653,10 +657,10 @@ class ModuleTransferts:
             rep_kpi = await self._demander("kpi", {})
             _, en_route, restant = lire_kpi(T.json_ou_none(rep_kpi[2]) if rep_kpi and rep_kpi[1] == 0 else None)
             if dst in restant:
-                if essai == 0 and restant[dst] <= 15:            # envoi accelere en train d'arriver : quelques secondes
-                    await asyncio.sleep(restant[dst] + 3)
-                    continue
                 self.restant[dst], self.en_route[dst] = max(1, restant[dst]), en_route.get(dst) or {}
+                if restant[dst] <= 15 and not self.repris:       # envoi accelere en train d'arriver : la suite dans quelques secondes
+                    self.reprise = restant[dst] + 3
+                    return
                 self.sortie("   transfert %s -> %s en attente : un envoi vers le %s est deja en route (%s) ; au passage suivant."
                             % (nom_monde(src), nom_monde(dst), nom_monde(dst), duree(restant[dst])))
                 return
@@ -716,7 +720,7 @@ class ModuleTransferts:
                 if p and r in p["res"]:
                     p["res"][r] = max(p["res"][r], min(p["max"][r], p["res"][r] + q))
             self.restant.pop(dst, None)
-            await asyncio.sleep(2)
+            self.envoi_permis = self.horloge() + 2               # le temps que le jeu compte l'arrivee
 
     async def _accelerer(self, dst, restant=None, gagner=None, raison=""):
         """Passe-temps sur l'envoi en cours vers dst, combines pour gacher le moins de temps ; gagner : secondes a gagner (None =

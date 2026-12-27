@@ -130,6 +130,11 @@ PAUSE_ZONES_RATEES = 30
 REPRENDRE_ZONE = 600            # secondes avant de redemander une zone restee sans reponse (26/12 ; avant : jamais redemandee)
 RELIRE_TOURS = 60               # secondes : une zone deja lue est relue (si un commandant est libre) apres ce delai -> tour accelere vue
 ZONES_RELUES_PAR_PASSAGE = 3    # zones relues au plus par passage (les plus proches du chateau d'abord) : jamais long
+# 27/12 : passages juste a temps (avant : 3 a 5 s fixes entre deux, meme si un commandant etait deja rentre)
+PREPARER = 2                    # s : un passage commence ce temps avant le prochain envoi permis (cible relue, infos demandees)
+ENTRE_PASSAGES = 0.5            # s laissees aux autres modules entre deux passages, au moins
+RELIRE_ECART = 8                # s entre deux relectures des zones proches, au moins : pas plus de demandes au jeu qu'avant ...
+RELIRE_CALME = 3                # ... et seulement si personne ne repart d'ici la, sauf si la derniere date de RELIRE_TOURS s
 VERIFS_MAX_PAR_PASSAGE = 10     # tours verifiees (relues) au plus par passage : au-dela, pause courte et message (jamais de boucle sans fin)
 LARGEUR_CRAN = 13              # cases : la carte est lue par couronnes de cette largeur autour du chateau (= une zone gaa)
 LOT_ZONES = 8                  # zones de carte demandees d'un coup, sans attendre chaque reponse (le jeu en demande 8 a 12 a la fois)
@@ -162,6 +167,11 @@ VENTE_PAUSE = 0.5               # secondes entre deux ventes
 VENTE_LOT = 15                  # ventes par passage
 VENTE_SUITE = 30                # secondes avant le lot suivant
 VENTE_RELIRE = 3600             # place libre redemandee au jeu une fois par heure (une annonce peut se perdre)
+# 27/12 : un lot prend 15 a 20 s sans aucune attaque : seulement quand personne ne repart bientot
+VENTE_CALME = 5                 # s sans depart prevu pour commencer un lot (il s'arrete des qu'un commandant doit repartir) ...
+VENTE_PATIENCE = 120            # ... ou, si ce moment ne vient pas en 2 min, VENTE_PRESSEE objets quand meme (plein : butin perdu)
+VENTE_PRESSEE = 3
+VENTE_DUREE = 1.2               # s pour vendre un objet
 
 
 def rarete_equipement(e):
@@ -353,6 +363,8 @@ ESSAI_RAPIDE = 3                # code 95 : nouvel essai toutes les 3 s ...
 ESSAI_TRES_RAPIDE = 1           # ... et toutes les secondes pendant les 15 premieres secondes
 DUREE_TRES_RAPIDE = 15
 RETARDS_GARDES = 9             # retards du jeu retenus (mediane)
+RETARD_NORMAL = 0.5            # 27/12 : s apres la fin du minuteur (donne en secondes entieres) : le jeu accepte presque toujours
+DIRE_REFUS = 2                 # 27/12 : s de refus avant de le dire dans le journal (un refus d'une seconde est normal)
 CARTE_APRES = 15                # la carte n'est relue (prise par un autre joueur ?) qu'apres 15 s de refus, puis toutes les 30 s
 OUVERTE_DEPUIS = 20             # 27/12 : ouverte depuis plus longtemps que ca d'apres la carte : relue des le 1er refus
 ESSAIS_RAPIDES_MAX = 240        # ... pendant 4 min au plus, puis 1 min, 5, 15, 30 min comme les autres refus
@@ -1600,6 +1612,7 @@ class EtatCarte:
         self.jusqua = self.debut = float("-inf")
         self.pauses, self.demandes, self.zones = 0, 0, set()
         self.temoin = None             # (royaume, zone) deja lue : redemandee pour savoir si c'est la carte ou seulement une zone
+        self.derniere = float("-inf")  # fin de la derniere lecture (PAUSE_ENTRE_GAA avant la suivante)
 
     def muette(self, t):
         return t < self.jusqua
@@ -1640,6 +1653,8 @@ class Partage:
       arrivages      : royaume -> {ressource: (instant d'arrivee, quantite)}, tenu par les transferts (lu par materiaux, 23/12)
       relectures     : nom du module -> fonction () -> True pendant qu'il relit ses cibles au demarrage (forteresses, 23/12) : les
                        modules ALTERNENT attaquent entre deux morceaux de cette relecture au lieu d'attendre la fin
+      departs        : nom du module -> fonction () -> secondes avant sa prochaine attaque deja prevue, ou None (forteresse qui
+                       s'ouvre, 27/12) : les modules moins prioritaires n'envoient rien juste avant (place_a_laisser)
       pause_joueur   : fonction () -> True quand le joueur joue dans la fenetre du jeu (lanceur, 04/12) : les modules
                        s'arretent entre deux actions, sauf ceux de permis_en_pause (Khan)"""
     ALTERNENT = ("TOURS",)
@@ -1657,6 +1672,7 @@ class Partage:
         self.priorites = {}
         self.urgences = {}
         self.relectures = {}
+        self.departs = {}
         self.besoins = {}
         self.arrivages = {}
         self.royaumes_bloques = set()      # module defense : royaumes attaques (les autres modules y sont en pause)
@@ -1721,6 +1737,20 @@ class Partage:
         return any(self.priorites.get(autre, p) < p and self.urgent(autre) for autre in list(self.urgences)
                    if autre != nom and not (nom in self.ALTERNENT and self._relit(autre)))
 
+    def place_a_laisser(self, nom, maintenant):
+        """27/12 : une attaque de `nom` envoyee maintenant (ou des que les 4 s sont passees) ferait-elle partir en retard l'attaque
+        deja prevue d'un module plus prioritaire ? Forteresse qui s'ouvre dans 2 s : la tour part apres elle, pas juste avant."""
+        p = self.priorites.get(nom)
+        if p is None:
+            return False
+        envoi = max(0.0, self.dernier_envoi + DELAI_MIN_ATTAQUES - maintenant)
+        for autre, f in list(self.departs.items()):
+            if autre != nom and self.priorites.get(autre, p) < p and self.au_repos.get(autre, 0) <= time.time():
+                reste = self._question(autre, f, None)
+                if reste is not None and reste < envoi + DELAI_MIN_ATTAQUES - 0.5:
+                    return True
+        return False
+
     def _relit(self, autre):
         f = self.relectures.get(autre)
         return f is not None and self.au_repos.get(autre, 0) <= time.time() and bool(self._question(autre, f, False))
@@ -1769,6 +1799,7 @@ class ModuleTours:
     NOM_CIBLE = "tour"             # mot affiche devant les coordonnees de la cible
     NOM_MODULE = "TOURS"           # nom du module dans le message de demarrage
     ATTENTE_APRES_ATTAQUE = 90     # secondes, apres le trajet aller, avant de relire la cible sur la carte
+    CARTE_D_ABORD = False          # 27/12 : zones proches relues avant chaque attaque (camps qui changent de place), ou apres (tours)
     a_preparer = 0                 # 26/12 : essais de demarrage sans reponse du jeu (0 = demarre), voir preparer_ou_attendre
     preparer_a = 0
     preparer_dit = None            # derniere raison dite (classe de l'exception)
@@ -1815,6 +1846,7 @@ class ModuleTours:
         self.sans_info = {}        # (royaume, x, y) -> demandes d'infos (adi/abi) restees sans reponse de suite
         self.pas_prete = {}        # (royaume, x, y) -> 1er refus code 95 (essais toutes les 3 s)
         self.retards = []          # retards du jeu sur le minuteur de la carte (secondes)
+        self.refus_dits = set()    # 27/12 : cibles refusees (code 95) deja dites dans le journal
         self.pas_prete_carte = {}  # (royaume, x, y) -> derniere relecture de sa zone pendant ces essais
         self.nb_attaques = 0
         self.par_royaume = {}      # royaume -> [attaques lancees, cibles differentes touchees] (tableau de bord, 14/11)
@@ -1824,6 +1856,8 @@ class ModuleTours:
         self.attend_quoi = ""     # ce que le module attend (interface)
         self.cache = {}            # royaume -> {zone: (instant de lecture, {(x, y): entree})} : zones deja lues (les tours ne bougent pas)
         self.cran = {}             # royaume -> nombre de couronnes deja lues
+        self.proches_relues = float("-inf")    # 27/12 : derniere relecture des zones proches
+        self.calme_jusqua = float("inf")       # 27/12 : aucun commandant ne repart avant (ventes)
         self.zones_a_reprendre = {}    # 26/12 : (royaume, zone) sans reponse a la lecture de sa couronne -> instant ou la redemander
         self.raisons = {}          # zone -> pourquoi elle n'a pas ete lue (derniere lecture par lots)
         self._place_laissee = False    # passage arrete apres une attaque pour un module qui relit ses cibles : la suite aussitot
@@ -1838,14 +1872,14 @@ class ModuleTours:
         self.cour_refusee = False  # cour refusee pour COUR_REFUSEE_MAX commandants : cour vide pour tout ce lancement
         self.echelles = {}         # royaume -> echelles en bois dans le chateau de depart (lu dans adi / sbp)
         self.achat_pause = {}      # royaume -> instant avant lequel on ne retente pas d'acheter des echelles
-        self.vente_prochaine = 0    # 09/12 : prochain essai de vente de l'equipement
+        self.vente_prochaine = self.horloge()    # 09/12 : prochain essai de vente de l'equipement
         self.ventes_en_cours = set()     # 24/12 : "equipement", "gemmes" : lots commences, a finir meme si la place est revenue
         self.places_relire = 0      # heure ou redemander la place libre au jeu (au lancement, puis VENTE_RELIRE)
         self.tables_vente = False   # vente.charger, lu a la premiere vente (None = items.json illisible)
         self.objets_refuses = set()      # objets que le jeu a refuse de vendre : plus essayes pendant ce lancement
         self.pleins_dits = set()    # inventaires presque pleins sans rien a vendre, deja dits
         self.nb_vendus = 0
-        self.gemmes_prochaine = 0   # 20/12 : prochain essai de vente des gemmes
+        self.gemmes_prochaine = self.horloge()   # 20/12 : prochain essai de vente des gemmes
         self.gemmes_refusees = set()     # gemmes que le jeu a refuse de vendre : plus essayees pendant ce lancement
         self.gemmes_inconnues_dites = False
         self.refus_suite = []      # commandants des refus consecutifs (tous commandants confondus)
@@ -2273,6 +2307,9 @@ class ModuleTours:
                 self.raisons.update((c, "le jeu ne donne plus la carte") for c in lot)
                 continue
             recu, carte = False, self.partage.carte
+            reste = carte.derniere + T.PAUSE_ENTRE_GAA - self.horloge()
+            if 0 < reste <= T.PAUSE_ENTRE_GAA:           # 27/12 : avant la lecture suivante, plus apres celle-ci (l'attaque attendait)
+                await self.dormir(reste)
             if carte.pauses and carte.temoin and not await self._temoin_repond():
                 carte.silence(lot, self.horloge())       # toujours muette : 5 s perdues, pas 10 s par lot
                 res.update((c, None) for c in lot)
@@ -2327,7 +2364,7 @@ class ModuleTours:
             elif carte.silence(lot, self.horloge()):
                 self._noter("   le jeu ne donne plus la carte : nouvel essai dans %s, puis de moins en moins souvent ; rien n'est "
                             "perdu, les autres actions continuent." % duree(carte.PAUSES[0]))
-            await self.dormir(T.PAUSE_ENTRE_GAA)
+            carte.derniere = self.horloge()
         return res
 
     def _garder_zone(self, kid, z, ai):
@@ -2434,11 +2471,12 @@ class ModuleTours:
             ROYAUMES[kid], "%d libre(s) sur " % libres if libres is not None else "", n, lu, rayon)
 
     def _prochaine_tour(self):
-        """Secondes avant la prochaine tour qui se libere (zones deja lues), ou None."""
-        t = self.horloge()
-        d = [lu + e[5] - t for kid in self._royaumes_actifs() for lu, entrees in self.cache.get(kid, {}).values()
-             for e in entrees.values() if e[0] == 2 and len(e) >= 7 and e[3] == -1 and e[5] > 0 and (kid, e[1], e[2]) not in self.engagees]
-        return min(d) if d else None
+        """Secondes avant la prochaine tour qui se libere (zones deja lues ; memes conditions que _tours_libres), ou None."""
+        t, mini = self.horloge(), self.cfg.get("niveau_min", 0)
+        gardees = getattr(self.partage, "cibles_gardees", None) or ()
+        d = [max(lu + max(0, e[5]), self.engagees.get(k, 0)) - t for k, (lu, e) in self._tours_connues().items()
+             if e[3] == -1 and k not in gardees and combat.niveau_reel(k[0], 2, e[4]) >= mini]
+        return min((x for x in d if x > 0), default=None)
 
     async def candidates(self, besoin):
         """Tours libres, la carte etant lue couronne par couronne autour du chateau : on n'elargit que s'il y a moins de
@@ -2471,9 +2509,11 @@ class ModuleTours:
         self.zones_ratees = 0
         frais = self.cache[kid][z][1].get((e[1], e[2]))
         if frais is None or frais[0] != 2 or frais[3] != -1 or frais[5] > 0:
-            # pas libre : mise de cote jusqu'a la fin de son delai (au moins 2 min), meme si une autre lecture la disait libre
+            # pas libre : mise de cote jusqu'a la fin de son delai, meme si une autre lecture la disait libre ; delai pas connu : 2 min
+            # (27/12 : avant, 2 min au moins, meme pour une tour qui se libere dans 1 s)
             delai = frais[5] if frais is not None and len(frais) > 5 and isinstance(frais[5], (int, float)) and frais[5] > 0 else 0
-            self.engagees[(kid, e[1], e[2])] = self.horloge() + max(120, delai)
+            self.engagees[(kid, e[1], e[2])] = self.horloge() + (max(1, delai) if delai and frais[0] == 2 and frais[3] == -1
+                                                                 else max(120, delai))
             return None
         return frais
 
@@ -2492,22 +2532,20 @@ class ModuleTours:
 
     def _noter_retard(self, cle, exact):
         """Retard du jeu sur la carte (liberation reelle - fin du minuteur), pour demander les infos juste au bon moment.
-        exact : liberee apres des refus (retard mesure) ; sinon accepte du premier coup (le retard est au plus ce qu'on a attendu)."""
+        exact : liberee apres des refus (retard mesure) ; sinon acceptee du premier coup : la prochaine sera demandee un peu plus tot."""
         f = getattr(self, "fort", {}).get(cle)
         if not f:
             return
-        r = self.horloge() - f["dispo"]
-        if not 0 <= r <= 60:
-            return
-        if exact or r < self.retard_jeu():
-            self.retards = (self.retards + [r])[-RETARDS_GARDES:]
+        r, attendu = self.horloge() - f["dispo"], self.retard_jeu()
+        if 0 <= r <= (60 if exact else attendu + 2):
+            self.retards = (self.retards + [r if exact else max(RETARD_NORMAL, attendu - 1)])[-RETARDS_GARDES:]
 
     def retard_jeu(self):
-        """Secondes a attendre apres la fin du minuteur de la carte : mediane des retards observes (0 si rien appris ; dans ce cas
-        les modules demandent 1 s avant la fin, comme avant). Si c'est un peu tot, le jeu refuse et le bot reessaie 1 s plus tard."""
-        if not self.retards:
-            return 0
-        return max(0, min(30, sorted(self.retards)[len(self.retards) // 2]))
+        """Secondes a attendre apres la fin du minuteur de la carte : mediane des 9 derniers retards observes (RETARD_NORMAL tant qu'il
+        y en a moins). Si c'est un peu tot, le jeu refuse et le bot reessaie 1 s plus tard. 27/12 : un seul retard suffisait ; au
+        demarrage, une forteresse dont l'heure datait de la veille retardait de 4 a 7 s toutes les attaques de la session."""
+        z = sorted(self.retards + [RETARD_NORMAL] * (RETARDS_GARDES - len(self.retards)))
+        return max(RETARD_NORMAL, min(30, z[len(z) // 2]))
 
     async def attaquer(self, pos, tour, kid):
         if self.partage.en_pause(self.NOM_MODULE):
@@ -2537,7 +2575,8 @@ class ModuleTours:
                     self._sauver_etat()
                     return False
                 self.engagees[cle] = t + (ESSAI_TRES_RAPIDE if t - debut < DUREE_TRES_RAPIDE else ESSAI_RAPIDE)
-                if t == debut:
+                if t - debut >= DIRE_REFUS and cle not in self.refus_dits:
+                    self.refus_dits.add(cle)
                     self._noter("   %s : pas encore ouverte dans le jeu (code %d), nouvel essai toutes les secondes." % (nom, rep[1]))
                 return False
             self.pas_prete.pop(cle, None)
@@ -2569,7 +2608,10 @@ class ModuleTours:
             return False
         self.sans_info.pop(cle, None)
         if cle in self.pas_prete:
-            self._noter("   %s : liberee par le jeu apres %s d'attente." % (nom, duree(self.horloge() - self.pas_prete.pop(cle))))
+            debut = self.pas_prete.pop(cle)
+            if cle in self.refus_dits:
+                self.refus_dits.discard(cle)
+                self._noter("   %s : liberee par le jeu apres %s d'attente." % (nom, duree(self.horloge() - debut)))
             self.pas_prete_carte.pop(cle, None)
             self._noter_retard(cle, exact=True)
         else:
@@ -2617,7 +2659,7 @@ class ModuleTours:
         reste = self.dernier_envoi + DELAI_MIN_ATTAQUES - self.horloge()
         if reste > 0:                      # script trop rapide : on attend juste ce qu'il manque pour avoir 4 s
             await self.dormir(reste)
-            if self.partage.urgence_prioritaire(self.NOM_MODULE):
+            if self._ceder():
                 return False               # un module prioritaire est devenu urgent pendant l'attente : il passe d'abord (rien n'est envoye)
         if self.partage.en_pause(self.NOM_MODULE) or self.partage.limite_atteinte():
             return False                   # 04/12 : le joueur vient de se mettre a jouer (ou limite du jour, 23/12) : rien n'est envoye
@@ -2860,6 +2902,17 @@ class ModuleTours:
         if places is not None:
             places[genre] = (max(0, places[genre][1] - occupees), places[genre][1])
 
+    def _moment_de_vendre(self, depuis):
+        """27/12 : lot a vendre maintenant (0 : pas le moment). Personne n'attaque pendant une vente : seulement quand aucun commandant ne
+        repart bientot, ou quelques objets si elle attend `depuis` plus de VENTE_PATIENCE s."""
+        t = self.horloge()
+        return VENTE_LOT if self.calme_jusqua - t >= VENTE_CALME else VENTE_PRESSEE if t - depuis >= VENTE_PATIENCE else 0
+
+    def _arreter_vente(self, lot):
+        """Entre deux objets : une attaque a faire passe d'abord, la suite un peu plus tard."""
+        return (self.partage.urgence_prioritaire(self.NOM_MODULE)
+                or lot == VENTE_LOT and self.horloge() + VENTE_DUREE > self.calme_jusqua)
+
     def _suite_vente(self, genre, vendus, reste, refus, gardes):
         """Apres un passage : secondes avant le suivant. Le dit une fois si c'est presque plein sans rien a vendre."""
         places = getattr(self.jeu, "places", None)
@@ -2905,6 +2958,9 @@ class ModuleTours:
         raretes = self.cfg.get("vente_equipement") if self.NOM_MODULE == "TOURS" else None
         if not raretes or self.simulation or self.horloge() < self.vente_prochaine:
             return
+        lot = self._moment_de_vendre(self.vente_prochaine)
+        if not lot:
+            return
         try:
             if not await self._vente_utile("equipement"):
                 return
@@ -2927,9 +2983,9 @@ class ModuleTours:
             gardes = len(permis) - len(objets)
             objets = [e for e in objets if e[0] not in self.objets_refuses]
             vendus, avant, heros, refus = {}, self.partage.pieces, 0, False
-            for e in objets[:VENTE_LOT]:
-                if self.partage.urgence_prioritaire(self.NOM_MODULE):
-                    break                    # une forteresse d'abord : la suite au passage suivant
+            for e in objets[:lot]:
+                if self._arreter_vente(lot):
+                    break                    # une attaque d'abord : la suite un peu plus tard
                 code = await self._vendre_un("seq", {"EID": e[0], "LID": -1, "EX": 0, "LFID": -1})
                 if code != 0:
                     refus = True
@@ -2968,6 +3024,9 @@ class ModuleTours:
         if (self.NOM_MODULE != "TOURS" or not (raretes or niveaux) or self.simulation
                 or self.horloge() < self.gemmes_prochaine):
             return
+        lot = self._moment_de_vendre(self.gemmes_prochaine)
+        if not lot:
+            return
         try:
             if not await self._vente_utile("gemmes"):
                 return
@@ -2992,9 +3051,9 @@ class ModuleTours:
             gemmes, gardees = gemmes_a_vendre(d, raretes, niveaux, tables, self.cfg.get("vente_gemmes_garder"))
             gemmes = [g for g in gemmes if g not in self.gemmes_refusees]
             vendues, avant, refus = {}, self.partage.pieces, False
-            for numero, sorte in gemmes[:VENTE_LOT]:
-                if self.partage.urgence_prioritaire(self.NOM_MODULE):
-                    break                    # une forteresse d'abord : la suite au passage suivant
+            for numero, sorte in gemmes[:lot]:
+                if self._arreter_vente(lot):
+                    break                    # une attaque d'abord : la suite un peu plus tard
                 code = await self._vendre_un("sge", {"GID": numero, "RGEM": 1 if sorte == "relique" else 0, "LFID": -1})
                 if code != 0:
                     refus = True
@@ -3210,18 +3269,39 @@ class ModuleTours:
         interdits = self._reserves()
         return [p for p in self.cfg["commandants"] if p not in self.absents and p not in interdits and self.libre_a.get(p, 0) <= t]
 
+    def _prochain_depart(self, maxi):
+        """27/12 : secondes avant le passage suivant, `maxi` au plus. Un commandant deja rentre (ou le prochain qui rentre, l'heure est
+        connue) repart au premier envoi permis ; d'ici la, les autres modules passent."""
+        t, interdits = self.horloge(), self._reserves()
+        retours = [self.libre_a.get(p, 0) for p in self.cfg["commandants"] if p not in self.absents and p not in interdits]
+        if not retours:
+            return maxi
+        return min(maxi, max(ENTRE_PASSAGES, max(min(retours), self.dernier_envoi + DELAI_MIN_ATTAQUES - PREPARER) - t))
+
+    def _ceder(self):
+        """Un module plus prioritaire a une attaque a faire tout de suite, ou dans quelques secondes (27/12)."""
+        return (self.partage.urgence_prioritaire(self.NOM_MODULE)
+                or self.partage.place_a_laisser(self.NOM_MODULE, self.horloge()))
+
+    async def _relire_proches(self):
+        await self._rafraichir_proches()
+        if not self.partage.urgence_prioritaire(self.NOM_MODULE):      # (sinon elle a ete coupee : la suite au passage suivant)
+            self.proches_relues = self.horloge()
+
     async def cycle(self):
         """Un passage : les attaques d'abord, puis (options) les achats et les ventes ; renvoie les secondes avant le suivant."""
         self._suite, self._place_laissee = self._place_laissee, False
         attente = await self._cycle()
         if self._place_laissee:                       # d'autres commandants attendent : les achats et les ventes viendront apres
             return attente
+        t = self.horloge()
+        reprise, self.calme_jusqua = t + attente, t + max(attente, self._prochain_depart(VENTE_PATIENCE))
         if not self.partage.limite_atteinte():        # plus d'attaque aujourd'hui : rien a acheter pour attaquer
             await self._deplacement_accelere()
             await self._acheter_echelles()
         await self._vendre_equipement()
         await self._vendre_gemmes()
-        return attente
+        return max(min(attente, ENTRE_PASSAGES), reprise - self.horloge())      # 27/12 : leur duree ne s'ajoute plus a l'attente
 
     async def _cycle(self):
         await self._absorber()
@@ -3244,23 +3324,27 @@ class ModuleTours:
             if gardes:
                 self._attente_msg("gardes-%s" % gardes, "En attente : commandant(s) %s gardes par un autre module (reservation)."
                                   % ";".join(str(p) for p in gardes))
-                return 3
+                return self._prochain_depart(3)
             attente = max(5, min(restants) - t)
             self._attente_msg("commandants", "En attente : un commandant revient au plus tard dans %s." % duree(attente))
-            return min(attente, 3)      # on relit souvent : le retour reel (cat) est plus court que l'estimation
+            return self._prochain_depart(3)      # 3 s au plus : le retour reel (cat) est plus court que l'estimation
         self.engagees = {k: v for k, v in self.engagees.items() if v > t}
-        await self._rafraichir_proches()            # une tour dont le delai a ete accelere dans le jeu est vue rapidement
+        # une tour dont le delai a ete accelere dans le jeu est vue rapidement ; 27/12 : s'il y en a deja une de libre, apres les
+        # attaques seulement (avant, chaque commandant attendait 2 a 3 s la fin de cette relecture)
+        a_chercher = self.CARTE_D_ABORD or not self._tours_libres()
+        if self.CARTE_D_ABORD or a_chercher and t - self.proches_relues >= RELIRE_ECART:
+            await self._relire_proches()
         restants = list(libres)
         partis = 0
         essais_rates = 0
         verifs = 0
-        cede = False
+        cede = plus_de_tour = False
         while restants and not self.partage.limite_atteinte() and not self._envoi_en_pause():
             interdits = self._reserves()                   # la reserve a pu changer pendant la lecture de la carte
             restants = [p for p in restants if p not in interdits]
             if not restants:
                 break
-            if self.partage.urgence_prioritaire(self.NOM_MODULE):
+            if self._ceder():
                 cede = True
                 break
             cands = await self.candidates(len(restants))
@@ -3270,12 +3354,13 @@ class ModuleTours:
             if cand is None:
                 if not partis:
                     proch = self._prochaine_tour()
-                    attente = min(max(proch if proch is not None else 60, 15), 60)   # 60 s au plus : une tour acceleree est vue vite
+                    attente = min(max(proch if proch is not None else 60, 1), 60)   # 60 s au plus : une tour acceleree est vue vite
                     if self.en_route:
                         attente = min(attente, 10)      # des commandants reviennent : ne pas dormir longtemps
                     self._attente_msg("aucune-tour", "Aucune tour libre pour le moment (%d commandant(s) pret(s)) : nouvel essai dans %s."
                                       % (len(libres), duree(attente)))
                     return attente
+                plus_de_tour = True
                 break
             if verifs >= VERIFS_MAX_PAR_PASSAGE:
                 self._noter("   %d tours relues dans ce passage etaient en fait occupees : pause de 10 s (%s)."
@@ -3294,7 +3379,7 @@ class ModuleTours:
             restants = [p for p in restants if p not in interdits]
             if not restants:
                 break
-            if self.partage.urgence_prioritaire(self.NOM_MODULE):
+            if self._ceder():
                 cede = True
                 break
             if not partis and not self._suite:
@@ -3316,11 +3401,17 @@ class ModuleTours:
                 self._place_laissee = True                 # demarrage : un morceau de la relecture des forteresses, puis l'attaque suivante
                 return 0.1
         if cede:
-            if not self.partage.en_pause(self.NOM_MODULE):       # (pause du joueur : le lanceur l'a deja dit)
+            if self.partage.urgence_prioritaire(self.NOM_MODULE) and not self.partage.en_pause(self.NOM_MODULE):
+                # (pause du joueur : le lanceur l'a deja dit ; place laissee quelques secondes : rien a dire)
                 self._attente_msg("pause-prioritaire", "   pause : un module prioritaire (forteresses, defense ou combat de Tours lev max) "
                                   "a quelque chose a faire tout de suite, il passe d'abord ; reprise juste apres.")
             return 1
-        return 5
+        ecart = self.horloge() - self.proches_relues
+        if not a_chercher and (ecart >= RELIRE_TOURS or ecart >= RELIRE_ECART and self._prochain_depart(60) >= RELIRE_CALME):
+            await self._relire_proches()
+        if essais_rates or plus_de_tour:
+            return 5 if essais_rates else min(5, max(1, self._prochaine_tour() or 5))
+        return self._prochain_depart(5)
 
     def _attente_stock(self):
         """Secondes avant de regarder de nouveau s'il y a des soldats."""

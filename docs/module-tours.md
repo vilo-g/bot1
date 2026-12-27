@@ -216,8 +216,8 @@ de vente du jeu).
 - Jamais : les gemmes posées sur un objet (elles ne sont pas dans l'inventaire), les reliques **améliorées**, une gemme trop
   récente pour `items.json` (niveau inconnu ; dit une fois dans la console).
 - Ce que ça rapporte : des pièces (de 25 au niveau 1 à 11 000 au niveau 13) ; une relique, des fragments de relique.
-- Un gros stock part par lots de 15, un lot toutes les 30 s, les plus petits niveaux d'abord : les attaques passent entre deux
-  lots. Jamais avant une attaque de forteresse ; rien en simulation ; seulement le module tours.
+- Un gros stock part par lots, les plus petits niveaux d'abord, quand personne ne repart bientôt (voir « Quand le bot vend »).
+  Jamais avant une attaque de forteresse ; rien en simulation ; seulement le module tours.
 - Les attaques ne donnent que des gemmes de niveau 1 à 5 ; les plus hautes viennent des fusions, des récompenses et des offres.
 - Console : `GEMMES VENDUES : 15 (niveau 3 : 12, niveau 4 : 3) ; pieces : 1 010 500 ; encore 40 a vendre.` Si le jeu refuse une
   gemme, le bot attend 10 minutes puis passe aux autres (celle-là n'est plus essayée jusqu'au prochain lancement).
@@ -230,10 +230,26 @@ Avant : inventaire lu et vidé toutes les 10 minutes. Maintenant : seulement qua
 les gemmes comptés à part.
 - Le jeu annonce la place tout seul à chaque butin : `esl` = `{"E": places libres pour l'équipement, "G": pour les gemmes, "TE" et
   "TG": places en tout}`. Le bot ne la demande (`esl {}`) qu'au lancement et une fois par heure, au cas où une annonce se perd.
-- La vente commencée va jusqu'au bout de ce qui est coché, par lots de 15 toutes les 30 s : les attaques passent entre deux.
+- La vente commencée va jusqu'au bout de ce qui est coché, par lots de 15 au plus, 30 s entre deux.
+- **Jamais au prix d'une attaque** (27/12) : un lot prend 15 à 20 s pendant lesquelles rien ne part. Il commence quand aucun commandant
+  ne repart dans les 5 s, et s'arrête dès qu'un doit repartir. Si ce moment ne vient pas en 2 min (file sans arrêt), 3 objets partent quand
+  même, pour ne pas perdre le butin. Avant : un lot de 15 toutes les 30 s, même avec des commandants qui attendaient.
 - Presque plein mais rien à vendre : dit une fois dans le journal (`INVENTAIRE PRESQUE PLEIN`), nouvel essai toutes les 10 min.
 - Le jeu ne répond pas à `esl` : comme avant, un passage toutes les 10 min.
 - Durée mesurée : environ 0,8 s par vente. Vendre plus tard ne fait pas gagner de temps, mais laisse le temps de trier ses favoris.
+
+## Passages juste à temps (27/12)
+
+Avant, un passage finissait par 5 s d'attente fixe, et la carte autour du château était relue avant chaque départ : un commandant rentré
+repartait 5 à 7 s plus tard, et deux attaques de suite étaient espacées de 8 à 9 s au lieu de 4,2. Maintenant :
+- le passage suivant commence quand le premier commandant rentre (l'heure est connue), ou 2 s avant la prochaine attaque permise ;
+- s'il y a déjà une tour libre, l'attaque part d'abord ; les zones proches sont relues après, quand personne ne repart dans les 3 s
+  (au plus une fois toutes les 8 s, au moins une fois par minute) : pas plus de demandes au jeu qu'avant ;
+- une tour qui se libère dans quelques secondes est reprise à ce moment-là, et plus 2 min après ;
+- entre deux passages, les autres modules ont toujours la place.
+
+Les 4,2 s entre deux attaques ne changent pas. Partie simulée (29 commandants, 2 h) : un commandant repart 2,4 s après son retour au lieu
+de 7,2 s.
 
 ## Boucle
 
@@ -359,8 +375,8 @@ que lorsqu'il y a **moins de tours libres que de commandants prêts**, jusqu'au 
   répond plus aux demandes de carte » et pause de 30 s (avant : le bot pouvait tourner plusieurs minutes sans rien écrire).
   Une réponse d'erreur n'efface plus les tours connues de la zone.
 - **Tour accélérée dans le jeu** (délai de récupération raccourci avec un objet) : quand un commandant attend, le bot relit
-  les zones déjà lues dont la lecture date de plus d'1 minute, au plus 3 par passage, les plus proches du château d'abord ; il
-  attend au plus 60 s entre deux passages. Une tour proche accélérée est donc vue et attaquée en 1 à 2 minutes. Aucune
+  les zones déjà lues dont la lecture date de plus d'1 minute, au plus 3 à la fois, les plus proches du château d'abord (après les
+  attaques s'il y a déjà une tour libre) ; il attend au plus 60 s entre deux passages. Une tour proche accélérée est donc vue et attaquée en 1 à 2 minutes. Aucune
   relecture quand tous les commandants sont partis.
 
 ## Distance maximale (multiples de 10)

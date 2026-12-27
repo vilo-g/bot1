@@ -57,6 +57,8 @@ ZONES_LECTURE_PAR_PASSAGE = 16        # 1re lecture de la carte par morceaux de 
 LECTURE_PAR_MORCEAUX = True           # False : la 1re lecture est faite en entier au demarrage, avant toute attaque (ancien mode)
 PAUSE_LECTURE = 0.3                   # pause entre deux morceaux : les autres modules (tours) passent entre deux
 ESSAIS_PAR_COMMANDANT = 8             # forteresses essayees au plus pour un commandant et un passage
+GARDER_REFUSEE = 5                    # 27/12 : s de refus (code 95) pendant lesquelles les tours laissent encore la place a une forteresse
+OUVERTURE_PROCHE = 2                  # 27/12 : s avant une attaque : les minuteurs sont relus apres elle, pas avant
 CARTE_DEFAUT = object()               # "utiliser FICHIER_CARTE" (None = ne rien memoriser, pour les tests)
 ESSAIS_ZONE = 3                       # une zone sans reponse est retentee a 3 lectures de suite, puis a 3 relectures, puis laissee...
 OUBLI_ABANDON = 3600                  # ... pendant 1 h (26/12 ; avant : jusqu'au prochain lancement)
@@ -967,11 +969,13 @@ class ModuleForteresses(tours.ModuleTours):
         return cle in self.fort
 
     def forteresses_dues(self):
-        """Forteresses (royaumes actifs, pas deja engagees) attaquables maintenant ou dans moins de `secondes` secondes."""
+        """Forteresses (royaumes actifs, pas deja engagees) attaquables maintenant ou dans moins de `secondes` secondes. 27/12 : celle
+        que le jeu refuse encore (code 95, un essai par seconde) compte aussi : son commandant partait sur une tour entre deux essais."""
         secondes = self._reglage_reserve()[0]
         t = self.horloge()
         actifs = set(self._royaumes_actifs())
-        return sum(1 for k, f in self.fort.items() if k[0] in actifs and self.engagees.get(k, 0) <= t and f["dispo"] - t <= secondes)
+        return sum(1 for k, f in self.fort.items() if k[0] in actifs and f["dispo"] - t <= secondes
+                   and (self.engagees.get(k, 0) <= t or k in self.pas_prete))
 
     def _resultat_combat(self, cle, sa, avant=None, apres=None):
         """Armee arrivee sur la forteresse (message cat) : vrai combat gagne (rubis), perdu, ou pas de combat du tout parce
@@ -1376,11 +1380,10 @@ class ModuleForteresses(tours.ModuleTours):
         """[(distance, royaume, entree)] : forteresses attaquables maintenant, dans la distance maximale de LEUR royaume,
         pas deja engagees, la plus proche d'abord."""
         t = self.horloge()
-        actifs = set(self._royaumes_actifs())
+        actifs, r = set(self._royaumes_actifs()), self.retard_jeu()
         res = []
         for (kid, x, y), f in self.fort.items():
-            r = self.retard_jeu()
-            if kid not in actifs or f["dispo"] + r > t + (0 if r else 1) or (kid, x, y) in self.engagees:
+            if kid not in actifs or f["dispo"] + r > t + 0.05 or (kid, x, y) in self.engagees:
                 continue
             src = self.sources[kid]
             res.append((math.hypot(x - src["x"], y - src["y"]), kid, [11, x, y, -1, f["niveau"], 0, 0, kid]))
@@ -1401,7 +1404,22 @@ class ModuleForteresses(tours.ModuleTours):
         t = self.horloge()
         actifs = set(self._royaumes_actifs())
         r = self.retard_jeu()
-        return any(k[0] in actifs and self.engagees.get(k, 0) <= t and f["dispo"] + r <= t + (0 if r else 1) for k, f in self.fort.items())
+        return any(k[0] in actifs and self.engagees.get(k, 0) <= t and f["dispo"] + r <= t + 0.05 for k, f in self.fort.items())
+
+    def prochain_envoi(self):
+        """27/12, pour les modules moins prioritaires (Partage.departs) : secondes avant la prochaine attaque prevue, ou None : une
+        forteresse s'ouvre (ou l'est deja) et un commandant est au chateau, ou y revient. Refusee par le jeu depuis plus de
+        GARDER_REFUSEE s : elle ne fait plus attendre personne."""
+        if self.partage.limite_atteinte() or self._envoi_en_pause():
+            return None
+        t, interdits, actifs, r = self.horloge(), self._reserves(), set(self._royaumes_actifs()), self.retard_jeu()
+        retours = [self.libre_a.get(p, 0) for p in self.cfg["commandants"] if p not in self.absents and p not in interdits]
+        if not retours or not actifs:
+            return None
+        pret = min(retours)
+        d = (max(f["dispo"] + r, self.engagees.get(k, 0), pret) - t for k, f in self.fort.items()
+             if k[0] in actifs and t - self.pas_prete.get(k, t) <= GARDER_REFUSEE)
+        return min((x for x in d if x > 0), default=None)      # 0 : c'est deja une urgence
 
     def _prochaine(self):
         """Secondes avant la prochaine forteresse attaquable (d'apres les minuteurs lus), ou None."""
@@ -1453,6 +1471,7 @@ class ModuleForteresses(tours.ModuleTours):
         self.engagees = {k: v for k, v in self.engagees.items() if v > t}
         # 27/12 : refus 95 dont la forteresse a recu un nouveau delai (battue) : oublies, sinon ils comptaient encore a sa prochaine ouverture
         self.pas_prete = {k: d for k, d in self.pas_prete.items() if k in self.fort and self.fort[k]["dispo"] <= t + 1}
+        self.refus_dits &= set(self.pas_prete)
         if self.partage.limite_atteinte():
             return tours.ATTENTE_LIMITE                  # 23/12 : limite d'attaques du jour
         sans_soldats = self._verifier_stock()        # secondes a attendre (la carte, elle, continue d'etre lue), sinon None
@@ -1474,14 +1493,18 @@ class ModuleForteresses(tours.ModuleTours):
                 return PAUSE_LECTURE
             if self._a_relire:
                 await self._rafraichir()
-                return 0.1 if self._minuteurs_en_cours() else min(attente, 2)
-            return min(attente, 3)
+                return 0.1 if self._minuteurs_en_cours() else self._prochain_depart(2)
+            return self._prochain_depart(3)
         if self.releve_t is None or (self._lecture_complete_a_refaire() and t - self.releve_t >= REFRAICHIR):
             await self.releve()                      # au demarrage, ou si la 1re lecture a rate : (re)lance la lecture par morceaux
+        apres = False
         if self._minuteurs_en_cours():
             await self._rafraichir()                 # demarrage : minuteurs des positions memorisees d'abord (quelques secondes)
         elif self._lecture_en_cours():
             await self._lire_morceau()               # 1re lecture : quelques zones, puis on attaque ce qui a ete trouve
+        elif (self._candidats() and not self._envoi_en_pause()
+              or (self.prochain_envoi() or OUVERTURE_PROCHE + 1) <= OUVERTURE_PROCHE):
+            apres = True                             # 27/12 : l'attaque d'abord (avant, elle attendait 1 a 2 s cette relecture)
         else:
             await self._rafraichir()                 # minuteurs : quelques zones par passage seulement
         t = self.horloge()
@@ -1533,8 +1556,15 @@ class ModuleForteresses(tours.ModuleTours):
                 return 0
         if self._lecture_en_cours() or self.relecture_demarrage():
             return PAUSE_LECTURE
+        if apres:
+            await self._rafraichir()
         t = self.horloge()                               # 27/12 : ouverte a l'instant mais encore refusee : vraiment un essai par seconde
-        return 1 if any(0 < self.engagees.get(k, 0) - t <= tours.ESSAI_RAPIDE for k in self.pas_prete) else 5
+        if any(0 < self.engagees.get(k, 0) - t <= tours.ESSAI_RAPIDE for k in self.pas_prete):
+            return 1
+        if not self._libres():
+            return self._prochain_depart(5)
+        proch = self._prochaine()                        # 27/12 : la suivante s'ouvre dans 2 s : dans 2 s, pas dans 5
+        return 5 if proch is None or proch <= 0 else min(5, max(tours.ENTRE_PASSAGES, proch))      # (0 : essai rate, pas en boucle)
 
 
 # ============================================================================== lancement
