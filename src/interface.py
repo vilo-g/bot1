@@ -1629,7 +1629,7 @@ def tout_etat():
                            "logo_nomades": _image("evenements", "nomades"), "logo_khan": _image("evenements", "khan"),
                            "bannieres": [[w, {106: "Bannière de rage", 107: "Coffre du pilleur"}[w], b, _image("engins", w)]
                                          for w, b in evenements.BANNIERES.items()],
-                           "coffres": [[w, b] for w, b in evenements.COFFRES.items()],
+                           "coffres": [[w, b, "Coffre de tablettes", _image("engins", w)] for w, b in evenements.COFFRES.items()],
                            "defense_engins": [[w, nom, genre, bonus, _image("engins", w)] for w, (nom, genre, bonus) in khan_defense.ENGINS_DEFENSE.items()],
                            "defenseurs": [[c, nom, len(ids), _image("recrutement", t) or _image("unites", ids[-1])]
                                           for c, nom, t, ids in khan_defense.DEFENSEURS],
