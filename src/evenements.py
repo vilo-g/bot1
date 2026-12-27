@@ -1465,6 +1465,12 @@ class ModuleCorbeaux(tours.ModuleTours):
             texte = texte.replace(a, b)
         super()._attente_msg(cle, texte, redire)
 
+    def _ceder(self):
+        """27/12 : une forteresse ouverte, ou qui s'ouvre, dont le commandant est au chateau passe d'abord, comme pour les autres evenements
+        (montee._autre_urgent). Avant : elle attendait la fin du passage, 4 s par commandant de l'evenement."""
+        return (super()._ceder() or any(self.partage.urgent(nom) for nom in list(self.partage.urgences) if nom != self.NOM_MODULE)
+                or self.partage.place_a_laisser(self.NOM_MODULE, self.horloge(), tous=True))
+
     # ---- les camps sur la carte
     def _est_camp(self, e):
         return isinstance(e, list) and len(e) >= 4 and e[0] in ZONES_CORBEAUX and isinstance(e[1], int) and isinstance(e[2], int)
@@ -1696,7 +1702,7 @@ class ModuleCorbeaux(tours.ModuleTours):
             reste = self.dernier_envoi + tours.DELAI_MIN_ATTAQUES - self.horloge()
             if reste > 0:
                 await self.dormir(reste)
-                if self.partage.urgence_prioritaire(self.NOM_MODULE):
+                if self._ceder():
                     return False
             if self.partage.en_pause(self.NOM_MODULE) or self.partage.limite_atteinte():
                 return False                  # 04/12 : le joueur vient de se mettre a jouer : rien n'est envoye
@@ -1781,7 +1787,7 @@ class ModuleCorbeaux(tours.ModuleTours):
         if cle not in self.en_route:
             return
         pos, arrivee = self.en_route.pop(cle)
-        self.libre_a[pos] = arrivee + tt + 1
+        self.libre_a[pos] = min(arrivee, self.horloge()) + tt + 1      # (27/12 : reponse lente a l'envoi : arrivee avant l'heure prevue)
         self.arrivees += 1
         self.engagees[cle] = self.horloge() + self.ATTENTE_APRES_ATTAQUE
         for _, entrees in self.cache.get(cle[0], {}).values():

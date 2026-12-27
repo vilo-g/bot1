@@ -421,9 +421,16 @@ modules en auront une aussi. L'ordre tapé (`1;2` ou `2;1`) ne change pas la pri
    Il reprend 1 s après le passage des forteresses.
 3. **Réveil à la seconde** : quand aucune forteresse n'est attaquable, le module forteresses se réveille à l'heure exacte
    où la prochaine le devient (au plus 60 s d'attente d'un coup), au lieu d'au moins 15 s.
-   **Place laissée** (27/12) : si une forteresse s'ouvre dans moins de 4 s et qu'un commandant est là pour elle, les tours (et
-   Berimond) n'envoient rien juste avant (`Partage.place_a_laisser`) : la forteresse part à l'heure, la tour 4,2 s après. Avant, 1
-   forteresse sur 10 partait 4 à 5 s en retard. Une forteresse que le jeu refuse depuis plus de 5 s ne fait plus attendre les tours.
+   **Place laissée** (27/12) : une forteresse s'ouvre bientôt et un commandant est là pour elle (ou rentre avant) :
+   - **aucune attaque dans les 4 s d'avant** (`Partage.place_a_laisser`) : tours, Berimond, Tours lev max et événements. La forteresse part
+     à l'heure, l'autre attaque 4,2 s après ;
+   - **aucun travail long commencé trop tard** (`Partage.depart_bientot`) : un module ne commence pas une étape qu'il n'aurait pas finie à
+     temps, il passe juste après. Durée d'une étape (`DUREE_ETAPE`) : Recrutement 10 s (un château), Transferts 8 s, Matériaux 6 s, Achats
+     et Berimond 4 s, tours 2 s. Avant, un château commencé 1 s trop tôt retardait la forteresse de 3 à 10 s ;
+   - la défense et le Khan ne sont jamais retenus par le lanceur (plus prioritaires) ; le Khan laisse seulement passer la forteresse avant
+     d'attaquer un camp ;
+   - sécurités : une forteresse que le jeu refuse depuis plus de 10 s ne fait plus attendre personne ; un module retenu 2 min sans arrêt
+     passe quand même. Avec 30 commandants aux forteresses et une attaque toutes les 12 s, les autres modules font 5 à 7 % de travail en moins.
 4. **Au démarrage** (23/12) : le module forteresses relit les minuteurs de toutes les forteresses connues (2 à 3 min pour
    840 forteresses). Avant, les tours attendaient la fin de cette relecture. Maintenant :
    - d'abord les zones où une forteresse est peut-être libre (voir `docs/module-forteresses.md`) : elles restent prioritaires ;
@@ -438,7 +445,8 @@ Partie simulée du démarrage (840 forteresses, 14 commandants propres aux tours
 12 s puis 2 s, première tour à 171 s puis 44 s, 11 puis 22 attaques en 3 min.
 
 Retard restant : les 4 s obligatoires quand deux forteresses s'ouvrent en même temps. Sécurité : si le module
-forteresses est appelé en urgence mais n'attaque rien, l'urgence est ignorée 30 s (pas de boucle sans fin).
+forteresses est appelé en urgence mais n'attaque rien, l'urgence est ignorée 1 s, puis 3, 10 et 30 s (pas de boucle sans fin ; avant le
+27/12, 30 s dès la première fois : une forteresse refusée en faisait attendre une autre, déjà ouverte).
 
 Avec la **réservation** (module forteresses) : le commandant commun gardé reste au château ; quand la forteresse devient
 attaquable, l'urgence le fait partir tout de suite. Sans réservation, la priorité marche aussi, mais seulement si un
@@ -458,6 +466,7 @@ Chaque module ne connaît que l'objet commun `Partage` (`src/tours.py`) :
 | `priorites`, `urgences` | priorité de chaque module ; « j'ai une attaque à faire tout de suite » (les moins prioritaires s'interrompent) |
 | `relectures` | « je relis mes cibles au démarrage » (forteresses) : les tours attaquent entre deux morceaux au lieu d'attendre la fin |
 | `departs` | « ma prochaine attaque part dans N secondes » (forteresse qui s'ouvre) : les moins prioritaires n'envoient rien juste avant |
+| `etapes` | durée d'une étape de chaque module (s) : pas commencée si une attaque de `departs` tombe pendant |
 | `pause_joueur`, `permis_en_pause` | le joueur joue dans la fenêtre du jeu : `urgence_prioritaire()` répond oui à tous les modules sauf défense et Khan, qui s'arrêtent entre deux actions |
 
 Un commandant peut être dans la liste de plusieurs modules : il ne part qu'avec un seul à la fois. Le lanceur affiche
@@ -513,7 +522,8 @@ Un fichier `src/<nom>.py` qui fournit :
 
 - `LANCEUR_NOM` (ex. `"tours"`), `LANCEUR_ETIQUETTE` (préfixe de la console, ex. `"TOURS"`), `LANCEUR_CLE` (= `NOM_MODULE` de
   sa classe : sa clé dans `Partage`), `LANCEUR_PRIORITE` (facultatif, 50 par défaut) ; des méthodes facultatives `urgence()`, `relecture_demarrage()` et
-  `prochain_envoi()` (secondes avant la prochaine attaque prévue, ou `None`) ;
+  `prochain_envoi()` (secondes avant la prochaine attaque prévue, ou `None`), et `DUREE_ETAPE` dans la classe (secondes entre deux
+  regards à `partage.urgence_prioritaire()`, 5 par défaut) ;
 - `lanceur_config(args, lire, sortie)` → configuration (avant la connexion) ;
 - `lanceur_ressources(cfg, sortie)` → fichiers nécessaires (avant la connexion) ;
 - `async lanceur_demarrer(jeu, cfg, ressources, args, partage, sortie, lire)` → objet avec `cycle()` (renvoie les secondes

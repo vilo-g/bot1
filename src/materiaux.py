@@ -188,6 +188,7 @@ def resume_config(cfg):
 
 
 class ModuleMateriaux:
+    DUREE_ETAPE = 6              # 27/12 : s (un batiment) ; pas commence si une forteresse s'ouvre avant (Partage.depart_bientot)
     NOM_MODULE = "MATERIAUX"
 
     def __init__(self, jeu, cfg, recettes, prix=None, partage=None, sortie=print, horloge=time.time, simulation=False):

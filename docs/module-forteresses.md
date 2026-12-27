@@ -188,12 +188,20 @@ des journaux, 42 fois un autre joueur venait de battre la forteresse (1 à 5 min
 - **ouverte à l'instant** : nouvel essai toutes les secondes, carte relue après 15 s. Son commandant reste gardé pour elle. Console
   (après 2 s de refus) : `... : pas encore ouverte dans le jeu (code 95), nouvel essai toutes les secondes.`
 
-**Heure de l'ouverture** (27/12) : l'attaque est demandée 0,5 s après la fin du minuteur de la carte (donné en secondes entières). Si le
-jeu est toujours en retard, le bot l'apprend après 5 ouvertures : médiane des 9 dernières (`retard_jeu`). Avant, une seule forteresse
-en retard suffisait. Dans les 8 lancements du journal, une des premières s'ouvrait 2 à 7 s en retard (cause inconnue), et le bot
-attendait ensuite autant sur **toutes** les autres, jusqu'au lancement suivant ; pourtant les 17 attaques parties à l'heure annoncée
-avant ce premier retard avaient été acceptées du premier coup. L'attaque part aussi avant la relecture des minuteurs, plus après.
-À observer sur le vrai jeu : peu de lignes « pas encore ouverte ».
+**Départ à l'ouverture** (27/12) : une forteresse s'ouvre, un commandant gardé est au château : il part tout de suite. L'attaque est
+demandée 0,5 s après la fin du minuteur de la carte (donné en secondes entières), puis toutes les secondes si le jeu refuse.
+- **Heure exacte** : le minuteur compte depuis la réponse de **sa** zone (`_heure_lecture`), plus depuis la fin du lot de 8 zones. Avant,
+  une seule réponse lente ou perdue (jusqu'à 6 s) retardait toutes les forteresses du lot. Quand plusieurs lectures vont ensemble, la
+  plus tôt compte (`_heure_ouverture`).
+- **Jeu en retard** : le bot n'attend plus longtemps que si 8 des 9 dernières se sont ouvertes en retard (`retard_jeu`). Avant, une seule
+  suffisait. Dans les 8 lancements du journal, une des premières s'ouvrait 2 à 7 s en retard (cause inconnue), et le bot attendait
+  ensuite autant sur **toutes** les autres ; pourtant les 17 attaques parties à l'heure avant ce premier retard avaient été acceptées.
+- **Rien juste avant** : ni lecture de la carte par ce module dans les 4 s d'avant (`_attaque_proche`), ni attaque ou travail long d'un
+  autre module (voir « Place laissée » dans `docs/lanceur.md`). Une autre forteresse ouverte pendant le passage part juste après.
+
+Partie simulée (réponses lentes comprises), commandant déjà au château, version 1.6 puis maintenant : départ 3 s puis 1,5 s après
+l'ouverture (médiane), 18 s puis 5 s au pire. Reste : 4,2 s quand deux forteresses s'ouvrent ensemble. À observer sur le vrai jeu : peu
+de lignes « pas encore ouverte ».
 
 ## Réattaque
 

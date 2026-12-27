@@ -394,6 +394,7 @@ def lire_contenu(spl):
 
 
 class ModuleRecrutement:
+    DUREE_ETAPE = 10             # 27/12 : s (un chateau) ; pas commence si une forteresse s'ouvre avant (Partage.depart_bientot)
     NOM_MODULE = "RECRUTEMENT"
 
     def __init__(self, jeu, cfg, chateaux, catalogue, partage=None, sortie=print, horloge=time.time, simulation=False,

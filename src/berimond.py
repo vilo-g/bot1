@@ -1543,6 +1543,7 @@ def _paquet(a, cmd, niv, tour, camp, ecurie, vagues, pleines, manques, utilisees
 
 # ============================================================================== le module
 class ModuleBerimond:
+    DUREE_ETAPE = 4              # 27/12 : s (une demande) ; pas commence si une forteresse s'ouvre avant (Partage.depart_bientot)
     NOM_MODULE = "BERIMOND"
 
     def __init__(self, jeu, cfg, source=None, camp=None, partage=None, sortie=print, horloge=time.time, dormir=None, simulation=False,

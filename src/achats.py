@@ -120,6 +120,7 @@ def resume_config(cfg, prix=None):
 
 # ============================================================================== le module
 class ModuleAchats:
+    DUREE_ETAPE = 4              # 27/12 : s (un achat) ; pas commence si une forteresse s'ouvre avant (Partage.depart_bientot)
     NOM_MODULE = "ACHATS"
 
     def __init__(self, jeu, cfg, sources, prix, partage=None, sortie=print, simulation=False, horloge=None, dormir=None,

@@ -409,6 +409,7 @@ def plan_transferts(stocks, ouverts, en_route, royaumes_tours, bloques=(), min_e
 
 
 class ModuleTransferts:
+    DUREE_ETAPE = 8              # 27/12 : s (lecture des stocks) ; pas commence si une forteresse s'ouvre avant (Partage.depart_bientot)
     NOM_MODULE = "TRANSFERTS"
 
     def __init__(self, jeu, cfg, partage=None, sortie=print, horloge=time.time, simulation=False, royaumes_tours=None):

@@ -89,6 +89,8 @@ page : voir « Châteaux de départ » dans `docs/module-tours.md`. Les soldats 
   refuse une armée trop grande (code 313) sans rien envoyer ; il réessaie aussitôt avec moins, et garde le maximum trouvé pour
   chaque commandant dans `captures/corbeaux_bonus.json`. Capture du 18/11 : 299 / 926 et 329 / 1041 soldats par flanc / au centre.
 - S'il manque des soldats ou un engin pour la vague 1 : pas d'attaque, nouvel essai au retour d'un commandant ou 5 min plus tard.
+- Forteresse ouverte, ou qui s'ouvre dans moins de 4 s, avec un commandant pour elle (27/12) : elle passe d'abord, comme pour les autres
+  événements. Avant, elle attendait la fin du passage (4 s par commandant des Corbeaux).
 - Arrêt : après N attaques (0 = pas de limite), une fois les dernières arrivées.
 - Journal : `captures/journal_corbeaux.txt`.
 

@@ -359,7 +359,8 @@ class ModuleMontee(tours.ModuleTours):
         return set(self.cfg["commandants"]) - self.partage.gardes_de("FORTERESSES")
 
     def _autre_urgent(self):
-        return any(self.partage.urgent(nom) for nom in list(self.partage.urgences) if nom != self.NOM_MODULE)
+        return (any(self.partage.urgent(nom) for nom in list(self.partage.urgences) if nom != self.NOM_MODULE)
+                or self.partage.place_a_laisser(self.NOM_MODULE, self.horloge(), tous=True))      # 27/12 : forteresse qui s'ouvre
 
     def _prochaine_arrivee(self, t):
         a = [x["arrivee"] for x in self.vol if x["arrivee"] > t]

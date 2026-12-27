@@ -69,7 +69,8 @@ RUBRIQUE = "lanceur"
 VERIF_SESSION = 10                      # secondes max entre deux verifications que la connexion est vivante (30/11 : 30 -> 10 s,
                                         # pour voir vite une coupure de connexion)
 PRIORITE_DEFAUT = 50                    # module sans LANCEUR_PRIORITE (plus petit = plus prioritaire)
-URGENCE_SANS_EFFET = 30                 # un module appele en urgence qui n'attaque pas : urgence ignoree pendant 30 s
+URGENCE_SANS_EFFET = (1, 3, 10, 30)     # s : un module appele en urgence qui n'attaque pas : urgence ignoree 1 s, puis de plus en plus (27/12 :
+                                        # 30 s des la 1re fois ; une forteresse refusee en faisait attendre une autre, deja ouverte)
 PAUSE_MAX_ARRET = 2                     # avec l'interface : arret demande vu en 2 s au plus
 FICHIER_CONSOLE = os.path.join(tours.DOSSIER_CAPTURES, "journal_bot.txt")    # tout ce que le lanceur affiche (lu par l'interface)
 FICHIER_ETAT = os.path.join(tours.DOSSIER_CAPTURES, "bot_etat.json")         # en marche ? modules, attaques (lu par l'interface)
@@ -238,6 +239,7 @@ class Entree:
         self.arrete = None          # raison de l'arret de ce module
         self.arrete_t = None        # heure de cet arret (relance apres une coupure : un module arrete avant n'est pas relance)
         self.urgence_ignoree_jusqua = float("-inf")
+        self.sans_effet = 0         # 27/12 : passages urgents de suite sans aucune attaque
         self.lents = 0              # reponses trop lentes de Chrome de suite (voir ordonnancer)
         self.tenace = bool(getattr(module, "JAMAIS_ARRETE", False))     # 26/12 : defense : aucune erreur ne l'arrete
         self.erreurs = {}           # texte d'une erreur imprevue -> heure ou elle a ete ecrite
@@ -281,6 +283,12 @@ class Entree:
     def occupe_bientot(self, t):
         f = getattr(self.module, "occupe_bientot", None)
         return f is not None and t >= self.repos_jusqua and bool(self.demander(f, False))
+
+
+def retenu(e):
+    """27/12 : une forteresse s'ouvre avant la fin d'une etape de ce module (DUREE_ETAPE) et son commandant est la : il passe juste apres."""
+    f = getattr(getattr(e.module, "partage", None), "depart_bientot", None)
+    return f is not None and bool(e.demander(lambda: f(getattr(e.module, "NOM_MODULE", None)), False))
 
 
 def sortie_prefixee(etiquette, sortie=print):
@@ -720,9 +728,11 @@ async def ordonnancer(entrees, horloge=time.time, dormir=asyncio.sleep, vivante=
                 await dormir(min(2.0, max(0.2, min(x.prochain for x in actives) - t)))
                 continue
             prets = gardes
+        retenus = [x for x in prets if retenu(x)]
+        prets = [x for x in prets if x not in retenus]
         if not prets:
-            prochain = min((x.prochain for x in possibles), default=t + REGARD_PAUSE)
-            sommeil = min(prochain - t, VERIF_SESSION if arret is None else PAUSE_MAX_ARRET)
+            prochain = min((x.prochain for x in possibles if x not in retenus), default=t + REGARD_PAUSE)
+            sommeil = min([prochain - t, VERIF_SESSION if arret is None else PAUSE_MAX_ARRET] + [0.5] * bool(retenus))
             if pause is not None:
                 sommeil = max(0.0, min(sommeil, REGARD_PAUSE))       # clics du joueur vus vite
             if fin is not None:
@@ -801,8 +811,11 @@ async def ordonnancer(entrees, horloge=time.time, dormir=asyncio.sleep, vivante=
                 sortie("Les autres modules continuent : %s." % ", ".join(restants))
             continue
         e.prochain = horloge() + max(0.0, attente or 0.0)
-        if en_urgence and e.module.nb_attaques == avant:
-            e.urgence_ignoree_jusqua = horloge() + URGENCE_SANS_EFFET      # securite : pas de boucle sans fin sur une fausse urgence
+        if e.module.nb_attaques != avant:
+            e.sans_effet = 0
+        elif en_urgence:                                 # securite : pas de boucle sans fin sur une fausse urgence
+            e.urgence_ignoree_jusqua = horloge() + URGENCE_SANS_EFFET[min(e.sans_effet, len(URGENCE_SANS_EFFET) - 1)]
+            e.sans_effet += 1
         if pause is not None and pause.active:
             try:
                 await pause.apres_passage(e)              # defense / Khan : le chateau du jeu est rouvert si besoin
@@ -960,6 +973,7 @@ async def demarrer(jeu, prets, args, sortie=print, lire=None):
             partage.relectures[m.LANCEUR_CLE] = module.relecture_demarrage      # 23/12 : les tours attaquent entre deux morceaux
         if getattr(module, "prochain_envoi", None) is not None:
             partage.departs[m.LANCEUR_CLE] = module.prochain_envoi      # 27/12 : aucune tour envoyee juste avant une forteresse
+        partage.etapes[m.LANCEUR_CLE] = getattr(module, "DUREE_ETAPE", tours.ETAPE)
     if not entrees:
         raise ArretModule("Aucun module n'a pu demarrer (voir les messages ci-dessus) : arret.")
     par_cle = {getattr(e.module, "NOM_MODULE", None): e for e in entrees}

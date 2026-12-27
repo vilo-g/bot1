@@ -57,8 +57,8 @@ ZONES_LECTURE_PAR_PASSAGE = 16        # 1re lecture de la carte par morceaux de 
 LECTURE_PAR_MORCEAUX = True           # False : la 1re lecture est faite en entier au demarrage, avant toute attaque (ancien mode)
 PAUSE_LECTURE = 0.3                   # pause entre deux morceaux : les autres modules (tours) passent entre deux
 ESSAIS_PAR_COMMANDANT = 8             # forteresses essayees au plus pour un commandant et un passage
-GARDER_REFUSEE = 5                    # 27/12 : s de refus (code 95) pendant lesquelles les tours laissent encore la place a une forteresse
-OUVERTURE_PROCHE = 2                  # 27/12 : s avant une attaque : les minuteurs sont relus apres elle, pas avant
+GARDER_REFUSEE = 10                   # 27/12 : s de refus (code 95) pendant lesquelles les tours laissent encore la place a une forteresse
+OUVERTURE_PROCHE = 4                  # 27/12 : s avant une attaque : les minuteurs sont relus apres elle, pas avant
 CARTE_DEFAUT = object()               # "utiliser FICHIER_CARTE" (None = ne rien memoriser, pour les tests)
 ESSAIS_ZONE = 3                       # une zone sans reponse est retentee a 3 lectures de suite, puis a 3 relectures, puis laissee...
 OUBLI_ABANDON = 3600                  # ... pendant 1 h (26/12 ; avant : jusqu'au prochain lancement)
@@ -796,10 +796,9 @@ class ModuleForteresses(tours.ModuleTours):
             carres = [c for c in carres if c not in laissees and (c in rates or any(dans_carre(c, x, y) for (x, y) in connues))]
         vues, echecs, raisons, prochain = {}, [], {}, 0.25
 
-        def noter(fs):
-            t = self.horloge()
+        def noter(c, fs):
             for (x, y, niv, minu) in fs:
-                vues[(x, y)] = (niv, minu, t)
+                vues[(x, y)] = (niv, minu, self._heure_ouverture((kid, x, y), c, minu) - minu)
 
         for i in range(0, len(carres), PAR_LOT):
             lu = await self._lire_carres(kid, carres[i:i + PAR_LOT])
@@ -808,7 +807,7 @@ class ModuleForteresses(tours.ModuleTours):
                     echecs.append(c)
                     raisons[c] = self.raisons.get(c, "?")
                 else:
-                    noter(fs)
+                    noter(c, fs)
             fait = min(i + PAR_LOT, len(carres))
             if complet and len(carres) >= 40 and fait / len(carres) >= prochain and fait < len(carres):
                 self._noter("   ... %d %% de la carte du royaume %d (%s) lue, %d forteresse(s) trouvee(s)."
@@ -825,7 +824,7 @@ class ModuleForteresses(tours.ModuleTours):
                     encore.append(c)
                     raisons[c] = self.raisons.get(c, "?")
                 else:
-                    noter(fs)
+                    noter(c, fs)
             echecs = encore
         return vues, echecs, len(carres), raisons
 
@@ -1126,6 +1125,8 @@ class ModuleForteresses(tours.ModuleTours):
         reponse est remise a la fin (ESSAIS_ZONE essais en tout). Royaume termine : carte memorisee (voir _finir_lecture)."""
         faites = 0
         while faites < (nb or ZONES_LECTURE_PAR_PASSAGE) and not self.carte_muette():
+            if faites and nb is None and self._attaque_proche():
+                break                                    # 27/12 : l'attaque d'abord, la suite au passage suivant
             actifs = set(self._royaumes_carte())
             prets = [k for k, st in self._lecture.items() if k in actifs and st["zones"]]
             if not prets:
@@ -1153,13 +1154,12 @@ class ModuleForteresses(tours.ModuleTours):
                         st["echecs"].append(c)
                     continue
                 st["faites"] += 1
-                lu = self.horloge()
                 for (x, y, niv, minu) in fs:
                     st["vues"][(x, y)] = niv
                     self.carte.setdefault(kid, {})[(x, y)] = niv
-                    self.fins.setdefault(kid, {})[(x, y)] = lu + minu
+                    fin = self.fins.setdefault(kid, {})[(x, y)] = self._heure_ouverture((kid, x, y), c, minu)
                     if dans_portee(portee, src["x"], src["y"], x, y):
-                        self.fort[(kid, x, y)] = {"niveau": niv, "dispo": lu + minu}
+                        self.fort[(kid, x, y)] = {"niveau": niv, "dispo": fin}
             part = (st["faites"] + len(st["echecs"])) / st["total"] if st["total"] else 1
             if st["total"] >= 40 and part >= st["prochain"] and st["zones"]:
                 quoi = ("de la bande de %s a %s cases" % (texte_portee(st["depuis"]), texte_portee(portee)) if st.get("depuis")
@@ -1268,6 +1268,8 @@ class ModuleForteresses(tours.ModuleTours):
             self.releve_t = t
         faites = 0
         while self._a_relire and faites < ZONES_PAR_PASSAGE and not self.carte_muette():
+            if faites and self._attaque_proche():
+                break                                    # 27/12 : l'attaque d'abord, la suite au passage suivant
             kid = self._a_relire[0][0]
             lot = []
             while self._a_relire and self._a_relire[0][0] == kid and len(lot) < min(PAR_LOT, ZONES_PAR_PASSAGE - faites):
@@ -1316,18 +1318,26 @@ class ModuleForteresses(tours.ModuleTours):
         rates.pop(c, None)
         self._appliquer_zone(kid, c, fs)
 
+    def _heure_ouverture(self, cle, zone, minu):
+        """27/12 : heure d'ouverture d'une forteresse, sa zone vient d'etre lue. Le minuteur est en secondes entieres et la reponse peut
+        tarder : tant que les lectures vont ensemble, la plus tot est la bonne (avant : la derniere, jusqu'a 6 s trop tard)."""
+        demandee, recue = self.lues_a.get(zone) or (self.horloge(),) * 2
+        fin, connue = self._heure_lecture(zone) + minu, self.fort.get(cle, {}).get("dispo")
+        if connue is None or minu and abs(fin - connue) > 1.5 + recue - demandee:
+            return fin                                   # pas encore connue, ou nouveau delai (battue depuis)
+        return connue if recue - demandee > tours.REPONSE_NORMALE and minu else min(fin, connue)
+
     def _appliquer_zone(self, kid, c, fs):
         """Zone relue : minuteurs a jour ; une forteresse connue qui n'y est plus libre (prise par un joueur) est retiree."""
-        lu = self.horloge()
         src, portee = self.sources[kid], self._portee(kid)
         libres = set()
         fins = self.fins.setdefault(kid, {})
         for (x, y, niv, minu) in fs:
             libres.add((x, y))
             self.carte.setdefault(kid, {})[(x, y)] = niv
-            fins[(x, y)] = lu + minu
+            fins[(x, y)] = self._heure_ouverture((kid, x, y), c, minu)
             if dans_portee(portee, src["x"], src["y"], x, y):
-                self.fort[(kid, x, y)] = {"niveau": niv, "dispo": lu + minu}
+                self.fort[(kid, x, y)] = {"niveau": niv, "dispo": fins[(x, y)]}
         for k in [k for k in self.fort if k[0] == kid and dans_carre(c, k[1], k[2]) and (k[1], k[2]) not in libres]:
             del self.fort[k]                         # plus libre (proprietaire) : on ne la propose plus
         for p in [p for p in fins if dans_carre(c, p[0], p[1]) and p not in libres]:
@@ -1421,6 +1431,13 @@ class ModuleForteresses(tours.ModuleTours):
              if k[0] in actifs and t - self.pas_prete.get(k, t) <= GARDER_REFUSEE)
         return min((x for x in d if x > 0), default=None)      # 0 : c'est deja une urgence
 
+    def _attaque_proche(self):
+        """27/12 : forteresse ouverte, ou qui s'ouvre dans OUVERTURE_PROCHE s, avec un commandant au chateau : la carte est lue apres."""
+        if self._envoi_en_pause() or self.partage.limite_atteinte():
+            return False
+        reste = self.prochain_envoi()
+        return reste is not None and reste <= OUVERTURE_PROCHE or bool(self._libres() and self._candidats())
+
     def _prochaine(self):
         """Secondes avant la prochaine forteresse attaquable (d'apres les minuteurs lus), ou None."""
         t = self.horloge()
@@ -1502,8 +1519,7 @@ class ModuleForteresses(tours.ModuleTours):
             await self._rafraichir()                 # demarrage : minuteurs des positions memorisees d'abord (quelques secondes)
         elif self._lecture_en_cours():
             await self._lire_morceau()               # 1re lecture : quelques zones, puis on attaque ce qui a ete trouve
-        elif (self._candidats() and not self._envoi_en_pause()
-              or (self.prochain_envoi() or OUVERTURE_PROCHE + 1) <= OUVERTURE_PROCHE):
+        elif self._attaque_proche():
             apres = True                             # 27/12 : l'attaque d'abord (avant, elle attendait 1 a 2 s cette relecture)
         else:
             await self._rafraichir()                 # minuteurs : quelques zones par passage seulement
@@ -1537,6 +1553,7 @@ class ModuleForteresses(tours.ModuleTours):
         par_royaume = ", ".join("%s %d" % (ROYAUMES[k], sum(1 for c in cands if c[1] == k)) for k in sorted({c[1] for c in cands}))
         self._attente_msg("forteresses-%s" % par_royaume, "%d forteresse(s) attaquable(s) (%s), %d commandant(s) pret(s)."
                           % (len(cands), par_royaume, len(libres)))
+        essayees = set()
         for pos in libres:
             if self.partage.en_pause(self.NOM_MODULE) or self.partage.limite_atteinte():
                 return 1                              # 04/12 : le joueur joue dans la fenetre du jeu : la suite apres la pause
@@ -1549,6 +1566,7 @@ class ModuleForteresses(tours.ModuleTours):
                 if cand is None:
                     break
                 cands.remove(cand)
+                essayees.add((cand[1], cand[2][1], cand[2][2]))
                 ok = await self.attaquer(pos, cand[2], cand[1])
                 if ok or pos in self.absents:
                     break
@@ -1556,15 +1574,15 @@ class ModuleForteresses(tours.ModuleTours):
                 return 0
         if self._lecture_en_cours() or self.relecture_demarrage():
             return PAUSE_LECTURE
-        if apres:
+        if apres and not self._attaque_proche():
             await self._rafraichir()
-        t = self.horloge()                               # 27/12 : ouverte a l'instant mais encore refusee : vraiment un essai par seconde
-        if any(0 < self.engagees.get(k, 0) - t <= tours.ESSAI_RAPIDE for k in self.pas_prete):
-            return 1
         if not self._libres():
             return self._prochain_depart(5)
-        proch = self._prochaine()                        # 27/12 : la suivante s'ouvre dans 2 s : dans 2 s, pas dans 5
-        return 5 if proch is None or proch <= 0 else min(5, max(tours.ENTRE_PASSAGES, proch))      # (0 : essai rate, pas en boucle)
+        if len(essayees) < ESSAIS_PAR_COMMANDANT and any((c[1], c[2][1], c[2][2]) not in essayees for c in self._candidats()):
+            return 0.2                                   # 27/12 : une autre s'est ouverte pendant ce passage : tout de suite, pas dans 5 s
+        t, proch = self.horloge(), self._prochaine()     # 27/12 : la suivante s'ouvre dans 2 s : dans 2 s, pas dans 5
+        essais = [self.engagees.get(k, 0) - t for k in self.pas_prete]      # ouverte a l'instant mais encore refusee : un essai par seconde
+        return max(0.2, min([5] + [a for a in essais + [proch or 0] if a > 0]))      # (0 : essai rate, pas en boucle)
 
 
 # ============================================================================== lancement
