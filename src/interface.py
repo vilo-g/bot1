@@ -1241,10 +1241,12 @@ NOMS_CAMPS = {"nomades": ("Nomades", NOMS_ENGINS_NOMADES, "tablettes"), "samoura
               "khan": ("Khan", NOMS_ENGINS_NOMADES, "tablettes")}
 
 
-# noms du jeu (fichier de langue francais, lu le 18/11) ; seulement les engins qui ont une image (choix du joueur, 18/11)
+# noms du jeu (fichier de langue francais, lu le 18/11 et le 27/12)
 NOMS_ENGINS_CORBEAUX = {154: "Bélier royal", 648: "Bélier lourd", 611: "Bélier", 156: "Échelle royale", 649: "Beffroi",
                         614: "Échelle de siège", 158: "Pont royal", 650: "Pierres", 160: "Bouclier royal", 651: "Mur de boucliers",
-                        620: "Mantelet", 256: "Tour de gloire"}
+                        620: "Mantelet", 256: "Tour de gloire", 155: "Bélier du roi", 157: "Échelle du roi", 159: "Pont du roi",
+                        161: "Bouclier du roi", 770: "Bélier des envahisseurs", 771: "Échelle des envahisseurs",
+                        772: "Pont des envahisseurs", 773: "Masque des envahisseurs"}
 NOMS_BANNIERES_CORBEAUX = {660: "Bannière", 661: "Oriflamme de guerre", 77: "Bannière du héros", 24: "Bannière du triomphe",
                            774: "Bannière des envahisseurs", 734: "Étendard à queue de cheval", 152: "Bannière royale",
                            153: "Bannière du roi", 239: "Bannière du baron", 240: "Bannière de l'empereur",

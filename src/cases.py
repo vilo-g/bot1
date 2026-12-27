@@ -22,7 +22,7 @@ NOMBRE_MAX = 100000
 # Engins permis contre une tour ou une forteresse, dans tous les royaumes (items.json : canBeUsedToAttackNPC, allowedToAttack)
 ENGINS_TOURS = (614, 649, 611, 648, 620, 635, 651, 650, 256)
 # beliers : la porte est au centre (items.json, slotTypes sans la case des flancs)
-BELIERS = frozenset((611, 648, 154, 738, 141, 167, 25, 170))
+BELIERS = frozenset((611, 648, 154, 155, 770, 738, 141, 167, 25, 170))
 # tour de gloire : un seul choix (256), 11 niveaux (256 a 266) ; le jeu en limite le nombre par vague, tous cotes confondus
 NIVEAUX_ENGIN = {256: tuple(range(266, 255, -1))}
 LIMITE_VAGUE = {255 + n: 19 + n for n in range(1, 12)}

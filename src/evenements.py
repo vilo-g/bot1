@@ -1078,15 +1078,19 @@ NB_CAMPS_CORBEAUX = 10         # camps presents en meme temps : une fois tous co
 VAGUES_ENGINS_MAX = 3         # 18/11 : 1 a 3 vagues d'engins, chacune avec ses engins
 # Engins des vagues d'engins : identifiant -> (nom du jeu, famille, effet, gloire en %). Noms : fichier de langue francais du jeu
 # (lu le 18/11, cle "<type>_name") ; effets, gloire et limite par vague : items.json (gateBonus, wallBonus, moatBonus,
-# defRangeBonus, fameBonus, amountPerWave). Pas de belier sur un flanc (slotTypes du jeu). 18/11 : seulement les engins dont le
-# joueur a donne l'image ; les autres (engins des envahisseurs, premium, mantelet en fonte) sont remplaces (REMPLACES_CORBEAUX).
+# defRangeBonus, fameBonus, amountPerWave). Pas de belier sur un flanc (slotTypes du jeu). 18/11 : les engins premium et le
+# mantelet en fonte sont remplaces (REMPLACES_CORBEAUX). 27/12 : engins du roi et des envahisseurs ajoutes (demande du joueur).
 ENGINS_CORBEAUX = {
-    154: ("belier royal", "beliers", "porte -20 %", 6), 648: ("belier lourd", "beliers", "porte -20 %", 0),
+    155: ("belier du roi", "beliers", "porte -20 %", 8), 154: ("belier royal", "beliers", "porte -20 %", 6),
+    770: ("belier des envahisseurs", "beliers", "porte -25 %", 0), 648: ("belier lourd", "beliers", "porte -20 %", 0),
     611: ("belier", "beliers", "porte -10 %", 0),
-    156: ("echelle royale", "echelles", "mur -20 %", 6), 649: ("beffroi", "echelles", "mur -20 %", 0),
+    157: ("echelle du roi", "echelles", "mur -20 %", 8), 156: ("echelle royale", "echelles", "mur -20 %", 6),
+    771: ("echelle des envahisseurs", "echelles", "mur -25 %", 0), 649: ("beffroi", "echelles", "mur -20 %", 0),
     614: ("echelle de siege", "echelles", "mur -10 %", 0),
-    158: ("pont royal", "ponts", "douves -15 %", 6), 650: ("pierres", "ponts", "douves -15 %", 0),
-    160: ("bouclier royal", "boucliers", "tirs -15 %", 6), 651: ("mur de boucliers", "boucliers", "tirs -15 %", 0),
+    159: ("pont du roi", "ponts", "douves -15 %", 8), 158: ("pont royal", "ponts", "douves -15 %", 6),
+    772: ("pont des envahisseurs", "ponts", "douves -20 %", 0), 650: ("pierres", "ponts", "douves -15 %", 0),
+    161: ("bouclier du roi", "boucliers", "tirs -15 %", 8), 160: ("bouclier royal", "boucliers", "tirs -15 %", 6),
+    773: ("masque des envahisseurs", "boucliers", "tirs -20 %", 0), 651: ("mur de boucliers", "boucliers", "tirs -15 %", 0),
     620: ("mantelet", "boucliers", "tirs -5 %", 0),
     256: ("tour de gloire", "tours", "tirs -30 %", 3)}
 # Tour de gloire (SceatFameShield) : 11 niveaux, identifiants 256 a 266 (tirs -20 a -30 %, gloire +1 a +3 %). Un seul choix
@@ -1098,7 +1102,7 @@ NIVEAUX_TOUR_GLOIRE = tuple(sorted(TOURS_GLOIRE, reverse=True))   # du plus haut
 LIMITE_NIVEAU = {w: 19 + n for w, n in TOURS_GLOIRE.items()}      # au plus N de ce niveau par vague
 LIMITE_PAR_VAGUE = {TOUR_GLOIRE: max(LIMITE_NIVEAU.values())}
 # anciens choix (avant le 18/11 a 11 h) -> engin garde de la meme famille
-REMPLACES_CORBEAUX = {770: 648, 641: 648, 771: 649, 640: 649, 772: 650, 642: 650, 617: 650, 773: 651, 635: 651,
+REMPLACES_CORBEAUX = {641: 648, 640: 649, 642: 650, 617: 650, 635: 651,
                       **{w: TOUR_GLOIRE for w in TOURS_GLOIRE if w != TOUR_GLOIRE}}
 ENGINS_CORBEAUX_FLANC = {w: v for w, v in ENGINS_CORBEAUX.items() if v[1] != "beliers"}
 # bannieres de gloire (items.json, fameBonus) : identifiant -> bonus de gloire

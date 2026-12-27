@@ -70,13 +70,15 @@ page : voir « Châteaux de départ » dans `docs/module-tours.md`. Les soldats 
   engins de la vague 1. Les vagues suivantes sont remplies des bannières de gloire cochées (les plus fortes ou les plus faibles
   d'abord), 50 par côté. Soldats des vagues d'engins et des vagues de bannières au choix. Dans `config.json`, `"engins"` est la
   liste des grilles, une par vague d'engins (l'ancien format, une seule grille, vaut pour toutes les vagues d'engins).
-- Engins proposés (noms du fichier de langue français du jeu, effets d'items.json, lus le 18/11 ; seulement ceux qui ont une
-  image) — porte : Bélier royal (154, gloire +6 %), Bélier lourd (648), Bélier (611) ; mur : Échelle royale (156, +6 %),
+- Engins proposés (noms du fichier de langue français du jeu, effets d'items.json, lus le 18/11 et le 27/12) — du roi (gloire
+  +8 %, même force que les royaux) : Bélier 155, Échelle 157, Pont 159, Bouclier 161 ; des envahisseurs (sans gloire, seulement
+  contre les camps de cet événement) : Bélier 770 (porte -25 %), Échelle 771 (mur -25 %), Pont 772 (douves -20 %), Masque 773
+  (tirs -20 %) ; porte : Bélier royal (154, gloire +6 %), Bélier lourd (648), Bélier (611) ; mur : Échelle royale (156, +6 %),
   Beffroi (649), Échelle de siège (614) ; douves : Pont royal (158, +6 %), Pierres (650) ; tirs : Bouclier royal (160, +6 %),
   Mur de boucliers (651), Mantelet (620) ; Tour de gloire (256) : un seul choix, le bot prend le niveau le plus haut qui a assez
   de stock (niveaux 1 à 11 = 256 à 266 : tirs -20 à -30 %, gloire +1 à +3 %), une case comme les autres engins, 30 au plus par
   vague tous côtés confondus (le jeu limite chaque niveau à 20 à 30 par vague). Un ancien réglage avec un engin retiré est
-  repris avec celui de sa famille (envahisseurs / premium → Bélier lourd, Beffroi, Pierres ; Mantelet en fonte → Mur de
+  repris avec celui de sa famille (premium → Bélier lourd, Beffroi, Pierres ; Mantelet en fonte → Mur de
   boucliers). Bannières : Bannière (+1 %) … Étendard du roi suprême (+13 %).
 - Cour (ligne ★, 19/11) : remplie au maximum à chaque attaque (interrupteur, coché par défaut), avec les soldats qui restent
   après les vagues (ceux des vagues d'engins d'abord, plusieurs types si besoin, 8 cases). Places : formule du jeu
@@ -137,5 +139,5 @@ Messages du jeu (captures du 16/11) : `dfc` (lecture de la défense), `dfw` (mur
 `lta` (déclenchement), `rpr` (rage), `sce` `KM` / `KT` (médailles / tablettes).
 
 Engins (noms de l'armurier dans les données du jeu) : Meurtrière 110 (icône vue dans l'écran de défense), Archère cruciforme 624
-(Arrow slit), Mâchicoulis 627 (Machicolation), Rochers 637 (Defense rocks), Herse renforcée 622 (Portcullis), Porte nomade
+(Arrow slit), Mâchicoulis 627 (Machicolation), Mâchicoulis de nomades 109 (mur +50 %, médailles ×3), Rochers 637 (Defense rocks), Herse renforcée 622 (Portcullis), Porte nomade
 renforcée 111, Porte du château renforcée 626 (Castle gate reinforcement), Douves enflammées 625 (Fire moat), Douves infernales 112.

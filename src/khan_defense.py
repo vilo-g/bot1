@@ -70,6 +70,7 @@ ENGINS_DEFENSE = {
     110: ("Meurtrière", "mur", "distance +70 %, médailles ×3"),          # icone vue dans l'ecran de defense du joueur (16/11)
     624: ("Archère cruciforme", "mur", "distance +70 %, rubis"),          # armurier : "Arrow slit"
     627: ("Mâchicoulis", "mur", "mur +50 %, rubis"),                     # armurier : "Machicolation"
+    109: ("Mâchicoulis de nomades", "mur", "mur +50 %, médailles ×3"),
     637: ("Rochers", "mur", "mur +25 %, pièces"),                        # armurier : "Defense rocks"
     622: ("Herse renforcée", "porte", "porte +75 %, rubis"),              # armurier : "Portcullis"
     111: ("Porte nomade renforcée", "porte", "porte +75 %, médailles ×3"),

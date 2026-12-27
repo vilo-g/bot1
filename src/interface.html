@@ -3404,7 +3404,7 @@ function enginsDef(genre){
 function choixEnginDef(p, genre, M, opts={}){
   return choixEngin(p, [p], enginsDef(genre), () => changer(M), Object.assign({bonus: e => e[2], defaut: "", large: true}, opts));
 }
-const COURTS_DEF = {110:"Meurtrière", 624:"Archère", 627:"Mâchi-coulis", 637:"Rochers", 622:"Herse", 111:"Porte nomade", 626:"Porte", 625:"Douves enfl.", 112:"Douves inf.", 108:"Malle"};
+const COURTS_DEF = {110:"Meurtrière", 624:"Archère", 627:"Mâchi-coulis", 109:"Mâchi. nomade", 637:"Rochers", 622:"Herse", 111:"Porte nomade", 626:"Porte", 625:"Douves enfl.", 112:"Douves inf.", 108:"Malle"};
 function tuileDef(p, genre, M, opts={}){
   // une case comme dans l'écran de défense du jeu : l'image de l'engin, la quantité en bas à droite ; clic = choisir / régler
   const liste = (((serveur && serveur.evenements) || {}).defense_engins || []).filter(e => e[2] === genre);
