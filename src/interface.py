@@ -54,7 +54,9 @@ PORT = 8770
 DOSSIER_IMAGES = os.path.join(ICI, "images")
 NOMS_UNITES = {215: "Vierge à bouclier", 2069: "Guerrier à arc court relique", 2029: "Guerrier à hache relique",
                6: "Frondeur vétéran", 35: "Lanceur de kunai renégat",
-               10: "Horreur mortelle vétéran", 9: "Horreur démoniaque vétéran"}     # noms avec accents pour la page
+               10: "Horreur mortelle vétéran", 9: "Horreur démoniaque vétéran", 545: "Gardien écaille-lige",
+               556: "Tireur de la dure écaille", 523: "Archer ailé de verre", 484: "Pisteuse esseulée", 277: "Loup féroce",
+               753: "Tueur de démons"}     # noms avec accents pour la page
 VERSION = "2026-12-26-cases1"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
 ETAT_PERIME = 30            # secondes : sans nouvelle du bot depuis plus longtemps, on le considere arrete
 JOURNAUX = {"bot": lambda: bot.FICHIER_CONSOLE, "tours": lambda: tours.FICHIER_JOURNAL,
@@ -128,13 +130,13 @@ def _nom_chateau(cle):
     return "avant-poste " + cle[2:] if cle.startswith("ap") else tours.ROYAUMES[int(cle)]
 
 
-def _grille_cases(g, nom, erreurs, engins):
+def _grille_cases(g, nom, erreurs, engins, soldats=tours.IDS_UNITES_TOURS):
     """Attaque case par case de la page (26/12) -> grille valide (cases.valide) : cases vides ignorées, quantité vide ou 0 = au maximum."""
     g = g if isinstance(g, dict) else {}
     noms = {"L": "flanc gauche", "M": "centre", "R": "flanc droit"}
     vagues = (list(g["vagues"]) if isinstance(g.get("vagues"), list) else [])[:cases.VAGUES]
     res = {"vagues": [], "suite": True, "secours": [w for w in (g.get("secours") if isinstance(g.get("secours"), list) else []) if w][:1]}
-    if any(w not in tours.IDS_UNITES_TOURS for w in res["secours"]):
+    if any(w not in soldats for w in res["secours"]):
         erreurs.append("%s : soldat de secours inconnu." % nom)
     for i in range(cases.VAGUES):
         v = vagues[i] if i < len(vagues) and isinstance(vagues[i], dict) else {}
@@ -142,7 +144,7 @@ def _grille_cases(g, nom, erreurs, engins):
         for c in "LMR":
             s, ou = v.get(c) if isinstance(v.get(c), dict) else {}, "%s, vague %d, %s" % (nom, i + 1, noms[c])
             w[c] = {}
-            for genre, permis in (("U", tours.IDS_UNITES_TOURS), ("T", engins)):
+            for genre, permis in (("U", soldats), ("T", engins)):
                 l = [p for p in (s.get(genre) if isinstance(s.get(genre), list) else []) if isinstance(p, list) and len(p) == 2 and p[0]]
                 if len(l) > combat.NB_CASES[(c, genre)] or any(p[0] not in permis or genre == "T" and c != "M" and p[0] in cases.BELIERS for p in l):
                     erreurs.append("%s : ce choix ne va pas ici." % ou)
@@ -156,7 +158,7 @@ def _grille_cases(g, nom, erreurs, engins):
     return res
 
 
-def _reglages_communs(src, nom, erreurs, b, engins=cases.ENGINS_TOURS):
+def _reglages_communs(src, nom, erreurs, b, engins=cases.ENGINS_TOURS, soldats=tours.IDS_UNITES_TOURS):
     """mode, presets, cotes ou grille case par case, cheval (+ distance des plumes) : communs aux modules. Les réglages valides de l'autre
     mode restent gardés (rien n'est perdu quand on change de mode)."""
     mode = src.get("mode")
@@ -166,11 +168,11 @@ def _reglages_communs(src, nom, erreurs, b, engins=cases.ENGINS_TOURS):
     b["mode"] = mode
     if mode != cases.MODE and src.get("grille"):
         perdu = []
-        g = _grille_cases(src["grille"], nom, perdu, engins)
+        g = _grille_cases(src["grille"], nom, perdu, engins, soldats)
         if not perdu:
             b["grille"] = g
     if mode == cases.MODE:
-        b["grille"] = _grille_cases(src.get("grille"), nom, erreurs, engins)
+        b["grille"] = _grille_cases(src.get("grille"), nom, erreurs, engins, soldats)
         if combat.normaliser_cotes(src.get("cotes")):
             b["cotes"] = combat.normaliser_cotes(src["cotes"])
     elif mode == "auto":
@@ -392,7 +394,7 @@ def normaliser_forteresses(data, ancienne=None, autres=None):
         src = (data.get("reglages") or {}).get(str(k)) or {}
         nom = "Royaume %s" % tours.ROYAUMES[k]
         b = {"echelles": False, "soldat": "rapide"}
-        _reglages_communs(src, nom, erreurs, b)
+        _reglages_communs(src, nom, erreurs, b, soldats=tours.IDS_UNITES_FORTERESSES)
         d = _entier(src.get("distance_max"), "%s, distance maximale" % nom, 1, 500, erreurs)
         if d is not None:
             b["distance_max"] = d
@@ -1670,10 +1672,14 @@ def tout_etat():
                          "incompatibles": list(getattr(m, "LANCEUR_INCOMPATIBLES", ()))} for m in bot.a_choisir()],
             "royaumes": {str(k): v for k, v in tours.ROYAUMES.items()}, "soldat_tours": tours.ID_SOLDAT,
             "reserve_max_secondes": forteresses.RESERVE_MAX_SECONDES, "compte": coffre.etat(), "version": VERSION,
-            "unites_tours": [{"id": u[0], "nom": NOMS_UNITES.get(u[0], u[1]), "type": u[2].replace("corps a corps", "corps à corps"),
-                              "vitesse": u[3], "attaque": u[4], "niveaux": len(tours.niveaux_unite(u[0])) - 1 if u[0] in tours.NIVEAUX_UNITES else None,
-                              "image": "images/unites/%d.png" % u[0] if os.path.exists(os.path.join(DOSSIER_IMAGES, "unites", "%d.png" % u[0])) else None}
-                             for u in tours.UNITES_TOURS], "nb_soldats_max": tours.NB_SOLDATS_MAX}
+            "unites_tours": [_unite(u) for u in tours.UNITES_TOURS], "unites_rapides": [_unite(u) for u in tours.UNITES_RAPIDES],
+            "nb_soldats_max": tours.NB_SOLDATS_MAX}
+
+
+def _unite(u):
+    """Soldat de tours.UNITES_TOURS ou UNITES_RAPIDES pour la page."""
+    return {"id": u[0], "nom": NOMS_UNITES.get(u[0], u[1]), "type": u[2].replace("corps a corps", "corps à corps"), "vitesse": u[3], "attaque": u[4],
+            "niveaux": len(tours.niveaux_unite(u[0])) - 1 if u[0] in tours.NIVEAUX_UNITES else None, "image": _image("unites", u[0])}
 
 
 # ============================================================================== enregistrement des reglages

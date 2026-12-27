@@ -373,7 +373,7 @@ def reglages_valides(b):
     try:
         if b["mode"] not in ("auto", "presets", cases.MODE) or b["distance_max"] <= 0:
             return False
-        if b["mode"] == cases.MODE and not cases.valide(b.get("grille"), tours.IDS_UNITES_TOURS, cases.ENGINS_TOURS):
+        if b["mode"] == cases.MODE and not cases.valide(b.get("grille"), tours.IDS_UNITES_FORTERESSES, cases.ENGINS_TOURS):
             return False
         if b.get("par_direction") and not distances_valides(b.get("distances")):
             return False

@@ -96,6 +96,12 @@ ID_SOLDAT = 216                 # unite par defaut (Valkyrie pisteuse, du plus h
 UNITES_TOURS = (
     (216, "Valkyrie pisteuse", "distance", 34, 310),
     (215, "Vierge a bouclier", "corps a corps", 34, 325),
+    (545, "Gardien ecaille-lige", "corps a corps", 54, 500),          # 27/12 : ces 6 soldats, demande du joueur
+    (556, "Tireur de la dure ecaille", "distance", 54, 480),
+    (534, "Berserker souffle-flammes", "corps a corps", 40, 440),
+    (523, "Archer aile de verre", "distance", 40, 420),
+    (483, "Damoiselle perdue", "corps a corps", 34, 390),
+    (484, "Pisteuse esseulee", "distance", 34, 372),
     (2069, "Guerrier a arc court relique", "distance", 30, 200),
     (2029, "Guerrier a hache relique", "corps a corps", 30, 214),
     (6, "Frondeur veteran", "distance", 28, 139),
@@ -104,6 +110,13 @@ UNITES_TOURS = (
     (9, "Horreur demoniaque veteran", "corps a corps", 30, 200),
 )
 IDS_UNITES_TOURS = tuple(u[0] for u in UNITES_TOURS)
+# Soldats rapides (27/12) : proposes seulement aux forteresses, en case par case (le remplissage automatique les prend deja tout seul)
+UNITES_RAPIDES = (
+    (277, "Loup feroce", "corps a corps", 100, 97),
+    (753, "Tueur de demons", "corps a corps", 70, 178),
+    (754, "Assassin", "distance", 70, 152),
+)
+IDS_UNITES_FORTERESSES = tuple(u[0] for u in UNITES_RAPIDES) + IDS_UNITES_TOURS
 # Soldats a niveaux (demande du 17/11) : numeros de chaque niveau dans items.json (champ type), du PLUS HAUT au plus bas. Choisir
 # l'unite = l'attaque part avec le plus haut niveau en stock, completee par le niveau en dessous, etc. ; quand plus aucun niveau
 # n'est en stock, c'est comme pour les autres unites (unite suivante choisie, sinon cote incomplet).
@@ -112,7 +125,13 @@ NIVEAUX_UNITES = {
     215: (215, 204, 203, 202, 201, 200, 199, 198, 197, 196, 195),          # MeadShieldMaiden : niveau 10 ... 0
     2069: (2069, 2068, 2067, 2066, 2065, 2064, 2063, 2062, 2061, 2060, 149),   # RelicShortBow : niveau 10 ... 0
     2029: (2029, 2028, 2027, 2026, 2025, 2024, 2023, 2022, 2021, 2020, 148),   # RelicAxe : niveau 10 ... 0
+    545: tuple(range(545, 534, -1)),                                       # ScaleBoundGuardian : niveau 10 ... 0
+    556: (507,) + tuple(range(556, 545, -1)),                              # ScaleShardMarksman : niveau 11, 10 ... 0
+    534: tuple(range(534, 523, -1)),                                       # FlameBreathBerserker : niveau 10 ... 0
+    523: tuple(range(523, 512, -1)),                                       # GlassWingArcher : niveau 10 ... 0
 }
+# Meme soldat (meme nom dans le jeu) sous plusieurs numeros, sans niveau : du plus fort au plus faible, utilises de la meme facon.
+VERSIONS_UNITES = {483: (483, 502, 472), 484: (484, 503, 473), 277: (277, 49)}
 NB_SOLDATS_MAX = 4              # unites choisies au plus par royaume (2 au plus par flanc dans une vague, cases du jeu)
 ID_ECHELLE = 614                # echelle en bois (valide dans une attaque reelle)
 NB_ECHELLES = 10                # sur la 1re vague de chaque cote choisi
@@ -527,7 +546,7 @@ def soldats_de(b):
 
 def niveaux_unite(wid):
     """Numeros a utiliser pour une unite choisie : tous ses niveaux du plus haut au plus bas (soldat a niveaux), sinon elle seule."""
-    return NIVEAUX_UNITES.get(wid, (wid,))
+    return NIVEAUX_UNITES.get(wid) or VERSIONS_UNITES.get(wid) or (wid,)
 
 
 def deplier(ordre):
@@ -553,7 +572,8 @@ def nom_unite(wid):
     nv = niveau_de(wid)
     if nv and nv[0] != wid:
         return next(("%d %s niv. %d" % (wid, u[1], nv[1]) for u in UNITES_TOURS if u[0] == nv[0]), "unite %s" % wid)
-    return next(("%d %s" % (u[0], u[1]) for u in UNITES_TOURS if u[0] == wid), "unite %s" % wid)
+    base = next((b for b, ids in VERSIONS_UNITES.items() if wid in ids), wid)
+    return next(("%d %s" % (wid, u[1]) for u in UNITES_TOURS + UNITES_RAPIDES if u[0] == base), "unite %s" % wid)
 
 
 def analyser_preselection(texte):

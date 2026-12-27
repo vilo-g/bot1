@@ -1318,10 +1318,11 @@ function totalAtt(l, place){
 }
 const nomVagueAtt = (g, i) => i === g.vagues.length - 1 ? (i + 1) + " et suivantes" : String(i + 1);
 function enginsCases(genre){ const c = (serveur && serveur.cases) || {}; return ((c.engins || {})[genre] || []).map(e => ({id:e[0], nom:e[1], effet:e[2], image:e[3], centre:(c.beliers || []).includes(e[0]), max:e[4]})); }
-const soldatsCases = () => ((serveur && serveur.unites_tours) || []).map(u => ({id:u.id, nom:u.nom, effet:u.type, image:u.image}));
+// les soldats rapides (loups...) : forteresses seulement
+const soldatsCases = M => (!serveur ? [] : [...(M === "forteresses" && serveur.unites_rapides || []), ...(serveur.unites_tours || [])]).map(u => ({id:u.id, nom:u.nom, effet:u.type, image:u.image}));
 // ligne « Attaque » d'un module : résumé des vagues et bouton. o : {genre | engins, soldats, titre, secours:[soldat], cour:[cases]}
 function ligneAttaque(M, g, o){
-  o = Object.assign({titre:"Régler l'attaque", engins: o.genre ? enginsCases(o.genre) : [], soldats: soldatsCases(), secours: g.secours}, o);
+  o = Object.assign({titre:"Régler l'attaque", engins: o.genre ? enginsCases(o.genre) : [], soldats: soldatsCases(M), secours: g.secours}, o);
   const err = erreursGrille(g, "x").length, vide = !g.vagues.some(v => ["L","M","R"].some(c => prisAtt(v[c].U).length));
   const lignes = g.vagues.map((v, i) => { const t = COTES_ATT.filter(([c]) => prisAtt(v[c].U).length).map(([c, nom]) => nom.replace("Flanc ", "").toLowerCase() + " " + totalAtt(v[c].U, 1e9).texte + (prisAtt(v[c].T).length ? " (engins " + totalAtt(v[c].T, 1e9).texte + ")" : ""));
     return el("li",{}, el("b",{}, "Vague " + nomVagueAtt(g, i)), el("span",{}, t.length ? t.join(" · ") : "vide")); });
@@ -4226,8 +4227,8 @@ function dessinerBerimond(){
       el("div",{class:"soldats"}, r.pain.map((id, i) => { const u = uniteTours(id); return el("div",{class:"soldat"}, el("span",{class:"rang", title:"ordre d'utilisation"}, String(i + 1)), portrait(u),
           el("div",{class:"infos"}, el("b",{}, u.nom), el("small",{}, infosUnite(u)))); }),
         el("button",{type:"button", class:"ajouter-soldat", id:"be-pain", "aria-haspopup":"dialog", onclick:() => ouvrirPain(r.pain, l => { r.pain = l; changer(M); })}, el("span",{class:"plus"}, r.pain.length ? "⇄" : "+"), r.pain.length ? "Changer" : "Choisir")),
-      r.pain.length ? null : el("p",{class:"aide", style:"margin:8px 0 0;color:var(--orange)"}, "À choisir : sans hydromel au camp, tes autres soldats déserteraient."),
-      el("p",{class:"aide", style:"margin:8px 0 0"}, "Ils partent tant que le camp n'a pas assez d'hydromel pour les autres."))));
+      r.pain.length ? null : el("p",{class:"aide", style:"margin:8px 0 0;color:var(--orange)"}, "À choisir : sans hydromel ni bœuf au camp, tes autres soldats déserteraient."),
+      el("p",{class:"aide", style:"margin:8px 0 0"}, "Ils partent tant que le camp n'a pas assez d'hydromel ou de bœuf pour les autres."))));
     lr.push(el("div",{class:"ligne haut"}, el("span",{}, "Passe-temps du trajet"), el("div",{}, casesPasses(r, info.passes_envoi),
       el("p",{class:"aide", style:"margin:8px 0 0"}, "Sans passe-temps, le trajet dure environ 1 h 36."))));
     lr.push(el("div",{class:"ligne haut"}, el("span",{}, "Engins"), el("div",{},

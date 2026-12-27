@@ -86,7 +86,8 @@ SOLDATS_CAMP = (13, 14)        # auxiliaires donnes par le camp : attaquent, mai
 NOMS_SOLDATS_CAMP = {13: "Auxiliaire de melee (du camp)", 14: "Auxiliaire a distance (du camp)"}
 NB_SOLDATS_MAX = 6
 # soldats qui ne mangent pas du pain : reserve du camp (champ du jeu), quantite par soldat et par heure (items.json : meadSupply, beefSupply)
-REGIMES = {216: ("MEAD", 2), 215: ("MEAD", 2)}
+REGIMES = {216: ("MEAD", 2), 215: ("MEAD", 2), 483: ("MEAD", 2), 484: ("MEAD", 2),
+           545: ("BEEF", 2), 556: ("BEEF", 2), 534: ("BEEF", 2), 523: ("BEEF", 2)}
 REGIMES_NIVEAUX = {w: r for base, r in REGIMES.items() for w in tours.niveaux_unite(base)}
 SOLDATS_PAIN = tuple(w for w in tours.IDS_UNITES_TOURS if w not in REGIMES)
 NOMS_RESERVES = {"MEAD": "d'hydromel", "BEEF": "de boeuf"}
