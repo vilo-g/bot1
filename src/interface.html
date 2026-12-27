@@ -73,7 +73,7 @@ header .espace{flex:1}
 .engin input{width:100%;text-align:right}
 .engin .actions button{border:1px solid var(--line2);background:var(--panel);border-radius:calc(8px*var(--rk));width:30px;height:30px;cursor:pointer}
 .carte-unite .cadre img.engin-img{object-fit:contain;padding:14px}
-.bandeau-maj{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 16px;margin-bottom:18px;border-radius:var(--r);
+.bandeau-maj{width:100%;max-width:1100px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 16px;margin-bottom:18px;border-radius:var(--r);
   background:var(--infobg);border:1px solid color-mix(in srgb,var(--info) 40%,transparent)}
 .bandeau-maj b{color:var(--info)}
 .bandeau-maj .espace{flex:1}
@@ -84,7 +84,8 @@ header .espace{flex:1}
 .annonce svg{width:18px;height:18px;flex:none;color:var(--accent)}
 .annonce b{color:var(--accent);font-weight:600}
 @media (max-width:1000px){.annonce{display:none}}
-.contenu{flex:1;overflow:auto;padding:24px 28px 120px}
+/* le titre reste en haut, seul .contenu défile ; 24 px en bas : à changer avec le bottom de .barre et .barre-lancer */
+.contenu{flex:1;overflow:auto;padding:24px 28px}
 .page{display:none;max-width:1100px}
 #page-journal{max-width:none}
 .page.visible{display:block}
@@ -99,6 +100,7 @@ input[type=time]{color-scheme:var(--schema)}input[type=time]:disabled{opacity:.5
 input:focus,select:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accentbg)}
 input.faux{border-color:var(--err)}
 .bouton{border:1px solid var(--line2);background:var(--panel2);border-radius:calc(10px*var(--rk));padding:9px 16px;cursor:pointer;display:inline-flex;align-items:center;gap:8px;font-weight:600}
+.bouton[hidden]{display:none}
 .bouton:hover{border-color:var(--accent)}
 .bouton.principal{background:var(--bouton);border-color:var(--bouton-bord);color:var(--sur)}
 .bouton.principal:hover{filter:brightness(1.07)}
@@ -278,7 +280,7 @@ button.rarete{font:inherit;color:inherit;text-align:left}button.rarete:focus-vis
 .puce{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:calc(20px*var(--rk));font-size:12px;background:var(--panel3);color:var(--doux)}
 .puce.ok{background:var(--okbg);color:var(--ok)}.puce.err{background:var(--errbg);color:var(--errtx)}.puce.info{background:var(--infobg);color:var(--info)}.puce.or{background:var(--accentbg);color:var(--accent)}
 /* barre d'enregistrement */
-.barre{position:sticky;bottom:-120px;margin-top:8px;padding:14px 18px;border-radius:calc(12px*var(--rk));background:var(--barre);border:1px solid var(--line2);
+.barre{position:sticky;bottom:-24px;margin-top:8px;padding:14px 18px;border-radius:calc(12px*var(--rk));background:var(--barre);border:1px solid var(--line2);
   display:flex;align-items:center;gap:14px;backdrop-filter:blur(6px);box-shadow:0 10px 30px rgba(0,0,0,.35)}
 .barre .msg{flex:1;font-size:13px;color:var(--muted)}
 .barre .msg.err{color:var(--errtx)}.barre .msg.ok{color:var(--ok)}.barre .msg.sale{color:var(--accent)}
@@ -550,7 +552,7 @@ body.sans-defilement{overflow:hidden}
 .choix-module .etiq.err{color:var(--errtx)}.choix-module .etiq.ok{color:var(--ok)}.choix-module .etiq.gris{color:var(--muted)}
 .options-lancer{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(380px,100%),1fr));gap:10px 20px;align-items:center;margin-top:18px}
 /* Démarrer et Arrêter restent visibles même quand la carte dépasse l'écran (23/12) ; les erreurs du lancement avec eux */
-.barre-lancer{position:sticky;bottom:-120px;z-index:2;display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:16px -22px -20px;padding:14px 22px 12px;background:var(--panel);border-top:1px solid var(--line);border-radius:0 0 calc(var(--r) - 1px) calc(var(--r) - 1px)}
+.barre-lancer{position:sticky;bottom:-24px;z-index:2;display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:16px -22px -20px;padding:14px 22px 12px;background:var(--panel);border-top:1px solid var(--line);border-radius:0 0 calc(var(--r) - 1px) calc(var(--r) - 1px)}
 .barre-lancer .aide{margin:0}.barre-lancer :is(.erreurs,p){flex-basis:100%;margin:0}
 .option-pause{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px}.option-pause .en-ligne{color:var(--muted)}.option-pause .en-ligne input{width:68px;padding:5px 8px;text-align:center}
 #lancer-module{margin-left:10px;color:inherit;font-weight:600;white-space:nowrap}#lancer-module[hidden]{display:none}#lancer-module.bloque{opacity:.6;cursor:not-allowed}
@@ -573,7 +575,7 @@ body.sans-defilement{overflow:hidden}
 .l-jour{color:var(--muted);font-weight:600;padding:12px 10px 4px}
 .l.defense .t{color:var(--bleu3)}.l.defense .h{color:var(--bleu5)}
 .journal-page{background:var(--journal);border:1px solid var(--line);border-radius:var(--r);flex:1;min-height:300px;display:flex;flex-direction:column}
-#page-journal.visible{display:flex;flex-direction:column;height:calc(100% + 96px)}
+.contenu:has(>#page-journal.visible){display:flex;flex-direction:column}#page-journal.visible{display:flex;flex-direction:column;flex:1;min-height:0;width:100%}.bandeau-maj{flex:none}      /* le journal prend toute la place qui reste */
 .outils-journal{display:flex;gap:10px;align-items:center;margin-bottom:14px;flex-wrap:wrap}
 .outils-journal input[type=text]{max-width:300px}
 @media (max-width:820px){#j-source{flex-wrap:nowrap;overflow:auto hidden;max-width:100%;scrollbar-width:none}#j-source button{flex:none}}
@@ -626,18 +628,17 @@ header{flex-wrap:wrap;gap:8px 12px;padding:12px 16px}header>div:first-child{flex
 :root[data-style=bois] :is(.carte,.modal){border:3px solid #c79a3f}:root[data-style=bois] .bouton{color:var(--text);border-bottom:4px solid var(--line2)}:root[data-style=bois] .bouton.danger{color:var(--errtx)}:root[data-style=bois] .bouton.on{color:var(--sur)}
 :root[data-style=bois] .bouton.principal{color:var(--sur);border-color:rgba(0,0,0,.35);border-width:0 0 4px}:root[data-style=bois] .bouton:active{transform:translateY(2px)}
 :root[data-style=bois] #page-journal>*:not(.journal-page),:root[data-style=bois] #page-journal .outils-journal .interrupteur{color:#fbe9c0}:root[data-style=bois] :is(.curseur output,.puce.or,.volet-icone,#ev-sous .on small){color:color-mix(in srgb,var(--accent) 78%,#000)}
-/* Glacier : menu réduit aux icônes (le nom s'affiche au survol) */
-@media (min-width:761px){:root[data-style=glacier] .app{grid-template-columns:84px 1fr}}
-:root[data-style=glacier] nav{border:0}:root[data-style=glacier] .marque{padding:18px 0;justify-content:center;border:0}:root[data-style=glacier] :is(.marque>div:last-child,.menu .titre,#pied-texte){display:none}:root[data-style=glacier] nav .pied{justify-content:center;border:0}
-:root[data-style=glacier] .menu{align-items:center;padding:4px 0;gap:3px}:root[data-style=glacier] .menu button{position:relative;font-size:0;gap:0;width:min(44px,5vh);height:min(44px,5vh);padding:0;justify-content:center;border-radius:50%;flex:none}:root[data-style=glacier] .menu button.actif{background:var(--accent);color:var(--sur);box-shadow:none}
-:root[data-style=glacier] .menu .pastille{position:absolute;right:3px;top:3px;margin:0;padding:0;width:9px;height:9px;font-size:0;background:var(--orange)}:root[data-style=glacier] .menu .pastille.ok{background:var(--ok)}:root[data-style=glacier] .menu .pastille.err{background:var(--errtx)}:root[data-style=glacier] .menu .pastille.gris{background:var(--dim)}:root[data-style=glacier] .carte{border:0}:root[data-style=glacier] .bouton{border-radius:99px}
+/* Glacier : tout en rondeurs ; le menu garde l'icône et le nom, comme le style de base (27/12) */
+:root[data-style=glacier] :is(nav,.marque,nav .pied){border:0}:root[data-style=glacier] .menu button{border-radius:99px}:root[data-style=glacier] .menu button.actif{background:var(--accent);color:var(--sur);box-shadow:none;font-weight:600}
+@media (min-width:821px){:root[data-style=glacier] .menu button.actif .pastille{background:var(--nav);font-weight:400}}
+:root[data-style=glacier] .carte{border:0}:root[data-style=glacier] .bouton{border-radius:99px}
 /* Braise : menu en haut, coins coupés */
 :root[data-style=braise] .app{display:flex;flex-direction:column}:root[data-style=braise] nav{flex:none;flex-direction:row;align-items:center;border-right:0;border-bottom:2px solid var(--accent)}:root[data-style=braise] main{flex:1}
-:root[data-style=braise] .marque{border:0;padding:8px 14px}:root[data-style=braise] :is(.marque small,.menu .titre,.menu button svg,.menu .pastille){display:none}:root[data-style=braise] .menu{flex-direction:row;flex-wrap:wrap;padding:6px 0;gap:2px}
-:root[data-style=braise] .menu .pastille.err{display:inline;margin-left:7px}:root[data-style=braise] .menu button{padding:6px 11px}:root[data-style=braise] .menu button.actif{background:var(--accent);color:var(--sur);box-shadow:none;clip-path:polygon(8px 0,100% 0,calc(100% - 8px) 100%,0 100%)}:root[data-style=braise] nav .pied{border:0;white-space:nowrap}
+:root[data-style=braise] .marque{border:0;padding:8px 14px}:root[data-style=braise] :is(.marque small,.menu .titre,.menu .pastille){display:none}:root[data-style=braise] .menu button svg{width:16px;height:16px}:root[data-style=braise] .menu{flex-direction:row;flex-wrap:wrap;padding:6px 0;gap:2px}
+:root[data-style=braise] .menu .pastille.err{display:inline;margin-left:7px}:root[data-style=braise] .menu button{padding:6px 9px;gap:5px}:root[data-style=braise] .menu button.actif{background:var(--accent);color:var(--sur);box-shadow:none;clip-path:polygon(8px 0,100% 0,calc(100% - 8px) 100%,0 100%)}:root[data-style=braise] nav .pied{border:0;white-space:nowrap}
 :root[data-style=braise] .carte{border:0;border-left:3px solid var(--accent);clip-path:polygon(0 0,calc(100% - 18px) 0,100% 18px,100% 100%,0 100%)}:root[data-style=braise] .carte:has(.grille-engins,.pop-def){clip-path:none}
 :root[data-style=braise] .bouton{border-color:transparent;background:var(--panel3);clip-path:polygon(9px 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%,0 9px)}:root[data-style=braise] .bouton:is(.principal,.on){background:var(--accent)}:root[data-style=braise] .bouton:focus-visible{clip-path:none}
-:root[data-style=braise] .contenu{padding-top:18px}:root[data-style=braise] .page{margin:0 auto}:root[data-style=braise] .journal-page{height:calc(100vh - 270px)}
+:root[data-style=braise] .contenu{padding-top:18px}:root[data-style=braise] :is(.page,.bandeau-maj){margin-left:auto;margin-right:auto}
 /* fenêtre « Style de l'interface » */
 .etat>.bouton{margin-left:auto;flex:none}
 @media (max-width:560px){.etat{flex-wrap:wrap}.etat .grand{flex:none}.etat>.grand+div{flex:1;min-width:0}.etat>.bouton{width:100%;justify-content:center}}
@@ -650,7 +651,7 @@ header{flex-wrap:wrap;gap:8px 12px;padding:12px 16px}header>div:first-child{flex
 .mini-style .mn{flex:none;width:34px;padding:8px 6px;display:grid;gap:6px;align-content:start;background:var(--nav);border-right:1px solid var(--line)}.mini-style .mn i{height:7px;border-radius:calc(3px*var(--rk));background:var(--dim)}.mini-style .mn i.on{background:var(--accent)}
 .mini-style .mc{flex:1;margin:9px;padding:9px;display:grid;gap:6px;align-content:start;border:1px solid var(--line);border-radius:calc(8px*var(--rk));background:var(--panel)}
 .mini-style .mc i{height:6px;border-radius:calc(3px*var(--rk));background:var(--muted);width:78%}.mini-style .mc i:first-child{background:var(--text);width:52%}.mini-style .mc u{height:16px;width:50px;margin-top:5px;border-radius:calc(5px*var(--rk));background:var(--bouton)}
-.mini-style[data-style=bois] .mc{border:2px solid #c79a3f}.mini-style[data-style=bois] .mc u{border-bottom:3px solid rgba(0,0,0,.35);box-sizing:border-box}.mini-style[data-style=glacier] .mn{width:26px;justify-items:center}.mini-style[data-style=glacier] .mn i{width:10px;height:10px;border-radius:50%}
+.mini-style[data-style=bois] .mc{border:2px solid #c79a3f}.mini-style[data-style=bois] .mc u{border-bottom:3px solid rgba(0,0,0,.35);box-sizing:border-box}
 .mini-style[data-style=braise]{flex-direction:column}.mini-style[data-style=braise] .mn{width:auto;grid-auto-flow:column;grid-auto-columns:1fr;padding:6px 8px;border-right:0;border-bottom:2px solid var(--accent)}.mini-style[data-style=braise] .mc{clip-path:polygon(0 0,calc(100% - 10px) 0,100% 10px,100% 100%,0 100%);border-width:0 0 0 3px;border-color:var(--accent);margin:7px 9px;padding:7px 9px;gap:5px}
 .couleurs-style{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin-top:16px;min-height:34px;color:var(--muted);font-size:13px}
 .couleur-style{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;gap:8px;padding:5px 12px 5px 6px;border:1px solid var(--line2);border-radius:99px;color:var(--text)}.couleur-style i{width:20px;height:20px;border-radius:50%}.couleur-style[aria-pressed=true]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
@@ -662,9 +663,8 @@ header{flex-wrap:wrap;gap:8px 12px;padding:12px 16px}header>div:first-child{flex
 :root[data-fond]{--fd-nav:linear-gradient(180deg,rgba(18,23,34,.9),rgba(15,19,27,.9));--fd-tete:rgba(18,23,32,.88)}
 :root[data-fond][data-style]{--fd-nav:color-mix(in srgb,var(--nav) 90%,transparent);--fd-tete:color-mix(in srgb,var(--tete) 88%,transparent)}
 :root[data-fond] nav{background:var(--fd-nav)}:root[data-fond] header{background:var(--fd-tete)}
-:root[data-fond] .carte{background:color-mix(in srgb,var(--panel) 92%,transparent)}:root[data-fond=perso] .carte{background:color-mix(in srgb,var(--panel) 95%,transparent)}:root[data-fond] .journal-page{background:color-mix(in srgb,var(--journal) 93%,transparent);height:calc(100vh - 236px)}:root[data-fond][data-style=braise] .journal-page{height:calc(100vh - 296px)}
+:root[data-fond] .carte{background:color-mix(in srgb,var(--panel) 92%,transparent)}:root[data-fond=perso] .carte{background:color-mix(in srgb,var(--panel) 95%,transparent)}:root[data-fond] .journal-page{background:color-mix(in srgb,var(--journal) 93%,transparent)}
 :root[data-fond] :is(.outils-journal,.page>.erreurs:not(:empty)){background:color-mix(in srgb,var(--bg) 90%,transparent);border-radius:calc(12px*var(--rk));padding:12px 16px}:root[data-fond] .page>.erreurs:not(:empty){padding-left:34px}
-:root[data-fond] #page-accueil{padding-top:clamp(0px,100vh - 775px,210px)}
 .mini-style{background-position:right top;background-size:cover}:root[data-fond] .mini-style .mc{background:color-mix(in srgb,var(--panel) 90%,transparent)}
 .fond-choix input{display:none}.fond-choix .aide{margin:0;flex-basis:100%}.fond-choix .aide.err{color:var(--errtx)}.fond-choix .couleur-style{padding:7px 14px}
 </style>
@@ -1711,7 +1711,7 @@ $("#b-savoir").addEventListener("click", ouvrirBonASavoir);
 const STYLES = [["base","Style de base","Sombre et doré, celui d'origine.",[]],
   ["clair","Clair et net","Blanc, sobre, facile à lire.",[["Bleu","#3b5bdb"],["Violet","#7540c9"],["Turquoise","#0b7a6b"]]],
   ["bois","Bois et or","Comme un panneau du jeu, avec de gros boutons.",[["Vert","#467a1d"],["Rouge","#a8321f"],["Bleu","#2b669e"]]],
-  ["glacier","Glacier","Bleu nuit, très arrondi, menu en icônes.",[["Glace","#7fd6f7"],["Lavande","#c5b6ff"],["Menthe","#8be8c4"]]],
+  ["glacier","Glacier","Bleu nuit, très arrondi.",[["Glace","#7fd6f7"],["Lavande","#c5b6ff"],["Menthe","#8be8c4"]]],
   ["braise","Braise","Noir et feu, coins coupés, menu en haut.",[["Orange","#ff6a3d"],["Rouge","#ff6275"],["Or","#f5c042"]]]];
 function styleActuel(){ const d = document.documentElement.dataset; return {id: d.style || "base", couleur: +d.couleur || 0}; }
 /* ---- fonds animés (23/12) : une scène par module, dans les couleurs du style, en 1600 x 900 ; le sujet est à droite (la partie que les cartes ne cachent pas).
@@ -2151,7 +2151,7 @@ function ouvrirStyles(){
   dessiner(); document.body.append(fond); document.addEventListener("keydown", clavier); croix.focus();
 }
 $("#b-style").addEventListener("click", ouvrirStyles);
-// Glacier n'affiche que les icônes du menu : le nom de la page est donné au survol, dans tous les styles
+// nom de la page au survol, puis son état (voir plus bas) : en petite fenêtre, l'état n'est qu'un point
 document.querySelectorAll("#menu button").forEach(b => { b.title = [...b.childNodes].find(n => n.nodeType === 3).textContent.trim(); });
 
 function ouvrirGalerie(b, remplacer, mod="tours"){
@@ -4354,7 +4354,7 @@ function pastilles(){
     const lance = b.etat === "en_marche", arrete = lance && (probleme(nom, b) || (b.sans_commandant || []).includes(nom)), fini = lance && termine(nom, b);
     p.textContent = sl ? "modifié" : arrete ? ((b.arretes || {})[nom] ? "arrêté" : "pas démarré") : fini ? "terminé" : marche ? "actif" : !ok ? "à régler" : coche ? "coché" : "prêt";
     p.className = "pastille" + (sl ? "" : arrete ? " err" : fini ? " gris" : !(ok || marche) ? "" : coche ? " ok" : " gris");
-    const bouton = p.parentElement; bouton.title = bouton.title.split(" : ")[0] + " : " + p.textContent;      // Glacier, petite fenêtre : l'état n'est qu'un point
+    const bouton = p.parentElement; bouton.title = bouton.title.split(" : ")[0] + " : " + p.textContent;      // petite fenêtre : l'état n'est qu'un point
   }
 }
 const choixModules = new Set();

@@ -55,6 +55,10 @@ Bouton **Style** du tableau de bord : une fenêtre avec cinq styles (**Style de 
 **Glacier**, **Braise**) et, sauf pour le style de base, trois couleurs. Le choix s'applique tout de suite et reste dans le
 navigateur (`localStorage`, clé `gge-style`) : rien dans `config.json`, un autre navigateur garde le style de base.
 
+Dans tous les styles (27/12), le menu montre l'icône **et** le nom de chaque page ; sur téléphone, le nom seul. Le titre reste en haut et
+les cartes commencent juste dessous : la page ne défile que si tout ne tient pas à l'écran. En bas, il reste 24 px : ce nombre est dans
+`.contenu`, `.barre` et `.barre-lancer`, **à changer dans les trois ensemble**, sinon la barre « Enregistrer » se décale.
+
 Dans `src/interface.html` : la liste est dans `STYLES`, les couleurs et les formes à la fin de la partie `<style>`. Le style
 est posé sur `<html>` (`data-style`, `data-couleur`) avant l'affichage. Un style change surtout les variables de `:root`
 (couleurs, `--rk` = arrondis, `--rond`) : **une nouvelle couleur de la page doit passer par une variable**, sinon elle sera
