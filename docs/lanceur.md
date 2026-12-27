@@ -119,6 +119,12 @@ avec l'heure de reprise prévue. Seuls les vrais clics comptent (ceux de la conn
 démarrage des modules). Case « Pause quand je joue » sur la page d'accueil de l'interface (cochée
 par défaut) ; décochée = `--sans-pause-joueur` : pas de pause, mais tes attaques à la main sont quand même reconnues.
 
+**Armées arrivées pendant la pause** (27/12). Le jeu dit l'arrivée d'une armée une seule fois (message `cat`, avec la vraie durée du
+retour). À la reprise, la défense passe la première et vidait la boîte des messages : ces arrivées étaient perdues, et leurs
+commandants restaient « partis » jusqu'à l'heure de secours (aller + retour aussi long + 15 s), 4 à 6 minutes de trop. Depuis la version
+1.5 (liste des mouvements relue toutes les 2 min), c'était presque à chaque pause. `Jeu.vider()` garde maintenant ces messages (`Jeu.a_garder`,
+demandé par les modules d'attaque) jusqu'à ce qu'ils soient lus, quel que soit le module qui vide la boîte.
+
 **Plus de fenêtres d'attaque.** Avant chaque attaque, le bot demande les infos de la cible (`adi` tours, `abi`
 forteresses) ; le jeu, qui voyait la réponse passer, ouvrait une fenêtre d'attaque à chaque fois (des centaines à fermer).
 Les réponses aux demandes **du bot** sont maintenant cachées au jeu (le bot les lit quand même) ; celles de **tes**

@@ -1343,10 +1343,13 @@ class ModuleForteresses(tours.ModuleTours):
         self._appliquer_zone(kid, c, fs)
         f = self.fort.get(cle)
         if f is None:
-            return "la carte relue la montre prise par un autre joueur : retiree de la liste"
-        if f["dispo"] > self.horloge() + 1:
+            return "prise par un autre joueur, retiree de la liste"
+        reste = f["dispo"] - self.horloge()
+        if reste > 1:
             self.engagees[cle] = f["dispo"]
-            return "la carte relue lui donne un delai de %s : reprise a ce moment-la" % duree(f["dispo"] - self.horloge())
+            if DELAI_AUTRES_JOUEURS / 2 < reste <= DELAI_AUTRES_JOUEURS + MARGE_DELAI:      # delai laisse par la victoire d'un autre
+                return "deja battue par un autre joueur, de nouveau attaquable dans %s" % duree(reste)
+            return "pas encore attaquable, reprise dans %s" % duree(reste)
         return None
 
     # ---------------------------------------------------------------- cibles
@@ -1448,6 +1451,8 @@ class ModuleForteresses(tours.ModuleTours):
         self.en_route = {k: v for k, v in self.en_route.items() if v[1] > t - 3600}
         self.bilans = {k: v for k, v in self.bilans.items() if k in self.en_route}
         self.engagees = {k: v for k, v in self.engagees.items() if v > t}
+        # 27/12 : refus 95 dont la forteresse a recu un nouveau delai (battue) : oublies, sinon ils comptaient encore a sa prochaine ouverture
+        self.pas_prete = {k: d for k, d in self.pas_prete.items() if k in self.fort and self.fort[k]["dispo"] <= t + 1}
         if self.partage.limite_atteinte():
             return tours.ATTENTE_LIMITE                  # 23/12 : limite d'attaques du jour
         sans_soldats = self._verifier_stock()        # secondes a attendre (la carte, elle, continue d'etre lue), sinon None
@@ -1526,7 +1531,10 @@ class ModuleForteresses(tours.ModuleTours):
                     break
             if self.max_attaques and self.nb_attaques >= self.max_attaques:
                 return 0
-        return PAUSE_LECTURE if self._lecture_en_cours() or self.relecture_demarrage() else 5
+        if self._lecture_en_cours() or self.relecture_demarrage():
+            return PAUSE_LECTURE
+        t = self.horloge()                               # 27/12 : ouverte a l'instant mais encore refusee : vraiment un essai par seconde
+        return 1 if any(0 < self.engagees.get(k, 0) - t <= tours.ESSAI_RAPIDE for k in self.pas_prete) else 5
 
 
 # ============================================================================== lancement

@@ -345,7 +345,7 @@ CODES_COMMANDANT_PRIS = (CODE_COMMANDANT_PRIS, 218)  # 23/12 : pour un envoi de 
 COMMANDANT_PRIS = 600            # il est alors mis de cote 10 min ; la cible, elle, reste attaquable par les autres
 CIBLE_REFUSEE = (1800, 10800)   # cible ignoree par le serveur : laissee de cote 30 min, puis 3 h si elle est encore refusee
 ESSAIS_PAR_PASSAGE = 8          # cibles essayees au plus par passage (une cible refusee ne bloque pas le commandant)
-CODE_PAS_PRETE = 95             # abi/adi refuse alors que la carte la dit libre : le jeu la libere ~1 min plus tard (11/11)
+CODE_PAS_PRETE = 95             # abi/adi refuse alors que la carte la dit libre : un autre joueur vient de la battre, ou pas encore ouverte
 CODE_TROP_DE_SOLDATS = 313      # cra refuse : trop de soldats (ici : la cour) ; le commandant repart aussitot sans cour (30/11)
 COUR_REFUSEE_MAX = 3            # refus de la cour pour 3 commandants differents : cour laissee vide pour tout ce lancement
 NIVEAU_REESSAI = 300            # s avant de redemander le niveau du joueur au jeu s'il ne l'a pas donne
@@ -354,6 +354,7 @@ ESSAI_TRES_RAPIDE = 1           # ... et toutes les secondes pendant les 15 prem
 DUREE_TRES_RAPIDE = 15
 RETARDS_GARDES = 9             # retards du jeu retenus (mediane)
 CARTE_APRES = 15                # la carte n'est relue (prise par un autre joueur ?) qu'apres 15 s de refus, puis toutes les 30 s
+OUVERTE_DEPUIS = 20             # 27/12 : ouverte depuis plus longtemps que ca d'apres la carte : relue des le 1er refus
 ESSAIS_RAPIDES_MAX = 240        # ... pendant 4 min au plus, puis 1 min, 5, 15, 30 min comme les autres refus
 PAUSE_SANS_STOCK = 300          # secondes pendant lesquelles un royaume sans soldat 216 est laisse de cote
 TYPES_CHATEAU = {1: "chateau", 4: "avant-poste", 12: "avant-poste"}   # types vus dans la liste des chateaux du compte (autres : "type N")
@@ -1783,6 +1784,7 @@ class ModuleTours:
                  journal=JOURNAL_DEFAUT, presets=None, fiches_outils=None, duree_max=None, libre_a=None, partage=None,
                  fichier_etat=JOURNAL_DEFAUT):
         self.jeu, self.cfg, self.effets = jeu, cfg, effets
+        jeu.a_garder = ("cat",)    # 27/12 : les arrivees attendent _absorber, meme si un autre module vide les messages avant
         self.duree_max, self.fin = duree_max, None          # secondes de fonctionnement demandees (None = jusqu'a Ctrl+C)
         self.presets, self.fiches_outils = presets, fiches_outils   # mode P : preselections du compte, fiches des outils
         self.sources = sources     # {royaume: {"x","y",...}} : chateau de depart de chaque royaume choisi
@@ -2517,24 +2519,26 @@ class ModuleTours:
         vus = set()
         rep = await self._demander_infos(cx, cy, tx, ty, kid, vus)
         if rep and rep[1] == CODE_PAS_PRETE and not self.sans_info.get(cle):
-            # la carte la dit libre mais le jeu ne la libere qu'un peu plus tard : on redemande toutes les 3 s pour partir au
-            # plus tot (premier arrive), sans bloquer les autres attaques ; la carte est relue au 1er refus puis toutes les 30 s
+            # la carte la dit libre, le jeu non. Ouverte a l'instant : le jeu a quelques secondes de retard, on redemande chaque
+            # seconde pour partir au plus tot (premier arrive), sans bloquer les autres attaques ; carte relue apres 15 s, puis toutes
+            # les 30 s. Ouverte depuis plus longtemps (27/12 : 42 fois sur 50) : un autre joueur l'a battue depuis la derniere
+            # lecture de sa zone : elle est relue tout de suite
             t = self.horloge()
             debut = self.pas_prete.setdefault(cle, t)
             if t - debut < ESSAIS_RAPIDES_MAX:
-                verdict = None
-                if t - debut >= CARTE_APRES and t - self.pas_prete_carte.get(cle, debut - 15) >= 30:
+                verdict, ouverte = None, getattr(self, "fort", {}).get(cle, {}).get("dispo", t)
+                if ((t - debut >= CARTE_APRES or t - ouverte >= OUVERTE_DEPUIS)
+                        and t - self.pas_prete_carte.get(cle, float("-inf")) >= 30):
                     self.pas_prete_carte[cle] = t
                     verdict = await self._apres_sans_info(cle)
                 if verdict:
                     self.pas_prete.pop(cle, None)
-                    self._noter("   %s : le jeu refuse ses infos (code %d) ; %s." % (nom, rep[1], verdict))
+                    self._noter("   %s : %s." % (nom, verdict))
                     self._sauver_etat()
                     return False
                 self.engagees[cle] = t + (ESSAI_TRES_RAPIDE if t - debut < DUREE_TRES_RAPIDE else ESSAI_RAPIDE)
                 if t == debut:
-                    self._noter("   %s : pas encore libre pour le jeu (code %d) alors que la carte la dit libre ; nouvel essai toutes "
-                                "les secondes (puis toutes les %d s) pour partir des que possible." % (nom, rep[1], ESSAI_RAPIDE))
+                    self._noter("   %s : pas encore ouverte dans le jeu (code %d), nouvel essai toutes les secondes." % (nom, rep[1]))
                 return False
             self.pas_prete.pop(cle, None)
             self.pas_prete_carte.pop(cle, None)
@@ -2547,8 +2551,7 @@ class ModuleTours:
             verdict = await self._apres_sans_info(cle)      # forteresses : relecture immediate de sa zone de la carte
             if verdict:
                 self.sans_info.pop(cle, None)
-                self._noter("   %s : le jeu ne donne pas ses infos (sans doute deja attaquee par un autre joueur) ; %s."
-                            % (nom, verdict))
+                self._noter("   %s : %s." % (nom, verdict))
                 self._sauver_etat()
                 return False
             if rep and rep[1] == CODE_PAS_PRETE:

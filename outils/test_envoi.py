@@ -584,6 +584,7 @@ CHANGE_DE_PLACE = {"jca": "globalThis.__ggeJcaBot=Date.now();globalThis.__ggeOu=
 # Travaux dans le chateau ouvert, dont le message ne dit pas lequel (le bot : camp de Berimond). 26/12 : si le joueur vient d'en ouvrir un
 # autre dans la page, ils iraient dans le sien : pas envoyes, et le module recoit le refus que le serveur donnerait (53).
 DANS_LE_CHATEAU = ("ebe", "ebu", "eup", "eud", "emo", "fco", "msb", "etc")
+GARDES_MAX = 500           # messages gardes au plus par Jeu.vider() (aucun module d'attaque ne les lit : ils ne s'entassent pas)
 DUREE_CRA_JOUEUR = 60      # s : une reponse cra est rapprochee d'une attaque lancee a la main dans le jeu pendant ce delai
 
 JS_RELEVER = ("(()=>{const a=globalThis.__ggeInbox||[];globalThis.__ggeInbox=[];const c=globalThis.__ggeCraJ||[];"
@@ -615,6 +616,7 @@ class Jeu:
         self.session = None
         self.contexte = None     # id du contexte JavaScript qui contient le socket
         self.recus = []          # [(commande, code, payload_texte)]
+        self.a_garder = ()       # 27/12 : commandes que vider() ne jette jamais (cat = armee arrivee, voir tours.ModuleTours)
         self.ecouteurs = []      # fonctions(message) appelees pour chaque message recu (ex. module defense : attaques annoncees)
         self.effets_boostes = None   # (heure, [effets]) : dernier message bie du jeu = effets globaux deja boostes (achetes)
         self.cacher_reponses = True  # 04/12 : le jeu ne voit pas les reponses aux demandes adi / abi / jca du bot
@@ -921,8 +923,10 @@ class Jeu:
         return None
 
     async def vider(self):
+        """Jette les messages recus, sauf a_garder. 27/12 : apres une pause (le joueur joue), la defense passe la premiere : elle jetait
+        les arrivees recues pendant la pause, et leurs commandants restaient "partis" plusieurs minutes de trop."""
         await self.relever()
-        self.recus.clear()
+        self.recus[:] = [m for m in self.recus if m[0] in self.a_garder][-GARDES_MAX:]
 
     async def envoyer(self, commande, donnees):
         corps = json.dumps(donnees, separators=(",", ":")) if donnees is not None else ""

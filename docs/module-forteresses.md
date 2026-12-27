@@ -181,6 +181,13 @@ bonus du commandant).
 Le bot redemande une 2e fois (10 s). Sans réponse aux deux essais, la forteresse est sautée 1 min et le journal note les
 messages reçus pendant l'attente (pour comprendre pourquoi le jeu n'a pas répondu).
 
+**Code 95 : pas attaquable alors que la carte la disait libre** (27/12). La carte n'est relue que toutes les 5 minutes. Sur 50 refus
+des journaux, 42 fois un autre joueur venait de battre la forteresse (1 à 5 min avant), 8 fois elle s'est ouverte en 8 s au plus.
+- **Ouverte depuis plus de 20 s** d'après la carte : sa zone est relue au premier refus, le bot passe à la suivante. Console :
+  `forteresse feu (x,y) : deja battue par un autre joueur, de nouveau attaquable dans 23 h 55 min.` (avant : 15 s d'essais pour rien) ;
+- **ouverte à l'instant** : nouvel essai toutes les secondes, carte relue après 15 s. Console : `... : pas encore ouverte dans le
+  jeu (code 95), nouvel essai toutes les secondes.`
+
 ## Réattaque
 
 Après un envoi, la forteresse est laissée de côté jusqu'à `envoi + trajet aller + 3 h + 30 s` (règle de l'ancien bot du joueur),

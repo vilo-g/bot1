@@ -4609,7 +4609,9 @@ async function lire(src){
   const j = journaux[src];
   const d = await api("/api/journal?filtre=" + src + "&pos=" + j.pos);
   if(j.pos === -1 || d.pos < j.pos) j.lignes = [];
-  j.pos = d.pos; j.lignes.push(...d.lignes); if(j.lignes.length > 3000) j.lignes.splice(0, j.lignes.length - 3000);
+  j.pos = d.pos;
+  if(j.lignes.length || !src || src === "problemes" || d.lignes.some(l => l.includes("[" + src + "]"))) j.lignes.push(...d.lignes);   // (que des pauses : module jamais lancé)
+  if(j.lignes.length > 3000) j.lignes.splice(0, j.lignes.length - 3000);
   if(d.bot && serveur){ serveur.bot = d.bot; dessinerEtat(); }
   return d.lignes.length;
 }

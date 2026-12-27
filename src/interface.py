@@ -846,11 +846,13 @@ PROBLEME = re.compile(r"REFUS|ERREUR|ATTENTION|ARRET DE CE MODULE|SESSION COUPEE
                       r"introuvable|illisible|erreur dans ce passage|n'a pas repondu|a mis plus de|pas de reponse|n'a pas abouti", re.A)
 PAS_UN_PROBLEME = re.compile(r"refuse une demande faite dans la page du jeu|relue lui donne un delai|deja actif aujourd'hui")
 LIGNE_JOURNAL = re.compile(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d  (?:\[([A-Z]+)\] ?)?(.*)$")
+POUR_TOUS = ("PAUSE : tu joues", "REPRISE : ")             # 27/12 : la pause arrete aussi ce module : dite dans son journal
 LUS_FILTRES = 8000000                                      # octets relus au plus pour un bouton du journal
 
 
 def filtrer_journal(lignes, filtre):
-    """filtre : "problemes" ou l'etiquette d'un module (TOURS, FORT...). Le detail d'une erreur imprevue suit sa 1re ligne."""
+    """filtre : "problemes" ou l'etiquette d'un module (TOURS, FORT...) : ses lignes et les pauses (POUR_TOUS). Le detail d'une erreur
+    imprevue suit sa 1re ligne."""
     if not filtre:
         return lignes
     res, suite = [], None
@@ -858,7 +860,7 @@ def filtrer_journal(lignes, filtre):
         m = LIGNE_JOURNAL.match(l)
         etiquette, texte = (m.group(1), m.group(2)) if m else (None, l)
         if filtre != "problemes":
-            if etiquette == filtre:
+            if etiquette == filtre or etiquette is None and texte.startswith(POUR_TOUS):
                 res.append(l)
             continue
         if suite is not None and etiquette == suite[0] and texte.startswith("  ") and suite[1] > 0:
