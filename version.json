@@ -1,14 +1,14 @@
 {
-  "version": 34,
-  "nom": "1.6",
-  "date": "26/12/2026",
+  "version": 35,
+  "nom": "1.7",
+  "date": "27/12/2026",
   "nouveautes": [
-    "Attaque case par case : dans chaque module d'attaque, tu choisis le soldat ou l'engin, et son nombre ou « max », pour chaque vague et chaque côté.",
-    "S'il manque des soldats, le bot prend le soldat de secours que tu as choisi. Sans soldat de secours, il attend et reprend tout seul.",
-    "Le bot vérifie qu'il peut payer avant d'attaquer : sans plumes, il prend le cheval en pièces ; sans assez de pièces, il attend.",
-    "Achats : seulement quand le jeu confirme que le bon château est ouvert.",
-    "Moins d'erreurs du jeu pendant que le bot lit la carte (listes de la caserne, de l'hôpital et des soldats).",
-    "Si tu ouvres un château pendant que le bot travaille dans le camp de Bérimond, ses travaux ne vont plus dans le tien.",
+    "Forteresses : le commandant réservé part dès que la forteresse s'ouvre. Les autres modules attendent juste avant, puis reprennent.",
+    "Tours : un commandant rentré au château repart plus vite, les attentes inutiles entre deux attaques sont enlevées.",
+    "Une forteresse déjà battue par un autre joueur est sautée tout de suite, et le journal le dit clairement.",
+    "Quand tu joues pendant que le bot tourne, les commandants qui arrivent pendant la pause ne sont plus oubliés.",
+    "Vente d'équipement : un gros bandeau rouge rappelle que ce que tu coches est gardé et que tout le reste est vendu.",
+    "Interface : le nom des modules est affiché à côté de leur icône dans tous les styles, et le haut de la page ne bouge plus.",
     "Tout a été testé sur un faux jeu, pas encore sur le vrai : regarde le journal au début."
   ]
 }
