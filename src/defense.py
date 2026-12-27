@@ -47,7 +47,9 @@ Fonctionnement :
       * soldats rentres seuls (fin du stationnement) pendant de nouvelles attaques : renvoyes, sinon porte ;
       * attente_rappel : secondes d'attente apres l'attaque avant le rappel, monde par monde ({"0": 180}, 20 par defaut) ;
       * porte_max_jour : nombre de portes ouvertes par jour et par chateau, a ne pas depasser (choisi par le joueur). Absent
-        (reglages d'avant le 21/12) : une porte a plus de PRIX_PORTE_MAX rubis est refusee, comme avant.
+        (reglages d'avant le 21/12) : une porte a plus de PRIX_PORTE_MAX rubis est refusee, comme avant ;
+      * porte_max_semaine (27/12) : le bot n'ouvre plus la porte d'un chateau apres ce nombre d'ouvertures dans la semaine (celles
+        faites a la main comptent : compteur OGC du jeu, remis a zero le lundi, comme le prix). Prix et rubis verifies avant de payer.
 Messages du jeu (capture du 08/11) : gam (attaque annoncee), gdi/ain (joueurs, alliance, temps de protection RPT),
 sdi (infos de soutien : soldats du chateau, commandants ; apres jca du chateau attaque, car sdi se lit dans le monde du
 dernier chateau ouvert), cds (envoi du soutien), mcm (rappel), mos (porte, 2 temps : prix
@@ -77,7 +79,16 @@ PRIX_PORTE_MAX = 2000               # rubis : sans porte_max_jour (reglages d'av
 PORTES_JOUR_MAX = 50                # porte_max_jour : au plus
 PORTE_DIRECTE = 15                  # attaque a moins de 15 s et soldats encore la : porte sans essayer de les envoyer (avant :
                                     # un envoi rapide est essaye, il prend 1 a 2 s quand le jeu repond bien, et il est gratuit)
-PRIX_PORTES = (450, 1110, 2090, 3600, 5910)   # le jeu augmente le prix a chaque ouverture du meme chateau (code du jeu)
+PORTES_PRIX_CAP = 9                 # a partir de la 9e ouverture de la semaine, le prix n'augmente plus (OPEN_GATE_COUNT_CAP du jeu)
+
+
+def prix_porte(n):
+    """Rubis de la n-ieme porte de la semaine (6 h) d'un chateau, sans remise (code du jeu : PlayerConst.getOpenGateCosts)."""
+    n = max(1, min(PORTES_PRIX_CAP, n))
+    return 10 * int(450 * n ** (1.1 + n / 10) / 10 + 0.5)
+
+
+PRIX_PORTES = tuple(prix_porte(n) for n in range(1, PORTES_PRIX_CAP + 1))   # 450, 1110, 2090, 3600, 5910...
 MARGE_RAPPEL = 20                   # secondes apres l'arrivee de la derniere attaque avant de rappeler les soldats (au moins)
 RAPPEL_MAX = 3600                   # attente_rappel : au plus
 PORTE_PLUSIEURS = 5                 # 5 s de plus par autre chateau presse (le jeu ne traite qu'une demande a la fois)
@@ -398,6 +409,17 @@ def porte_max_jour_valide(v):
     return v is None or isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= PORTES_JOUR_MAX
 
 
+def limites_portes(cfg):
+    """Texte des limites de portes choisies ("" : aucune)."""
+    return " et ".join("%d par %s" % (cfg[k], nom) for k, nom in (("porte_max_semaine", "semaine"), ("porte_max_jour", "jour"))
+                       if cfg.get(k))
+
+
+def semaine(t):
+    """Semaine de l'instant t : elle commence le lundi (le jeu remet ce jour-la le compteur et le prix des portes a zero)."""
+    return tuple(datetime.datetime.fromtimestamp(t).isocalendar()[:2])
+
+
 def retour_rappel(d):
     """Reponse a mcm (rappel) -> (secondes avant le retour au chateau, MID, commandant (ID)) d'apres le mouvement de retour
     du jeu (A.M : TT, PT ; A.UM.L.ID), ou None si la reponse ne les donne pas."""
@@ -436,7 +458,8 @@ def config_valide(cfg):
             return False
         if not canto_valide(cfg.get("canto")):
             return False
-        if not attentes_valides(cfg.get("attente_rappel") or {}) or not porte_max_jour_valide(cfg.get("porte_max_jour")):
+        if (not attentes_valides(cfg.get("attente_rappel") or {}) or not porte_max_jour_valide(cfg.get("porte_max_jour"))
+                or not porte_max_jour_valide(cfg.get("porte_max_semaine"))):
             return False
         return (isinstance(s, int) and not isinstance(s, bool) and 1 <= s <= SEUIL_MAX and isinstance(p, bool)
                 and isinstance(sp, int) and not isinstance(sp, bool) and 5 <= sp <= 600 and isinstance(cr, dict)
@@ -466,7 +489,7 @@ def resume_config(cfg):
     if cfg["porte"]:
         lignes.append("porte ouverte (payee en rubis, %s) si l'attaque arrive dans moins de %d s et que les soldats n'ont pas pu "
                       "partir, ou s'ils rentrent juste avant elle"
-                      % ("%d par jour au plus sur chaque chateau" % cfg["porte_max_jour"] if cfg.get("porte_max_jour")
+                      % ("au plus %s sur chaque chateau" % limites_portes(cfg) if limites_portes(cfg)
                          else "%d au plus" % PRIX_PORTE_MAX, cfg.get("secondes_porte", SECONDES_PORTE)))
     else:
         lignes.append("ouverture de la porte : non")
@@ -606,6 +629,7 @@ class ModuleDefense:
         self.mids_abri = set()     # mouvements des soldats envoyes a l'abri (reconnus a leur retour)
         self.fichier_portes = None if simulation else FICHIER_PORTES
         self.portes_ouvertes = self._portes_relire()     # cid -> [instants] des portes ouvertes par le bot
+        self.portes_semaine = {}   # cid -> (portes ouvertes cette semaine d'apres le jeu (OGC), instant de la lecture)
         self.couverts = set()      # chateaux attaques proteges par une porte deja ouverte
         self.alliance, self.alliance_lue = None, float("-inf")
         self.recus = []            # messages gam, mrm, cra, cat, cds, mcm pas encore lus, avec leur heure
@@ -1434,7 +1458,9 @@ class ModuleDefense:
     def _compter_porte(self, cid):
         t = self.horloge()
         self.portes_ouvertes.setdefault(cid, []).append(t)
-        self.portes_ouvertes = {c: [x for x in l if x > t - 2 * 86400] for c, l in self.portes_ouvertes.items()}
+        if cid in self.portes_semaine:
+            self.portes_semaine[cid] = (self._portes_de_la_semaine(cid, t) + 1, t)
+        self.portes_ouvertes = {c: [x for x in l if x > t - 8 * 86400] for c, l in self.portes_ouvertes.items()}
         if not self.fichier_portes:
             return
         try:
@@ -1444,9 +1470,37 @@ class ModuleDefense:
         except OSError:
             pass
 
+    def _portes_de_la_semaine(self, cid, t):
+        """Portes deja ouvertes cette semaine (depuis lundi) sur ce chateau : le compteur du jeu (portes ouvertes a la main comprises),
+        sinon celles ouvertes par le bot."""
+        n, lu = self.portes_semaine.get(cid, (None, 0))
+        if n is not None:
+            return n if semaine(lu) == semaine(t) else 0
+        return sum(1 for x in self.portes_ouvertes.get(cid, []) if semaine(x) == semaine(t))
+
     def _limite_atteinte(self, cid, t):
-        maxi = self.cfg.get("porte_max_jour")
-        return bool(maxi) and self._portes_du_jour(cid, t) >= maxi
+        """Limite du joueur atteinte sur ce chateau -> "2 porte(s) par semaine" (texte), sinon ""."""
+        s, j = self.cfg.get("porte_max_semaine"), self.cfg.get("porte_max_jour")
+        if s and self._portes_de_la_semaine(cid, t) >= s:
+            return "%d porte(s) par semaine" % s
+        return "%d porte(s) par jour" % j if j and self._portes_du_jour(cid, t) >= j else ""
+
+    def _rubis(self):
+        """Rubis du compte (dernier stock annonce par le jeu), ou None s'il n'est pas connu."""
+        n = (getattr(self.jeu, "monnaies", None) or {}).get("C2", getattr(self.partage, "rubis", None))
+        return n if isinstance(n, (int, float)) and not isinstance(n, bool) else None
+
+    def _prix_refuse(self, prix):
+        """Raison de ne pas payer ce prix (texte), ou "" : rien n'est encore paye, le jeu vient seulement d'annoncer le prix."""
+        s = self.cfg.get("porte_max_semaine")
+        if s and prix > prix_porte(s):
+            return "le jeu demande %d rubis, plus que la porte numero %d de la semaine (%d rubis), ta limite" % (prix, s, prix_porte(s))
+        if not limites_portes(self.cfg) and prix > PRIX_PORTE_MAX:   # reglages d'avant le 21/12
+            return "le jeu demande %d rubis (plus de %d)" % (prix, PRIX_PORTE_MAX)
+        rubis = self._rubis()
+        if rubis is not None and rubis < prix:
+            return "pas assez de rubis (elle coute %d, il t'en reste %d)" % (prix, rubis)
+        return ""
 
     def _porte_permise(self, cid, t):
         return self.cfg["porte"] and self.porte.get(cid, 0) <= t and not self._limite_atteinte(cid, t)
@@ -1488,11 +1542,12 @@ class ModuleDefense:
         raison = None if cid in self.couverts else self._porte_due(cid, liste, t)
         if raison is None or not self.cfg["porte"]:
             return False
-        if self._limite_atteinte(cid, t):
+        limite = self._limite_atteinte(cid, t)
+        if limite:
             if cid not in self.limite_note:
                 self.limite_note.add(cid)
-                self._noter("   %s : %s, mais la limite de %d porte(s) par jour est atteinte : porte NON ouverte, le bot essaie "
-                            "seulement d'envoyer les soldats." % (self._nom_chateau(cid), raison, self.cfg["porte_max_jour"]))
+                self._noter("   %s : %s, mais la limite de %s est atteinte : porte NON ouverte, le bot essaie "
+                            "seulement d'envoyer les soldats." % (self._nom_chateau(cid), raison, limite))
             return False
         if not self._porte_permise(cid, t):
             return False
@@ -1607,7 +1662,8 @@ class ModuleDefense:
                         "partiront ensemble a son retour." % (self._nom_chateau(cid), nb, dans))
 
     async def _lire_portes(self, delai=15):
-        """dcl : OGT = secondes de porte ouverte restantes de chaque chateau (capture du 08/11 : OGT = fin de l'ouverture)."""
+        """dcl : OGT = secondes de porte ouverte restantes de chaque chateau (capture du 08/11 : OGT = fin de l'ouverture) ;
+        OGC = portes ouvertes depuis lundi, elles font monter le prix (code du jeu, 27/12)."""
         rep = await self._demander("dcl", {"CD": 1}, delai=delai)
         d = T.json_ou_none(rep[2]) if rep and rep[1] == 0 else None
         if not isinstance(d, dict):
@@ -1618,6 +1674,9 @@ class ModuleDefense:
                 if isinstance(a, dict) and a.get("AID") in self.chateaux:
                     ogt = a.get("OGT")
                     self.porte_lue[a["AID"]] = t
+                    ogc = a.get("OGC")
+                    if isinstance(ogc, (int, float)) and not isinstance(ogc, bool) and ogc >= 0:
+                        self.portes_semaine[a["AID"]] = (int(ogc), t)
                     if isinstance(ogt, (int, float)) and ogt > 0:
                         self.porte_fin[a["AID"]] = max(self.porte_fin.get(a["AID"], 0), t + ogt)
         return True
@@ -2115,8 +2174,10 @@ class ModuleDefense:
         d = T.json_ou_none(rep[2]) if rep else None
         if rep and rep[1] != 0 and isinstance(d, dict) and isinstance(d.get("CC2T"), int):
             prix = d["CC2T"]
-            if prix > PRIX_PORTE_MAX and not self.cfg.get("porte_max_jour"):   # 21/12 : sinon c'est la limite du joueur qui compte
-                self._noter("   porte NON ouverte : le jeu demande %d rubis (plus de %d)." % (prix, PRIX_PORTE_MAX))
+            refus = self._prix_refuse(prix)
+            if refus:
+                self._noter("   porte NON ouverte sur %s : %s. Le bot essaie seulement d'envoyer les soldats."
+                            % (self._nom_chateau(cid), refus))
                 self.porte[cid] = self.horloge() + 600
                 return
             rep = await self._demander("mos", {"cmdID": "mos", "CID": cid, "KID": c["kid"], "CD": 0, "CC2T": prix})
@@ -2128,10 +2189,13 @@ class ModuleDefense:
             self.porte[cid] = self.horloge() + rpt
             self.porte_fin[cid] = self.horloge() + rpt
             self._compter_porte(cid)
-            maxi = self.cfg.get("porte_max_jour")
+            t = self.horloge()
+            suivi = ["%d%s %s" % (n, " sur %d" % self.cfg[k] if self.cfg.get(k) else "", nom) for k, n, nom in
+                     (("porte_max_semaine", self._portes_de_la_semaine(cid, t), "cette semaine"),
+                      ("porte_max_jour", self._portes_du_jour(cid, t), "aujourd'hui")) if self.cfg.get(k)]
             self._noter("PORTE OUVERTE sur %s (%s rubis) pendant %s : les soldats restes au chateau ne seront pas tues%s."
                         % (self._nom_chateau(cid), prix or "?", duree(rpt),
-                           " (porte %d sur %d aujourd'hui)" % (self._portes_du_jour(cid, self.horloge()), maxi) if maxi else ""))
+                           " (porte %s)" % ", ".join(suivi) if suivi else ""))
         else:
             self.porte[cid] = self.horloge() + 60
             self._noter("   ouverture de la porte refusee par le jeu (%s)." % ("code %s" % rep[1] if rep else "pas de reponse"))

@@ -926,7 +926,8 @@ def normaliser_defense(data, ancienne=None):
     erreurs = []
     cfg = {k: v for k, v in ancienne.items() if k not in ("seuil", "porte", "secondes_porte", "commandants_royaumes", "min_par_type",
                                                           "reprise", "reprise_secondes", "engins", "seuil_engins",
-                                                          "condition_engins", "canto", "attente_rappel", "porte_max_jour")}
+                                                          "condition_engins", "canto", "attente_rappel", "porte_max_jour",
+                                                          "porte_max_semaine")}
     # 10/12 : canto programme (heure, duree, chateaux, bot lance apres l'heure)
     c = data.get("canto", ancienne.get("canto"))
     if c is not None:
@@ -996,12 +997,15 @@ def normaliser_defense(data, ancienne=None):
     if sp is not None:
         cfg["secondes_porte"] = sp
     cfg["porte"] = bool(data.get("porte"))
-    # 21/12 : nombre de portes par jour et par chateau, choisi par le joueur (obligatoire quand la porte est activee)
+    # 21/12 et 27/12 : nombre de portes par semaine et par jour, par chateau (au moins une des deux limites quand la porte est activee)
+    ps = data.get("porte_max_semaine")
+    if ps not in (None, ""):
+        cfg["porte_max_semaine"] = _entier(ps, "Portes ouvertes (PO) par semaine et par château, au plus", 1, defense.PORTES_JOUR_MAX, erreurs)
     pm = data.get("porte_max_jour")
     if pm not in (None, ""):
         cfg["porte_max_jour"] = _entier(pm, "Portes ouvertes par jour et par château, au plus", 1, defense.PORTES_JOUR_MAX, erreurs)
-    elif cfg["porte"]:
-        erreurs.append("Porte de secours : indique combien de portes le bot peut ouvrir par jour sur chaque château.")
+    elif cfg["porte"] and ps in (None, ""):
+        erreurs.append("Porte de secours : indique après combien de portes par semaine (ou par jour) le bot s'arrête.")
     # 21/12 : attente apres l'attaque avant de rappeler les soldats, monde par monde
     ar = data.get("attente_rappel") or {}
     if not isinstance(ar, dict) or any(k not in ("0", "1", "2", "3") for k in ar):

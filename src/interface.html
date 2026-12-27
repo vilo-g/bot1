@@ -995,11 +995,12 @@ header{flex-wrap:wrap;gap:8px 12px;padding:12px 16px}header>div:first-child{flex
         <div class="carte">
           <h2>Porte de secours (rubis)</h2>
           <p class="aide">Si les soldats n'ont pas pu partir, le bot ouvre la porte pendant 6 h : ils ne sont pas tués.</p>
-          <p class="aide">Payée en rubis, <b>de plus en plus cher</b> : <span id="d-prix-portes"></span>…</p>
-          <div class="grille g3">
+          <p class="aide">Payée en rubis, <b>de plus en plus cher</b> : <span id="d-prix-portes"></span>… Le prix repart au plus bas chaque lundi.</p>
+          <div class="grille g4" style="align-items:end">
             <label class="interrupteur"><input type="checkbox" id="d-porte"><i></i>Ouvrir la porte si besoin</label>
             <label class="champ">Combien de secondes avant l'attaque<input type="number" id="d-sec" min="5" max="600"></label>
-            <label class="champ">Portes par jour, par château<input type="number" id="d-porte-max" min="1" max="50" placeholder="ex. 2"></label>
+            <label class="champ" title="Par château, depuis lundi. Les portes que tu ouvres toi-même comptent aussi.">Arrêter après … PO dans la semaine<input type="number" id="d-porte-sem" min="1" max="50" placeholder="ex. 3"></label>
+            <label class="champ">PO par jour, au plus<input type="number" id="d-porte-max" min="1" max="50" placeholder="sans limite"></label>
           </div>
           <p class="aide" style="margin:8px 0 0" id="d-porte-aide"></p>
         </div>
@@ -2615,7 +2616,7 @@ $("#a-enregistrer").addEventListener("click", async () => {
 /* ------------------------------------------------------------------ module defense */
 function etatDefense(c){ c = copie(c); c = c || {}; const cr = {}; for(const k of CLES_CANTO) cr[k] = String(cmdTexte((c.commandants_royaumes || {})[k]));
   return {seuil: c.seuil != null ? String(c.seuil) : "", porte: !!c.porte, secondes_porte: String(c.secondes_porte || 30), cmds: cr,
-          porte_max: c.porte_max_jour != null ? String(c.porte_max_jour) : "",
+          porte_max: c.porte_max_jour != null ? String(c.porte_max_jour) : "", porte_sem: c.porte_max_semaine != null ? String(c.porte_max_semaine) : "",
           attentes: Object.fromEntries(["0","1","2","3"].map(k => [k, (c.attente_rappel || {})[k] != null ? String(c.attente_rappel[k]) : ""])),
           min_par_type: String(c.min_par_type || 100), reprise: c.reprise !== false, reprise_secondes: String(c.reprise_secondes || 60),
           engins: c.engins === true, seuil_engins: String(c.seuil_engins || 50), condition_engins: c.condition_engins === "et" ? "et" : "ou",
@@ -2631,7 +2632,8 @@ function erreursDefense(d){
   const err = [], s = +d.seuil, sp = +d.secondes_porte;
   if(!/^\d+$/.test(String(d.seuil).trim()) || s < 1) err.push("Indique à partir de combien de soldats dans l'attaque le bot réagit (1 ou plus).");
   if(!/^\d+$/.test(String(d.secondes_porte).trim()) || sp < 5 || sp > 600) err.push("Porte : entre 5 et 600 secondes avant l'arrivée.");
-  if(d.porte_max && (!/^\d+$/.test(d.porte_max) || +d.porte_max < 1 || +d.porte_max > 50)) err.push("Portes par jour et par château : entre 1 et 50.");
+  if(d.porte_max && (!/^\d+$/.test(d.porte_max) || +d.porte_max < 1 || +d.porte_max > 50)) err.push("PO par jour et par château : entre 1 et 50.");
+  if(d.porte_sem && (!/^\d+$/.test(d.porte_sem) || +d.porte_sem < 1 || +d.porte_sem > 50)) err.push("PO par semaine et par château : entre 1 et 50.");
   for(const k in d.attentes){ const v = d.attentes[k]; if(v && (!/^\d+$/.test(v) || +v < 20 || +v > 3600)) err.push("Retour des soldats, " + NOMS[k] + " : entre 20 et 3600 secondes."); }
   if(!/^\d+$/.test(String(d.min_par_type).trim()) || +d.min_par_type < 1) err.push("Indique à partir de combien de soldats un type est envoyé (1 ou plus).");
   if(!/^\d+$/.test(String(d.reprise_secondes).trim()) || +d.reprise_secondes < 10 || +d.reprise_secondes > 600) err.push("Reprise de la main : entre 10 et 600 secondes.");
@@ -2645,14 +2647,18 @@ function dessinerDefense(){
   if(document.activeElement !== $("#d-seuil")) $("#d-seuil").value = d.seuil;
   if(document.activeElement !== $("#d-sec")) $("#d-sec").value = d.secondes_porte;
   if(document.activeElement !== $("#d-min")) $("#d-min").value = d.min_par_type;
-  $("#d-porte").checked = d.porte; $("#d-sec").disabled = $("#d-porte-max").disabled = !d.porte;
+  $("#d-porte").checked = d.porte; $("#d-sec").disabled = $("#d-porte-max").disabled = $("#d-porte-sem").disabled = !d.porte;
   // 21/12 : limite de portes par jour et par château, et attente avant le rappel monde par monde
   if(document.activeElement !== $("#d-porte-max")) $("#d-porte-max").value = d.porte_max;
-  const prix = serveur.prix_portes || [450], nb = /^\d+$/.test(d.porte_max) ? +d.porte_max : 0;
-  $("#d-prix-portes").textContent = prix.map((p, i) => fmtN(p).replace(/\s/g, "\u00a0") + (i ? "" : " rubis")).join(", puis ");
-  $("#d-porte-aide").style.color = d.porte && !nb ? "var(--orange)" : "";
-  $("#d-porte-aide").textContent = !d.porte ? "" : !nb ? "Choisis combien de portes par jour."
-    : nb <= prix.length ? "Au plus " + fmtN(prix.slice(0, nb).reduce((a, b) => a + b, 0)) + " rubis par jour et par château." : "";
+  if(document.activeElement !== $("#d-porte-sem")) $("#d-porte-sem").value = d.porte_sem;
+  // 27/12 : limite par semaine ; à partir de la dernière porte de la liste, le prix n'augmente plus
+  const prix = serveur.prix_portes || [450], lu = v => /^\d+$/.test(v) && +v <= 50 ? +v : 0, sem = lu(d.porte_sem), jour = lu(d.porte_max);
+  const cout = n => Array.from({length: n}, (_, i) => prix[Math.min(i, prix.length - 1)]).reduce((a, b) => a + b, 0);
+  $("#d-prix-portes").textContent = prix.slice(0, 5).map((p, i) => fmtN(p).replace(/\s/g, "\u00a0") + (i ? "" : " rubis")).join(", puis ");
+  $("#d-porte-aide").style.color = d.porte && !sem && !jour ? "var(--orange)" : "";
+  $("#d-porte-aide").textContent = !d.porte ? "" : !sem && !jour ? "Choisis après combien de PO le bot s'arrête."
+    : sem ? "Au plus " + fmtN(cout(sem)) + " rubis par semaine et par château. La dernière coûte " + fmtN(prix[Math.min(sem, prix.length) - 1]) + " rubis."
+    : "Sans limite par semaine, le prix peut monter jusqu'à " + fmtN(prix[prix.length - 1]) + " rubis la porte.";
   const za = $("#d-attentes");
   if(!za.children.length) for(const k of ["0","1","2","3"]){
     const i = el("input",{type:"number", id:"d-attente-"+k, min:"20", max:"3600", placeholder:"20"});
@@ -2688,6 +2694,7 @@ $("#d-seuil").addEventListener("input", e => { etat.defense.seuil = e.target.val
 $("#d-min").addEventListener("input", e => { etat.defense.min_par_type = e.target.value.trim(); changer("defense", false); });
 $("#d-sec").addEventListener("input", e => { etat.defense.secondes_porte = e.target.value.trim(); changer("defense", false); });
 $("#d-porte-max").addEventListener("input", e => { etat.defense.porte_max = e.target.value.trim(); changer("defense", false); dessinerDefense(); });
+$("#d-porte-sem").addEventListener("input", e => { etat.defense.porte_sem = e.target.value.trim(); changer("defense", false); dessinerDefense(); });
 $("#d-porte").addEventListener("change", e => { etat.defense.porte = e.target.checked; changer("defense"); });
 $("#d-reprise").addEventListener("change", e => { etat.defense.reprise = e.target.checked; changer("defense"); });
 $("#d-reprise-sec").addEventListener("input", e => { etat.defense.reprise_secondes = e.target.value.trim(); changer("defense", false); });
@@ -2772,11 +2779,11 @@ $("#d-annuler").addEventListener("click", () => { etat.defense = etatDefense(ser
 $("#d-enregistrer").addEventListener("click", async () => {
   const liste = $("#d-erreurs"); liste.replaceChildren();
   const d = etat.defense, err = erreursDefense(d);
-  if(d.porte && !d.porte_max) err.push("Porte de secours : indique combien de portes le bot peut ouvrir par jour sur chaque château.");
+  if(d.porte && !d.porte_max && !d.porte_sem) err.push("Porte de secours : indique après combien de PO le bot s'arrête.");
   if(err.length){ marquer("defense", "Pas enregistré : corrige les points ci-dessous.", "err"); liste.replaceChildren(...err.map(x => el("li",{}, x))); return; }
   try{
     const cr = {}; for(const k of CLES_CANTO) if(d.cmds[k].trim()) cr[k] = cmdListe(d.cmds[k]);
-    const r = await api("/api/config/defense", {seuil: +d.seuil, porte: d.porte, porte_max_jour: d.porte_max ? +d.porte_max : null,
+    const r = await api("/api/config/defense", {seuil: +d.seuil, porte: d.porte, porte_max_jour: d.porte_max ? +d.porte_max : null, porte_max_semaine: d.porte_sem ? +d.porte_sem : null,
                                                  attente_rappel: Object.fromEntries(Object.entries(d.attentes).filter(([, v]) => v).map(([k, v]) => [k, +v])),
                                                  secondes_porte: +d.secondes_porte, commandants_royaumes: cr, min_par_type: +d.min_par_type,
                                                  reprise: d.reprise, reprise_secondes: +d.reprise_secondes, engins: d.engins,

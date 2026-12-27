@@ -236,11 +236,15 @@ adresses seulement (`connexion_auto.DOMAINES_PUB`) ; Chrome les met en attente e
 
 - **Retour des soldats** (page Défense) : secondes d'attente après l'attaque, une case par monde (`"attente_rappel": {"0": 180}`, 20 à
   3600, 20 par défaut ; les avant-postes suivent le vert). Une 2e attaque qui part pendant l'attente : les soldats restent à l'abri.
-- **Limite de portes** : `"porte_max_jour"`, par château et par jour (minuit à minuit, heure du PC), choisie par le joueur et demandée à
-  l'enregistrement quand la porte est cochée. Comptées dans `captures/etat_portes.json` (seulement celles ouvertes par le bot). Limite
-  atteinte : le bot essaie seulement d'envoyer les soldats. Réglages d'avant, sans limite : porte refusée au-delà de 2000 rubis.
+- **Limite de portes (PO)**, par château ; au moins une des deux est demandée à l'enregistrement quand la porte est cochée. Limite atteinte :
+  le bot essaie seulement d'envoyer les soldats. Réglages d'avant, sans limite : porte refusée au-delà de 2000 rubis.
+  - `"porte_max_semaine"` (27/12) : depuis lundi, d'après le compteur du jeu (`dcl`, champ `OGC` : portes ouvertes à la main comprises),
+    relu avec l'attaque ; s'il manque, les portes ouvertes par le bot ;
+  - `"porte_max_jour"` : minuit à minuit, heure du PC, seulement celles ouvertes par le bot (`captures/etat_portes.json`).
+- **Avant de payer** (27/12) : le jeu annonce le prix (`CC2T`), rien n'est encore payé. Le bot refuse si le prix dépasse celui de la
+  dernière porte permise dans la semaine, ou s'il n'y a pas assez de rubis (stock pas connu : il essaie, le jeu tranche).
 - **Prix** (code du jeu, `getOpenGateCosts`) : `450 × n^(1,1 + n/10)` rubis à la n-ième ouverture du même château : 450, 1 110, 2 090,
-  3 600, 5 910... Quand ce compteur du jeu repart à zéro n'est pas connu.
+  3 600, 5 910... Le prix n'augmente plus après la 9e. Le compteur repart à zéro le lundi (code du jeu : `kik` avec `DOW` = lundi).
 - **Pas changé** : chaque attaque est comparée seule aux seuils (plusieurs petites attaques sous le seuil ne sont pas additionnées).
 - **Limite connue** : porte pas cochée, refusée ou limite atteinte, et soldats qui rentrent moins de 3 à 4 s avant l'attaque : pas le
   temps de les renvoyer.

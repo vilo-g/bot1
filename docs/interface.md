@@ -25,7 +25,7 @@ Les pages se lisent sans effort : environ trois fois moins de texte d'aide qu'av
 
 - **une phrase courte par carte**, qui dit ce que fait le bot ; rien sur ce qui se voit déjà à l'écran, rien de répété d'une carte à
   l'autre. Une précision utile une fois va dans l'info-bulle (`title`), une règle de jeu dans la fenêtre « Bon à savoir » ;
-- un réglage qui manque s'écrit en orange sous sa case (« Choisis combien de portes par jour. ») ;
+- un réglage qui manque s'écrit en orange sous sa case (« Choisis après combien de PO le bot s'arrête. ») ;
 - les nombres passent par `pl(n, "attaque envoyée")` : « 1 attaque envoyée », « 12 attaques envoyées », jamais « attaque(s) ».
 
 **« Lancer ce module »**, à côté du titre de chaque page de module : c'est la même case que dans le tableau de bord. « Pas avec
