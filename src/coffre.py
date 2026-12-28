@@ -15,6 +15,8 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import serveurs     # noqa: E402
+
 RACINE = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 FICHIER = os.path.join(RACINE, "captures", "identifiants.json")
 DESCRIPTION = "GGE bot - mot de passe du compte"
@@ -86,13 +88,17 @@ def verifier_pseudo(pseudo):
     return pseudo.strip()
 
 
-def enregistrer(pseudo, mdp=None, fichier=None):
-    """Enregistre le pseudo, et le mot de passe (chiffre) s'il est donne. mdp=None : on garde celui deja enregistre."""
+def enregistrer(pseudo, mdp=None, fichier=None, serveur=None):
+    """Enregistre le pseudo, le mot de passe (chiffre) s'il est donne et le numero du serveur (28/12). None : on garde l'ancien."""
     pseudo = verifier_pseudo(pseudo)
+    if serveur is not None and not serveurs.valide(serveur):
+        raise ErreurCoffre("Serveur inconnu : choisis-le dans la liste.")
     d = _lire(fichier)
     if d.get("pseudo") and d.get("pseudo") != pseudo and mdp is None:
         d.pop("mdp", None)                                  # autre compte : l'ancien mot de passe ne va pas avec
     d["pseudo"] = pseudo
+    if serveur is not None:
+        d["serveur"] = serveur
     if mdp is not None:
         if not isinstance(mdp, str) or not mdp or len(mdp) > 200 or any(c in mdp for c in "\r\n"):
             raise ErreurCoffre("Mot de passe vide ou invalide.")
@@ -122,9 +128,15 @@ def identifiants(fichier=None):
         return pseudo, None
 
 
+def serveur(fichier=None):
+    """Numero du serveur choisi dans la page Compte, ou None."""
+    n = _lire(fichier).get("serveur")
+    return n if serveurs.valide(n) else None
+
+
 def etat(fichier=None):
     """Ce que la page peut savoir (jamais le mot de passe lui-meme)."""
     d = _lire(fichier)
     pseudo, mdp = identifiants(fichier)
     return {"pseudo": pseudo, "mdp_enregistre": bool(d.get("mdp")), "mdp_lisible": mdp is not None,
-            "windows": os.name == "nt"}
+            "windows": os.name == "nt", "serveur": serveur(fichier)}

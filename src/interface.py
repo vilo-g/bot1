@@ -34,6 +34,7 @@ import cases            # noqa: E402
 import combat       # noqa: E402
 import bot          # noqa: E402
 import coffre       # noqa: E402
+import serveurs     # noqa: E402
 import maj          # noqa: E402
 import achats       # noqa: E402
 import sessions     # noqa: E402
@@ -57,7 +58,7 @@ NOMS_UNITES = {215: "Vierge à bouclier", 2069: "Guerrier à arc court relique",
                10: "Horreur mortelle vétéran", 9: "Horreur démoniaque vétéran", 545: "Gardien écaille-lige",
                556: "Tireur de la dure écaille", 523: "Archer ailé de verre", 484: "Pisteuse esseulée", 277: "Loup féroce",
                753: "Tueur de démons"}     # noms avec accents pour la page
-VERSION = "2026-12-26-cases1"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
+VERSION = "2026-12-28-serveurs1"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
 ETAT_PERIME = 30            # secondes : sans nouvelle du bot depuis plus longtemps, on le considere arrete
 JOURNAUX = {"bot": lambda: bot.FICHIER_CONSOLE, "tours": lambda: tours.FICHIER_JOURNAL,
             "forteresses": lambda: forteresses.FICHIER_JOURNAL}
@@ -1672,6 +1673,7 @@ def tout_etat():
                          "incompatibles": list(getattr(m, "LANCEUR_INCOMPATIBLES", ()))} for m in bot.a_choisir()],
             "royaumes": {str(k): v for k, v in tours.ROYAUMES.items()}, "soldat_tours": tours.ID_SOLDAT,
             "reserve_max_secondes": forteresses.RESERVE_MAX_SECONDES, "compte": coffre.etat(), "version": VERSION,
+            "serveurs": serveurs.pour_interface(), "serveur_defaut": serveurs.DEFAUT.id,
             "unites_tours": [_unite(u) for u in tours.UNITES_TOURS], "unites_rapides": [_unite(u) for u in tours.UNITES_RAPIDES],
             "nb_soldats_max": tours.NB_SOLDATS_MAX}
 
@@ -1811,11 +1813,16 @@ class Gestionnaire(BaseHTTPRequestHandler):
                 if mdp is not None and not isinstance(mdp, str):
                     raise ErreurSaisie(["Mot de passe invalide."])
                 try:
-                    e = coffre.enregistrer(data.get("pseudo"), mdp or None)
+                    e = coffre.enregistrer(data.get("pseudo"), mdp or None, serveur=data.get("serveur"))
                 except coffre.ErreurCoffre as ex:
                     raise ErreurSaisie([str(ex)])
                 import connexion_bot
                 connexion_bot.memoriser_pseudo(e["pseudo"])
+                if etat_bot().get("etat") == "arrete":         # sinon : au prochain lancement du bot (session.py)
+                    try:
+                        serveurs.ranger()
+                    except serveurs.ErreurServeur:
+                        pass                                   # refait, et dit, au lancement du bot
                 return self._json(200, {"ok": True, "compte": e})
             if chemin == "/api/compte/effacer":
                 return self._json(200, {"ok": True, "compte": coffre.effacer_mdp()})

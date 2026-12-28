@@ -115,6 +115,19 @@ avec une explication, rien n'est enregistré. Les autres réglages (châteaux ch
 - **Effacer le mot de passe** le retire du fichier. Mot de passe laissé vide à l'enregistrement = on garde celui enregistré.
 - S'il est refusé par le jeu, le bot s'arrête sans réessayer (pour ne pas bloquer le compte) : corrige-le dans la page Compte.
 
+### Serveur du compte (28/12)
+
+- Liste **Serveur** de la page Compte : les 39 serveurs du jeu (`src/serveurs.py`, repris de `config/network/1.xml` du jeu le 28/12).
+  Gardé dans `captures/identifiants.json` (`"serveur"` = numéro). Rien d'enregistré : France (FR1), comme avant.
+- **Avant de taper le mot de passe** : la page du jeu doit être sur le bon serveur. Sinon le bot le règle et recharge la page une fois.
+  Plusieurs serveurs ont la même adresse (INT1, SK1 et GB1...) : le bot regarde alors aussi le numéro retenu par la page.
+- **Une fois connecté** : la zone des messages du jeu (`EmpireEx_3` = FR1) doit être celle du serveur choisi, sinon le bot s'arrête
+  avant de lancer un module.
+- **Session enregistrée sur un autre serveur** que celui choisi : oubliée, le bot se connecte avec le mot de passe.
+- **Changement de serveur** : cartes, tours libres, portes ouvertes, attaques du jour... sont mis de côté dans
+  `captures/serveurs/<numéro>/` et reviennent si on revient sur ce serveur. Les réglages des modules restent : châteaux à vérifier.
+- Pas encore vu sur le vrai jeu avec un autre serveur que FR1.
+
 ## Copie pour un ami (retirée le 20/12)
 
 Le bouton « Créer la copie pour un ami » de la page Compte a été retiré : le bot ne se partage plus depuis l'interface.

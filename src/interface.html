@@ -776,6 +776,7 @@ header{flex-wrap:wrap;gap:8px 12px;padding:12px 16px}header>div:first-child{flex
         <div class="carte">
           <h2>Compte du jeu</h2>
           <p class="aide">Enregistre ton mot de passe : le bot se connecte alors tout seul. Il reste sur ce PC, chiffré par Windows.</p>
+          <label class="champ" style="max-width:420px;margin-bottom:14px">Serveur<select id="c-serveur"></select></label>
           <div class="grille g2">
             <label class="champ">Pseudo<input type="text" id="c-pseudo" autocomplete="off" spellcheck="false"></label>
             <label class="champ"><span>Mot de passe <span id="c-mdp-aide" style="color:var(--dim)"></span></span>
@@ -1146,7 +1147,7 @@ function choixCotes(valeur, choisir){
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
 const nomCheval = c => (CHEVAL.find(x => x[0] === c) || ["", "?"])[1].toLowerCase();
-const VERSION = "2026-12-26-cases1";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2026-12-28-serveurs1";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
 const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null, berimond:null};      // formulaires en cours
 const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false, berimond:false};
@@ -1174,7 +1175,7 @@ function cmdTexte(l){ return Array.isArray(l) ? l.join(";") : (l || ""); }
 function cmdListe(t){ return String(t||"").split(";").map(x=>x.trim()).filter(x=>/^\d+$/.test(x)).map(Number); }
 
 /* ------------------------------------------------------------------ navigation */
-const TITRES = {accueil:["Tableau de bord","Lance le bot et suis ce qu'il fait"], compte:["Compte","Pseudo et mot de passe"], tours:["Tours","Attaque les tours les plus proches"],
+const TITRES = {accueil:["Tableau de bord","Lance le bot et suis ce qu'il fait"], compte:["Compte","Serveur, pseudo et mot de passe"], tours:["Tours","Attaque les tours les plus proches"],
   montee:["Tours lev max","Monte une tour au niveau voulu"], evenements:["Événements","Nomades, corbeaux de sang ou samouraïs"], khan:["Khan","Attaque le camp du Khan et défend ton château"],
   berimond:["Bérimond","Construit ton camp et attaque les tours"], forteresses:["Forteresses","Attaque les forteresses les plus proches"], achats:["Achats","Dépense tes pièces en trop en engins"],
   defense:["Défense","Met tes soldats à l'abri quand on t'attaque"], transferts:["Transferts","Partage les ressources entre tes royaumes"], recrutement:["Recrutement","Remplit la caserne et l'atelier"],
@@ -4571,6 +4572,9 @@ $("#b-arreter").addEventListener("click", async () => {
 function dessinerCompte(){
   const c = serveur.compte || {};
   if(document.activeElement !== $("#c-pseudo")) $("#c-pseudo").value = c.pseudo || serveur.pseudo || "";
+  const l = $("#c-serveur");
+  if(!l.options.length) l.append(...(serveur.serveurs || []).map(([id, nom]) => el("option",{value:id}, nom)));
+  if(document.activeElement !== l) l.value = c.serveur ?? serveur.serveur_defaut;
   const p = $("#p-compte");
   if(c.mdp_enregistre && c.mdp_lisible){ p.textContent = "enregistré"; p.className = "pastille ok"; $("#c-mdp-aide").textContent = "· enregistré"; }
   else if(c.mdp_enregistre){ p.textContent = "illisible"; p.className = "pastille"; $("#c-mdp-aide").textContent = "· illisible sur ce PC : enregistre-le de nouveau"; }
@@ -4581,10 +4585,14 @@ function dessinerCompte(){
 $("#c-voir").addEventListener("click", () => { const i = $("#c-mdp"); i.type = i.type === "password" ? "text" : "password"; });
 $("#c-enregistrer").addEventListener("click", async () => {
   $("#c-erreurs").replaceChildren(); $("#c-msg").textContent = "";
+  const avant = (serveur.compte || {}).serveur ?? serveur.serveur_defaut;
   try{
-    const d = await api("/api/compte", {pseudo: $("#c-pseudo").value, mdp: $("#c-mdp").value || null});
+    const d = await api("/api/compte", {pseudo: $("#c-pseudo").value, mdp: $("#c-mdp").value || null, serveur: +$("#c-serveur").value || null});
     serveur.compte = d.compte; serveur.pseudo = d.compte.pseudo; $("#c-mdp").value = ""; $("#c-mdp").type = "password";
-    $("#pseudo").textContent = d.compte.pseudo; dessinerCompte(); $("#c-msg").textContent = "Enregistré.";
+    $("#pseudo").textContent = d.compte.pseudo; dessinerCompte();
+    const change = (d.compte.serveur ?? avant) !== avant;
+    if(change) serveur.chateaux = (await api("/api/etat")).chateaux;
+    $("#c-msg").textContent = change ? "Enregistré. Nouveau serveur au prochain lancement du bot : vérifie les châteaux choisis dans tes modules." : "Enregistré.";
   }catch(e){ $("#c-erreurs").replaceChildren(...(e.erreurs||["Erreur"]).map(x => el("li",{},x))); }
 });
 $("#c-effacer").addEventListener("click", async () => {

@@ -28,14 +28,17 @@ import asyncio
 import getpass
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import time
 import urllib.request
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import test_envoi as T
+import test_envoi as T  # noqa: E402
+import serveurs         # noqa: E402
 
 CDP_HTTP = "http://127.0.0.1:9222"
 URL_JEU = "https://empire.goodgamestudios.com/"
@@ -98,7 +101,7 @@ JS_OUTILS = r"""
       return {mdp: !!c.mdp, pseudo: !!choisirPseudo(c), mode: API.mode()};
     },
     serveur(voulu) {
-      // choisit « France » dans une liste deroulante HTML si elle existe ; renvoie ce qui est affiche
+      // choisit le serveur voulu dans une liste deroulante HTML si elle existe ; renvoie ce qui est affiche
       const out = [];
       tous(document, 'select').filter(visible).forEach(sel => {
         const txt = o => (o.text || '').trim();
@@ -307,12 +310,9 @@ async def js(nav, s, cid, appel):
 
 
 # Monde (serveur) choisi par la page : la page du jeu le retient dans son stockage local (cle ci-dessous, champ instanceId).
-# Sur un Chrome neuf, elle peut proposer un autre monde que France : le bot le regle AVANT de taper les identifiants.
+# Sur un Chrome neuf, elle peut proposer un autre monde : le bot regle celui du compte (serveurs.py) AVANT de taper les identifiants.
 HOTE_JEU = "empire.goodgamestudios.com"
 CLE_DONNEES_JEU = "ggs.gameData_12_1_nc"
-SERVEUR = "-fr1-"                          # monde voulu : France
-INSTANCES_CONNUES = {"-fr1-": 3}           # France (zone EmpireEx_3) : lu sur une vraie session
-FICHIER_MONDE = "monde.json"               # numero du monde appris sur une connexion reussie (remplace la valeur ci-dessus)
 ATTENTE_LLI = 12                           # secondes : apres Entree, le jeu doit avoir envoye sa demande de connexion (vu tout de
                                            # suite ; ce delai ne sert que si rien ne part)
 ATTENTE_COOKIES = 150                      # secondes : le joueur doit repondre lui-meme a la fenetre des cookies
@@ -320,8 +320,8 @@ ATTENTE_FORMULAIRE = 20                    # secondes : l'ecran de connexion doi
 # 23/12 : refus du serveur (code du jeu : ce que ca veut dire, quoi faire). Un refus n'est jamais retente tout seul.
 REFUS = {
     "20": ("mot de passe incorrect", "corrige-le dans la page Compte"),
-    "21": ("pseudo inconnu sur le monde France", "verifie-le dans la page Compte"),
-    "26": ("ce compte n'a pas de chateau sur le monde France", "connecte-toi une fois au jeu a la main"),
+    "21": ("pseudo inconnu sur ce serveur", "verifie le pseudo et le serveur dans la page Compte"),
+    "26": ("ce compte n'a pas de chateau sur ce serveur", "verifie le serveur dans la page Compte, ou connecte-toi une fois au jeu a la main"),
     "27": ("ce compte est banni par le jeu", None),
     "453": ("trop d'essais de connexion", None),
 }
@@ -646,18 +646,6 @@ class ErreurMonde(T.ErreurCDP):
     """Le jeu reste sur un autre monde que celui voulu : inutile de reessayer, il faut le choisir a la main une fois."""
 
 
-def lire_instance(dossier, serveur):
-    """Numero du monde voulu (ex. 3 pour '-fr1-') : appris sur une connexion reussie, sinon la valeur connue, sinon None."""
-    try:
-        with open(os.path.join(dossier or ".", FICHIER_MONDE), encoding="utf-8") as f:
-            d = json.load(f)
-        if d.get("serveur") == serveur and isinstance(d.get("instanceId"), int):
-            return d["instanceId"]
-    except (OSError, ValueError, AttributeError):
-        pass
-    return INSTANCES_CONNUES.get(serveur)
-
-
 async def instance_page(nav, page):
     """Monde retenu par la page du jeu (instanceId), ou None."""
     expr = ("(()=>{try{const d=JSON.parse(localStorage.getItem(%s)||'null');return d&&Number.isInteger(d.instanceId)?d.instanceId:null}"
@@ -669,35 +657,25 @@ async def instance_page(nav, page):
         return None
 
 
-async def noter_instance(nav, page, dossier, serveur):
-    """Apres une connexion reussie sur le bon serveur : retient le numero de ce monde (pour le regler plus tard si besoin)."""
-    inst = await instance_page(nav, page)
-    if not isinstance(inst, int) or not dossier:
-        return
-    try:
-        os.makedirs(dossier, exist_ok=True)
-        with open(os.path.join(dossier, FICHIER_MONDE), "w", encoding="utf-8") as f:
-            json.dump({"serveur": serveur, "instanceId": inst}, f)
-    except OSError:
-        pass
-
-
-def js_depart(instance=None):
+def js_depart(instance=None, impose=False):
     """23/12 : script lance AVANT ceux du jeu a chaque chargement de la page (Page.addScriptToEvaluateOnNewDocument) :
       - la page garde la liste des sockets du jeu des leur creation (globalThis.__ggeSocks) : le bot trouve celui du jeu tout de
         suite au lieu de fouiller la memoire de la page (4 s a chaque fois) ;
       - globalThis.__ggeSession : le jeu a-t-il une session enregistree dans ce Chrome (oui / non seulement, jamais son contenu) ?
         Sans elle, inutile d'attendre qu'il se connecte tout seul ;
       - aucune session enregistree : le monde voulu est regle avant le premier chargement (Chrome neuf : le jeu propose un autre
-        monde). Avec une session, le monde du joueur n'est pas touche."""
+        monde). Avec une session, le monde du joueur n'est pas touche ;
+      - 28/12, impose (serveur choisi dans la page Compte) : une session enregistree sur un AUTRE serveur est oubliee (son jeton
+        seulement) : le bot se connecte avec le mot de passe sur le serveur choisi."""
     return ("(function(){try{const O=globalThis.WebSocket;if(O&&!globalThis.__ggeSocks){const l=globalThis.__ggeSocks=[];"
             "globalThis.WebSocket=new Proxy(O,{construct(c,a,n){const s=Reflect.construct(c,a,n);"
             "try{l.push(s);if(l.length>20)l.shift()}catch(e){}return s}})}}catch(e){}"
             "try{if(location.hostname!==%s)return;const k=%s;let d=null;try{d=JSON.parse(localStorage.getItem(k)||'null')}catch(e){}"
-            "globalThis.__ggeSession=!!(d&&d.p_username&&d.p_loginToken);const v=%s;"
+            "const v=%s;if(%s&&v!==null&&d&&d.p_loginToken&&d.instanceId!==v){delete d.p_loginToken;localStorage.setItem(k,JSON.stringify(d))}"
+            "globalThis.__ggeSession=!!(d&&d.p_username&&d.p_loginToken);"
             "if(v!==null&&!globalThis.__ggeSession&&(!d||d.instanceId!==v)){if(!d||typeof d!=='object')d={};d.instanceId=v;"
             "localStorage.setItem(k,JSON.stringify(d))}}catch(e){}})();"
-            % (json.dumps(HOTE_JEU), json.dumps(CLE_DONNEES_JEU), json.dumps(instance)))
+            % (json.dumps(HOTE_JEU), json.dumps(CLE_DONNEES_JEU), json.dumps(instance), json.dumps(bool(impose))))
 
 
 def js_regler_monde(instance):
@@ -726,12 +704,24 @@ async def recharger_sur_monde(nav, page, instance):
 
 def monde_de(adr):
     """'wss://ep-live-de1-game.goodgamestudios.com/' -> 'de1' (pour les messages)."""
-    import re
-    m = re.search(r"-([a-z]{2,6}\d*)-game\.", adr or "")
+    m = re.search(r"//ep-live-(?:mz-)?([a-z0-9-]+)-game\.", adr or "")
     return m.group(1) if m else (adr or "?")
 
 
-async def verifier_monde(nav, jeu, page, serveur, dossier, sortie):
+async def sur_le_serveur(nav, page, serveur, adr):
+    """28/12 : la page est-elle sur `serveur` ? L'adresse du socket, et si d'autres serveurs ont la meme, le numero retenu par la page."""
+    return serveurs.adresse_ok(serveur, adr) and (not serveurs.partage(serveur) or await instance_page(nav, page) == serveur.id)
+
+
+def verifier_zone(serveur, zone):
+    """28/12 : zone des messages du jeu une fois connecte (seule preuve sure du serveur) ; zone pas connue : rien a dire."""
+    if zone and zone != serveurs.zone(serveur):
+        autre = serveurs.de_zone(zone)
+        raise ErreurMonde("ATTENTION : connecte au serveur %s au lieu de %s : le bot n'y fait rien. Verifie le serveur dans la page "
+                          "Compte, puis relance le bot." % (autre.code if autre else zone, serveur.code))
+
+
+async def verifier_monde(nav, jeu, page, serveur, sortie):
     """AVANT de taper les identifiants : le socket de la page doit etre sur le bon serveur. Sinon, le monde voulu est
     regle dans la page, qui est rechargee (une fois). Renvoie l'adresse du socket (ou None s'il n'est pas trouve)."""
     if not serveur:
@@ -744,15 +734,11 @@ async def verifier_monde(nav, jeu, page, serveur, dossier, sortie):
             raise
         except (T.ErreurCDP, asyncio.TimeoutError):
             return None
-    if serveur in adr:
+    if await sur_le_serveur(nav, page, serveur, adr):
         return adr
-    instance = lire_instance(dossier, serveur)
-    if instance is None:
-        raise ErreurMonde("ATTENTION : la page du jeu est sur le monde %s, pas sur %s. Dans la fenetre Chrome du bot, choisis le "
-                          "bon monde dans la liste, puis relance le bot." % (monde_de(adr), serveur.strip("-")))
-    sortie("ATTENTION : la page du jeu est sur le monde %s : je choisis le monde France (n %d) et je recharge la page."
-           % (monde_de(adr), instance))
-    await recharger_sur_monde(nav, page, instance)
+    sortie("ATTENTION : la page du jeu est sur un autre serveur (%s) : je choisis %s et je recharge la page."
+           % (monde_de(adr), serveur.code))
+    await recharger_sur_monde(nav, page, serveur.id)
     jeu.session = None
     await attendre_jeu_charge(nav, sortie)
     adr = None
@@ -760,14 +746,14 @@ async def verifier_monde(nav, jeu, page, serveur, dossier, sortie):
     while time.time() < fin:                     # le socket du nouveau monde s'ouvre pendant le chargement
         try:
             adr = await asyncio.wait_for(jeu.connecter(), 10)
-            if serveur in adr:
-                sortie("   monde France choisi (%s)." % monde_de(adr))
+            if await sur_le_serveur(nav, page, serveur, adr):
+                sortie("   serveur %s choisi." % serveur.code)
                 return adr
         except (T.ErreurCDP, asyncio.TimeoutError):
             jeu.session = None
         await asyncio.sleep(1)
-    raise ErreurMonde("ATTENTION : la page du jeu reste sur le monde %s malgre le reglage. Dans la fenetre Chrome du bot, "
-                      "choisis le monde France dans la liste, puis relance le bot." % monde_de(adr))
+    raise ErreurMonde("ATTENTION : la page du jeu reste sur un autre serveur (%s) malgre le reglage. Dans la fenetre Chrome du bot, "
+                      "choisis le serveur %s dans la liste, puis relance le bot." % (monde_de(adr), serveur.code))
 
 
 async def ouvrir_formulaire(nav, page, s, cid, calib, sortie, delai=ATTENTE_FORMULAIRE):
@@ -815,11 +801,11 @@ async def remplir(nav, page, s, cid, nom, champ, valeur, sortie, essais=4):
     await asyncio.sleep(0.5)
 
 
-async def connexion_canevas(nav, jeu, page, pseudo, mdp, calib, sortie, delai_jeu, serveur=None, dossier=None):
+async def connexion_canevas(nav, jeu, page, pseudo, mdp, calib, sortie, delai_jeu, serveur=None):
     """Formulaire dessine dans le jeu : vrais clics (page a taille fixe, positions calibrees) + vraie frappe."""
     s, cid = await attendre_jeu_charge(nav, sortie)
     sortie("   jeu charge.")
-    adr = await verifier_monde(nav, jeu, page, serveur, dossier, sortie)    # AVANT de taper quoi que ce soit
+    adr = await verifier_monde(nav, jeu, page, serveur, sortie)    # AVANT de taper quoi que ce soit
     if adr:
         s, cid = await attendre_jeu_charge(nav, sortie)      # (page rechargee si le monde a ete change)
     if jeu.session is None:
@@ -975,9 +961,10 @@ async def diagnostic(nav, dossier, sortie=print):
 
 
 async def connexion(nav, jeu, pseudo, mdp, sortie=print, delai_formulaire=90, delai_jeu=150, dossier_diag=None,
-                    serveur=SERVEUR, calibrage=None, canevas=False, dossier_calib=None, recalibrer=False, recharger=False, deja_verifie=False,
+                    serveur=None, calibrage=None, canevas=False, dossier_calib=None, recalibrer=False, recharger=False, deja_verifie=False,
                     page=None):
     """Remplit le formulaire et attend que le socket du jeu soit ouvert. Renvoie l'adresse du socket."""
+    serveur = serveur or serveurs.choisi()[0]
     page = page or await session_page(nav)
     if not page:
         raise T.ErreurCDP("Aucun onglet trouve dans le Chrome du bot.")
@@ -1012,18 +999,17 @@ async def connexion(nav, jeu, pseudo, mdp, sortie=print, delai_formulaire=90, de
         z = await appliquer_taille(nav, page)
         sortie("Page forcee a %dx%d (meme mise en page sur tous les ordinateurs).%s" % (TAILLE + (msg_zoom(z),)))
         try:
-            adr = await connexion_canevas(nav, jeu, page, pseudo, mdp, calibrage, sortie, delai_jeu, serveur, dossier_calib or dossier_diag)
+            adr = await connexion_canevas(nav, jeu, page, pseudo, mdp, calibrage, sortie, delai_jeu, serveur)
         except ErreurCalibrage as e:
             sortie("Calibrage a refaire (%s) : je le refais automatiquement." % e)
             calibrage = await calibrer(nav, page, dossier_calib or dossier_diag or ".", sortie)
             await appliquer_taille(nav, page)
-            adr = await connexion_canevas(nav, jeu, page, pseudo, mdp, calibrage, sortie, delai_jeu, serveur, dossier_calib or dossier_diag)
+            adr = await connexion_canevas(nav, jeu, page, pseudo, mdp, calibrage, sortie, delai_jeu, serveur)
         sortie("CONNECTE : %s" % adr)
-        if serveur and serveur not in adr:
-            raise ErreurMonde("ATTENTION : connecte au monde %s au lieu de %s. Dans la fenetre Chrome du bot, deconnecte-toi, "
-                              "choisis le monde France dans la liste, puis relance le bot." % (monde_de(adr), serveur.strip("-")))
-        if serveur:
-            await noter_instance(nav, page, dossier_calib or dossier_diag, serveur)
+        if not serveurs.adresse_ok(serveur, adr):
+            raise ErreurMonde("ATTENTION : connecte a un autre serveur (%s) au lieu de %s. Dans la fenetre Chrome du bot, deconnecte-toi, "
+                              "choisis le bon serveur dans la liste, puis relance le bot." % (monde_de(adr), serveur.code))
+        verifier_zone(serveur, nav.suivi.zone)
         return adr
 
     # 2) attendre le formulaire (bandeau de cookies compris)
@@ -1053,8 +1039,8 @@ async def connexion(nav, jeu, pseudo, mdp, sortie=print, delai_formulaire=90, de
             await diagnostic(nav, dossier_diag, sortie)
         raise T.ErreurCDP("formulaire de connexion introuvable")
 
-    # 2b) serveur France + ne pas laisser le jeu memoriser le mot de passe dans le profil du bot
-    choix = await js(nav, s, cid, "serveur('^France')")
+    # 2b) serveur du compte + ne pas laisser le jeu memoriser le mot de passe dans le profil du bot
+    choix = await js(nav, s, cid, "serveur(%s)" % json.dumps("^" + re.sub(r" \d$", "", serveur.nom)))
     sortie("   listes deroulantes (valeur affichee) : %s" % (choix if choix else "aucune liste HTML trouvee"))
     r = await js(nav, s, cid, "decocher_retenir()")
     if r:
@@ -1079,8 +1065,8 @@ async def connexion(nav, jeu, pseudo, mdp, sortie=print, delai_formulaire=90, de
             adr = await jeu.connecter()
             if await jeu.est_connecte():
                 sortie("CONNECTE : %s" % adr)
-                if serveur and serveur not in adr:
-                    sortie("ATTENTION : ce n'est pas le serveur attendu (%s). Choisis le monde France dans la page." % serveur)
+                if not serveurs.adresse_ok(serveur, adr):
+                    raise ErreurMonde("ATTENTION : ce n'est pas le serveur attendu (%s). Choisis-le dans la page." % serveur.code)
                 return adr
         except T.ErreurCDP:
             pass
@@ -1136,6 +1122,7 @@ async def principal(args):
                 await nav.call("Page.navigate", {"url": args.url}, page)
                 await asyncio.sleep(4)
         jeu = T.Jeu(nav)
+        jeu.zone_defaut = serveurs.zone(serveurs.choisi()[0])
         try:
             if args.sonder:
                 await sonder(nav, dossier_diag)
@@ -1146,7 +1133,7 @@ async def principal(args):
                 return
             await asyncio.wait_for(connexion(nav, jeu, pseudo, mdp, dossier_diag=dossier_diag, calibrage=None if args.recalibrer else lire_calibrage(dossier_diag), canevas=True, dossier_calib=dossier_diag, recalibrer=args.recalibrer, recharger=True), 420)
             z = await jeu.detecter_zone()
-            print("Zone du serveur :", z or "non detectee (EmpireEx_3 par defaut)")
+            print("Zone du serveur :", z or "non detectee (%s par defaut)" % jeu.zone_defaut)
             print("Tu peux maintenant lancer test_envoi.py : le bot est connecte.")
         except asyncio.TimeoutError:
             print("Erreur : la connexion prend trop de temps (plus de 7 minutes) : arret.")

@@ -23,6 +23,7 @@ RACINE = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, os.path.join(RACINE, "outils"))
 import test_envoi as T          # noqa: E402
 import connexion_auto as C      # noqa: E402
+import serveurs                 # noqa: E402
 
 CDP_HTTP = C.CDP_HTTP
 
@@ -56,7 +57,7 @@ class ArretDemande(T.ErreurCDP):
 
 class SessionBot:
     def __init__(self, pseudo=None, mdp=None, sortie=print, url=None, delai_total=420, demander_identifiants=None,
-                 delai_reprise=60, bloquer_pubs=True, arret=None):
+                 delai_reprise=60, bloquer_pubs=True, arret=None, serveur=None):
         """pseudo/mdp : fournis d'avance, ou demandes SEULEMENT si la session enregistree dans Chrome a expire,
         via demander_identifiants() -> (pseudo, mdp). arret() -> True : arret demande, vu aussi pendant la connexion."""
         self.pseudo, self._mdp = pseudo, mdp
@@ -67,6 +68,7 @@ class SessionBot:
         self.delai_total = delai_total
         self.bloquer_pubs = bloquer_pubs          # 18/12 : bloqueur de pub dans l'onglet du jeu
         self.arret = arret
+        self.serveur, self.impose = serveur or serveurs.choisi()      # 28/12 ; impose : choisi par le joueur dans la page Compte
         self.ws = None
         self.nav = None
         self.jeu = None
@@ -102,6 +104,7 @@ class SessionBot:
         self.sortie("[1/4] Ouverture de Chrome...")
         profil = os.path.join(RACINE, "profil-chrome")
         try:
+            self._ranger_donnees()
             # 23/12 : Chrome s'ouvre sur une page vide ; le jeu n'est charge qu'une fois, quand le bot est pret a l'ecouter (avant : deux)
             info = await asyncio.to_thread(C.lancer_chrome, "about:blank", profil, lambda *_: None)
             self.ws = await websockets.connect(info["webSocketDebuggerUrl"], max_size=None)
@@ -118,7 +121,7 @@ class SessionBot:
             await self.nav.ecouter_connexion()          # 23/12 : messages de la connexion, dont le stock complet du compte
             await self._charger()
             self._armer_filet()
-            self.jeu = T.Jeu(self.nav)
+            self.jeu = self._nouveau_jeu()
             self.sortie("[2/4] Chargement du jeu...")
             if await self._reprise_session():
                 self.sortie("   session reprise, pas de mot de passe necessaire.")
@@ -132,9 +135,11 @@ class SessionBot:
             self.sortie("[3/4] Connecte.")
             await self._taille_normale()
             z = await self.jeu.detecter_zone()
+            if self.impose:
+                C.verifier_zone(self.serveur, z)            # session reprise comprise : jamais un module sur un autre serveur
             await self._fin_ecoute()
             self.sortie("[4/4] PRET en %d s (serveur %s). Tu peux changer d'onglet et regarder le compte dans Chrome."
-                        % (round(time.time() - t0), z or "EmpireEx_3 par defaut"))
+                        % (round(time.time() - t0), z or "%s par defaut" % self.jeu.zone_defaut))
         except asyncio.TimeoutError:
             # 10/12 : Chrome ne repond pas (onglet occupe, PC qui sort de veille) : erreur connue, la relance automatique reessaie
             pret = self.jeu is not None
@@ -147,6 +152,20 @@ class SessionBot:
         finally:
             self._mdp = None            # le mot de passe ne reste pas en memoire une fois connecte
         return self.jeu
+
+    def _nouveau_jeu(self):
+        jeu = T.Jeu(self.nav)
+        jeu.zone_defaut = serveurs.zone(self.serveur)
+        return jeu
+
+    def _ranger_donnees(self):
+        """28/12 : serveur change dans la page Compte : les cartes et l'etat des modules de l'ancien sont mis de cote."""
+        try:
+            if serveurs.ranger(self.serveur):
+                self.sortie("   serveur change : cartes et etats de l'ancien serveur mis de cote, le bot repart avec ceux de %s."
+                            % self.serveur.code)
+        except serveurs.ErreurServeur as e:
+            raise T.ErreurCDP(str(e))
 
     async def _demander(self):
         """23/12 : pseudo et mot de passe demandes dans un fil a part : si le joueur doit les taper dans la fenetre noire, le bouton
@@ -205,8 +224,8 @@ class SessionBot:
     async def _charger(self):
         """Charge la page du jeu, avec le script de depart (C.js_depart)."""
         if self._script is None:
-            instance = C.lire_instance(os.path.join(RACINE, "captures"), C.SERVEUR)
-            r = await self.nav.call("Page.addScriptToEvaluateOnNewDocument", {"source": C.js_depart(instance)}, self.page)
+            r = await self.nav.call("Page.addScriptToEvaluateOnNewDocument", {"source": C.js_depart(self.serveur.id, self.impose)},
+                                    self.page)
             self._script = r.get("identifier")
         self.nav.contextes[self.page] = {}                 # l'ancienne page de l'onglet ne compte plus
         self.nav.suivi.nouvelle_page()
@@ -342,7 +361,7 @@ class SessionBot:
         ancienne = jeu.zone
         try:
             r = await jeu._eval("globalThis.__ggeZone||null")
-            jeu.zone = ancienne or r.get("result", {}).get("value") or T.ZONE_PAR_DEFAUT
+            jeu.zone = ancienne or r.get("result", {}).get("value") or jeu.zone_defaut
             await jeu.vider()
             await jeu.envoyer("gaa", {"KID": 0, "AX1": 0, "AY1": 0, "AX2": 12, "AY2": 12})
             rep = await jeu.attendre("gaa", delai)
@@ -372,7 +391,7 @@ class SessionBot:
             essai = asyncio.ensure_future(asyncio.wait_for(
                 C.connexion(self.nav, self.jeu, self.pseudo, self._mdp, sortie=self._msg_connexion,
                             delai_jeu=delai_reponse, dossier_diag=dossier, calibrage=C.lire_calibrage(dossier),
-                            canevas=True, dossier_calib=dossier, recharger=n > 1, page=self.page,
+                            canevas=True, dossier_calib=dossier, recharger=n > 1, page=self.page, serveur=self.serveur,
                             deja_verifie=True), delai_essai))         # la reprise de session vient de verifier : pas connecte
             guet = asyncio.ensure_future(self._guetter_connexion())
             try:
@@ -402,7 +421,7 @@ class SessionBot:
         """Pendant un essai avec le mot de passe, AVANT que le bot l'ait valide : -> True des que le jeu s'est connecte tout seul
         (il a fini de charger et repris la session). Ne fait que regarder (et, si Chrome ne montre pas les messages, une toute
         petite demande de carte toutes les GUET_SONDE s, qui ne marche que connecte)."""
-        suivi, guet = self.nav.suivi, T.Jeu(self.nav)   # son propre acces au socket : rien n'est change pour l'essai en cours
+        suivi, guet = self.nav.suivi, self._nouveau_jeu()   # son propre acces au socket : rien n'est change pour l'essai en cours
         derniere_sonde = time.time()
         while True:
             if not self._valide:
@@ -428,7 +447,7 @@ class SessionBot:
             self._valide = True
         if t.startswith("CONNECTE") or t.startswith("Deja connecte"):
             return
-        if ("ATTENTION" in t or "Calibrage" in t or "refuse" in t.lower() or "monde" in t.lower() or "prise en compte" in t
+        if ("ATTENTION" in t or "Calibrage" in t or "refuse" in t.lower() or "serveur" in t.lower() or "prise en compte" in t
                 or "cookies" in t.lower()):
             self.sortie("   " + t)
 

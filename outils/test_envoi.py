@@ -613,6 +613,7 @@ class Jeu:
     def __init__(self, nav, zone=None):
         self.nav = nav
         self.zone = zone
+        self.zone_defaut = ZONE_PAR_DEFAUT       # 28/12 : celle du serveur du compte (session.py)
         self.session = None
         self.contexte = None     # id du contexte JavaScript qui contient le socket
         self.recus = []          # [(commande, code, payload_texte)]
@@ -769,7 +770,7 @@ class Jeu:
                 self.zone = z
                 return z
             await asyncio.sleep(1)
-        self.zone = ZONE_PAR_DEFAUT
+        self.zone = self.zone_defaut
         return None
 
     def _noter_geste(self, age_ms):

@@ -1339,6 +1339,8 @@ async def principal(args):
     anciennes = []                                   # modules de la connexion precedente (leurs compteurs continuent)
     modules = []
     try:
+        import serveurs
+        serveur = serveurs.choisi()                  # une fois pour toutes : une relance ne change jamais de serveur
         rates = {}
         prets = await preparer(args, sortie=sortie, rates=rates)
         modules = [m.LANCEUR_NOM for m, _, _ in prets]
@@ -1358,7 +1360,7 @@ async def principal(args):
             nonlocal compteur, anciennes, relancer
             veilleur = None
             entrees = []
-            async with SessionBot(sortie=sortie, bloquer_pubs=not getattr(args, "sans_bloqueur_pub", False), arret=arret,
+            async with SessionBot(sortie=sortie, bloquer_pubs=not getattr(args, "sans_bloqueur_pub", False), arret=arret, serveur=serveur,
                                   demander_identifiants=lambda: connexion_bot.demander_identifiants_ecran(args.pseudo)) as jeu:
                 async def vivante():
                     ok = await connexion_bot._vivante(jeu)
