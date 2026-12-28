@@ -712,6 +712,7 @@ class ModuleKhan(ModuleNomades):
     TYPE_CIBLE = ZONE_KHAN
     LA_CIBLE = "le camp du Khan"
     NOM_PAUSE = "Khan"
+    rage_basse = None                    # rage la plus basse annoncee depuis la derniere demande de declenchement
 
     def __init__(self, jeu, cfg, sources, effets=None, camps=None, types_effets=None, chateau=None, soldats_def=None, **kw):
         kw.setdefault("journal", os.path.join(tours.DOSSIER_CAPTURES, "journal_khan.txt"))
@@ -738,6 +739,7 @@ class ModuleKhan(ModuleNomades):
                 d = T.json_ou_none(payload)
                 if isinstance(d, dict) and d.get("EID") == EVENEMENT_NOMADES and entier(d.get("PCRP")) is not None:
                     self.rage = d["PCRP"]
+                    self.rage_basse = self.rage if self.rage_basse is None else min(self.rage_basse, self.rage)
             elif cmd == "sce" and '"KM"' in payload:
                 d = T.json_ou_none(payload)
                 for e in d if isinstance(d, list) else []:
@@ -883,7 +885,9 @@ class ModuleKhan(ModuleNomades):
                             if self.defense.mouvements_lus is not None else "", self.cfg["en_cours"], self.cfg["en_cours"]))
 
     async def _declencher(self):
-        """Barre pleine : declenche une attaque du Khan (lta). Le jeu repond par la rage remise a 0 (rpr)."""
+        """Barre pleine : declenche une attaque du Khan (lta). Le jeu repond par la rage remise a 0 (rpr).
+        28/12 : une defense peut remplir la barre d'un coup (baillis avec de la rage en defense). Si elle arrive au meme instant, la
+        rage est deja remontee quand le bot la lit : c'est la valeur la plus basse annoncee, ou l'accord du jeu, qui compte."""
         avant = self.rage
         if self.simulation:
             self._noter("[SIMULATION] le Khan serait declenche (rage %s)." % avant)
@@ -893,18 +897,43 @@ class ModuleKhan(ModuleNomades):
                 self.defense.declenche()
             return
         await self._vider()
+        avant, self.rage_basse = self.rage, None
         await self.jeu.envoyer("lta", {"AV": 0, "EID": EVENEMENT_NOMADES})
-        rep = await self.jeu.attendre("rpr", 10)
-        if rep and not self._ecouteur:
-            self._ecouter(rep)
-        if self.rage is not None and avant is not None and self.rage < avant:
+        parti, code, fin = False, None, self.horloge() + 10
+        while not parti and code is None and self.horloge() < fin:
+            rep = await self.jeu.attendre({"rpr", "lta"}, max(0.3, fin - self.horloge()))
+            if not rep:
+                break
+            if not self._ecouteur:
+                self._ecouter(rep)
+            if rep[0] == "lta" and rep[1] != 0:
+                code = rep[1]                              # refus : inutile d'attendre la rage
+            parti = (rep[0] == "lta" and rep[1] == 0) or (self.rage_basse is not None and self.rage_basse < avant)
+        if parti and self.rage_basse is None:              # accepte, rage pas encore annoncee
+            rep = await self.jeu.attendre("rpr", 3)
+            if rep and not self._ecouteur:
+                self._ecouter(rep)
+        if (parti and self.rage_basse is None) or (not parti and code is None):
+            await self._lire_rage()
+            parti = parti or self.rage < avant             # le jeu n'a rien repondu, mais la rage a baisse : il est parti
+        if parti:
             self.declenchements += 1
             if self.defense is not None:
                 self.defense.declenche()
             self._noter("KHAN DECLENCHE (%d) : son attaque part vers ton chateau principal (%d en route). Rage : %d -> %d." % (
                 self.declenchements, self.defense.en_route() if self.defense else 1, avant, self.rage))
-        else:
-            self._pause(montee.PAUSE_PROBLEME, "le jeu n'a pas declenche le Khan (rage toujours a %s)." % self.rage)
+            return
+        # 28/12 : l'alliance a pu faire monter le camp de niveau pendant que la barre etait pleine : il faut alors plus de rage
+        ancien = self.palier().get("rage_max") or 0
+        await self._lire_tour()
+        await self._lire_rage()
+        nouveau = self.palier().get("rage_max") or 0
+        if nouveau > ancien:
+            self._noter("KHAN : le camp est monte au niveau %d, la barre est maintenant de %d (rage : %s) : le bot complete."
+                        % (self.palier()["niveau"], nouveau, self.rage))
+            return
+        self._pause(montee.PAUSE_PROBLEME, "le jeu n'a pas declenche le Khan (%s, rage : %s)." % (
+            "code %s" % code if code is not None else "pas de reponse", self.rage))
 
     async def _passage(self):
         if self.defense is not None:

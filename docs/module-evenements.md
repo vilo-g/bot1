@@ -112,6 +112,8 @@ Module à part (case **Khan** du tableau de bord), réglé dans sa page **Khan**
 - **Château de départ** (21/12) : au choix, seulement pour les attaques du camp ; la défense se fait toujours au château principal.
 - **Déclencher le Khan** (option) : le bot garde N attaques du Khan en route vers le château principal du royaume vert. Il déclenche
   dès que la barre est pleine et qu'il en manque une ; chaque défense rend de la rage, le reste est complété par des attaques du camp.
+  Avec un bailli qui donne assez de rage en défense, une seule défense remplit la barre : le Khan repart aussitôt, sans attaque du
+  camp. Si le jeu refuse parce que le camp est monté de niveau (barre plus grande), le bot relit le camp et complète.
 - **Défense** (comme l'écran de défense du jeu) : par côté (flanc gauche, centre, flanc droit) un engin et une quantité par case
   (les portes seulement dans les 2 cases « Porte » du centre), la part des soldats (total 100 %), la part distance / mêlée ;
   les douves ; la cour (malles de pilleur, part distance / mêlée). Engins de secours si un engin manque. 999 engins au plus par
