@@ -372,6 +372,7 @@ REFUS_MAX = 5                   # refus de suite (avec au moins 3 commandants di
 CODE_COMMANDANT_PRIS = 256       # LORD_IS_USED (code du jeu, ggs.dll) : le commandant est deja parti (a la main, autre appareil...)
 CODES_COMMANDANT_PRIS = (CODE_COMMANDANT_PRIS, 218)  # 23/12 : pour un envoi de soldats (cds), le jeu dit 218 (COMMANDER_IS_USED)
 COMMANDANT_PRIS = 600            # il est alors mis de cote 10 min ; la cible, elle, reste attaquable par les autres
+GAM_SUITE = 1.5             # s : la liste des mouvements est complete quand plus aucun message gam n'arrive pendant ce temps (29/12)
 CIBLE_REFUSEE = (1800, 10800)   # cible ignoree par le serveur : laissee de cote 30 min, puis 3 h si elle est encore refusee
 ESSAIS_PAR_PASSAGE = 8          # cibles essayees au plus par passage (une cible refusee ne bloque pas le commandant)
 CODE_PAS_PRETE = 95             # abi/adi refuse alors que la carte la dit libre : un autre joueur vient de la battre, ou pas encore ouverte
@@ -1997,38 +1998,97 @@ class ModuleTours:
 
     # ---------------------------------------------------------------- armees en route : verifiees dans le jeu au lancement (18/11)
     def a_verifier(self):
-        """True si le lancement precedent a laisse des commandants de ce module en route (a verifier dans le jeu)."""
-        t = self.horloge()
-        return bool(self.en_route) or any(self.libre_a.get(p, 0) > t for p in self.cfg.get("commandants", []))
+        """True si ce module a des commandants a verifier dans le jeu. 29/12 : toujours, meme si le lancement precedent n'a rien note
+        (attaque partie juste avant la coupure, ou a la main pendant que le bot etait arrete)."""
+        return bool(self.en_route) or bool(self.cfg.get("commandants"))
 
-    async def lire_armees_en_cours(self):
-        """Nos armees en mouvement d'apres le jeu (voir armees_du_joueur) ; None si une reponse manque."""
+    def en_vol(self):
+        """Commandants dont l'armee n'est pas encore arrivee, d'apres le bot (verification au lancement, 29/12)."""
+        t = self.horloge()
+        return {pos for pos, arrivee in self.en_route.values() if arrivee > t + 5}
+
+    async def _lire_gam(self):
+        """Tous les mouvements du jeu : [elements de M], ou None. 29/12 : la liste peut arriver en plusieurs messages gam (le jeu les
+        ajoute les uns aux autres) ; le bot ne lisait que le premier et croyait les autres commandants rentres."""
+        await self._vider()
+        await self.jeu.envoyer("gam", {})
+        res, fin, r = None, self.horloge() + 15, await self.jeu.attendre("gam", 15)
+        while r:
+            d = T.json_ou_none(r[2]) if r[1] == 0 else None
+            if isinstance(d, dict) and isinstance(d.get("M"), list):
+                res = (res or []) + d["M"]
+            r = await self.jeu.attendre("gam", GAM_SUITE) if self.horloge() < fin else None
+        return res
+
+    async def lire_armees_en_cours(self, attendus=()):
+        """Nos armees en mouvement d'apres le jeu (voir armees_du_joueur) ; None si une reponse manque. attendus : commandants qui
+        doivent y etre ; s'il en manque, la liste est demandee une 2e fois et completee."""
         reps = {}
-        for cmd, params, attendu in (("jca", {"CID": -1, "KID": 0}, "jaa"), ("gli", {}, "gli"), ("gam", {}, "gam")):
+        for cmd, params, attendu in (("jca", {"CID": -1, "KID": 0}, "jaa"), ("gli", {}, "gli")):
             await self._vider()
             await self.jeu.envoyer(cmd, params)
             r = await self.jeu.attendre(attendu, 15)
             if not r or r[1] != 0:
                 return None
             reps[cmd] = T.json_ou_none(r[2])
-        return armees_du_joueur(reps["jca"], reps["gli"], reps["gam"])
+        par_mid, armees = {}, None
+        for _ in range(2):
+            lus = await self._lire_gam()
+            if lus is None:
+                break
+            for i, e in enumerate(lus):
+                m = e.get("M") if isinstance(e, dict) else None
+                mid = m.get("MID") if isinstance(m, dict) else None
+                par_mid[mid if isinstance(mid, int) else ("?", len(par_mid), i)] = e       # le plus recent remplace
+            armees = armees_du_joueur(reps["jca"], reps["gli"], {"M": list(par_mid.values())})
+            if armees is None or not set(attendus) - set(armees):
+                break
+        return armees
 
-    def verifier_en_route(self, armees):
-        """Au lancement : les armees que le lancement precedent avait notees en route le sont-elles encore ? Le joueur a pu
-        annuler une attaque pendant que le bot etait arrete (18/11) : avant, le commandant restait bloque jusqu'a l'heure
-        prevue et sa cible laissee de cote. armees : {numero: [mouvements]} (armees_du_joueur).
+    def _attaques_inconnues(self, armees, t):
+        """29/12 : armees parties vers une cible de ce module sans que le bot l'ait note (reponse perdue dans la coupure, attaque a la
+        main pendant l'arret) : cible laissee de cote, et retour du commandant lu a l'arrivee comme pour les autres."""
+        for p, ms in armees.items():
+            for m in ms:
+                ta = m["ta"]
+                if m["d"] == 1 or len(ta) < 3 or ta[0] not in self.TYPES_CIBLES:
+                    continue
+                cle = (m["kid"], ta[1], ta[2])
+                if not all(isinstance(v, int) for v in cle) or cle in self.en_route or not self._cible_suivie(cle):
+                    continue
+                self.engagees[cle] = max(self.engagees.get(cle, 0), t + m["reste"] + self.ATTENTE_APRES_ATTAQUE)
+                if p in self.cfg.get("commandants", []) and not any(pos == p for pos, _ in self.en_route.values()):
+                    self.en_route[cle] = (p, t + m["reste"])
+
+    def verifier_en_route(self, armees, complete=False):
+        """Au lancement : ou sont les commandants, d'apres les mouvements du jeu ? armees : {numero: [mouvements]} (armees_du_joueur).
+        Le jeu montre une armee qui rentre : libre a la fin de ce trajet (attaque annulee si elle n'etait pas arrivee, 18/11).
+        29/12 : un commandant ABSENT de la liste n'est plus cru rentre (liste incomplete : "deja utilise" en serie apres une coupure) :
+        il garde l'heure prevue. Seule exception : liste complete (toutes les armees en vol y sont) et la sienne etait arrivee.
         -> nombre de commandants dont l'etat a change."""
         t = self.horloge()
-        changes = 0
+        changes, pas_vus = 0, []
+        self._attaques_inconnues(armees, t)
         for p in sorted(set(self.cfg.get("commandants", []))):
             v = self.libre_a.get(p, 0)
             cibles = [k for k, (pos, _) in self.en_route.items() if pos == p]
-            if v <= t and not cibles:
-                continue
             ms = armees.get(p, [])
+            if v <= t and not cibles and not ms:
+                continue
             aller = [m for m in ms if m["d"] != 1 and len(m["ta"]) >= 3]
+            if not ms and not (complete and all(self.en_route[k][1] <= t for k in cibles)):
+                if v > t:
+                    pas_vus.append(p)
+                continue
             if aller and (not cibles or any(m["ta"][1:3] == [k[1], k[2]] and m["kid"] in (None, k[0]) for k in cibles for m in aller)):
-                continue                                      # toujours en route (vers sa cible) : rien a changer
+                fin = max(m["reste"] for m in aller)          # toujours en route : pris au moins jusqu'a son retour
+                mini = t + (2 * fin + 15 if fin > 0 else COMMANDANT_PRIS)
+                if v <= t or fin > 0 and v < mini:
+                    self.libre_a[p] = mini
+                    changes += 1
+                    if v <= t:
+                        self._noter("   commandant %d : deja en route d'apres le jeu, pris jusqu'a son retour." % p)
+                continue
             annulees = []
             for k in cibles:
                 self.bilans.pop(k, None)
@@ -2046,13 +2106,16 @@ class ModuleTours:
                 self.libre_a[p] = max(v, t + 2 * fin + 15)    # parti ailleurs (a la main) : pris jusqu'a son retour
                 etat = "parti ailleurs (en dehors du bot), pris jusqu'a son retour"
             changes += 1
-            if v <= t and not annulees:
-                continue                                      # deja note libre (le retour etait passe) : rien a dire
+            if not annulees and (not ms and v <= t or not cibles and abs(v - self.libre_a.get(p, 0)) < 5):
+                continue                                      # rien de neuf (retour deja passe, ou deja dit par un autre module)
             if annulees:
                 self._noter("   commandant %d : attaque annulee (%s) ; %s." % (
                     p, ", ".join("%s (%d,%d) de nouveau attaquable" % (self.NOM_CIBLE, k[1], k[2]) for k in annulees), etat))
             else:
                 self._noter("   commandant %d : %s." % (p, etat))
+        if pas_vus:
+            self._noter("   commandant(s) %s : pas dans la liste du jeu, gardes comme partis jusqu'a l'heure prevue (le dernier dans %s)."
+                        % (";".join(map(str, pas_vus)), duree(max(self.libre_a[p] for p in pas_vus) - t)))
         if changes:
             self._sauver_etat()
         return changes

@@ -1006,14 +1006,14 @@ async def demarrer(jeu, prets, args, sortie=print, lire=None):
 
 
 async def verifier_armees(entrees, sortie=print):
-    """Au lancement (18/11) : les armees que le lancement precedent avait notees en route le sont-elles encore ? Une attaque
-    annulee dans le jeu pendant que le bot etait arrete laissait son commandant bloque (et sa cible de cote) jusqu'a l'heure
-    prevue. Une seule lecture des mouvements du jeu, donnee a chaque module qui avait des armees en route."""
+    """Au lancement (18/11) : ou sont les commandants ? Une seule lecture des mouvements du jeu, donnee a chaque module d'attaque
+    (voir ModuleTours.verifier_en_route). 29/12 : aussi quand le lancement precedent n'avait rien note."""
     mods = [e for e in entrees if hasattr(e.module, "verifier_en_route") and e.module.a_verifier()]
     if not mods:
         return
     try:
-        armees = await mods[0].module.lire_armees_en_cours()
+        en_vol = set().union(*(e.module.en_vol() for e in mods))
+        armees = await mods[0].module.lire_armees_en_cours(en_vol)
     except Exception as ex:                                       # (lecture seulement : jamais bloquant)
         armees, raison = None, "%s: %s" % (type(ex).__name__, ex)
     else:
@@ -1022,8 +1022,10 @@ async def verifier_armees(entrees, sortie=print):
         sortie("  - armees en route du lancement precedent : liste des mouvements du jeu illisible (%s), gardees telles quelles."
                % raison)
         return
+    # toutes les armees en vol sont dans la liste (5 au moins, pour en etre sur) : elle est complete
+    complete = len(en_vol) >= 5 and en_vol <= set(armees)
     for e in mods:
-        e.demander(lambda: e.module.verifier_en_route(armees), None)
+        e.demander(lambda: e.module.verifier_en_route(armees, complete), None)
 
 
 def alleger_journal(chemin, jours=JOURS_JOURNAL):

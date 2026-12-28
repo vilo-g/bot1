@@ -267,9 +267,13 @@ Journal : `captures/journal_tours.txt`.
 
 Armées encore en route au lancement précédent (gardées dans `captures/etat_<module>.json`, pour tous les modules d'attaque) :
 au lancement, le bot les vérifie dans la liste des mouvements du jeu (`jca` pour l'identifiant du joueur, `gli` pour les
-commandants, `gam` pour les mouvements ; 18/11). Attaque annulée pendant que le bot était arrêté : la cible redevient libre
-et le commandant est libre dès son retour (tout de suite s'il est déjà au château). Commandant parti ailleurs à la main : sa
+commandants, `gam` pour les mouvements ; 18/11). Attaque annulée pendant que le bot était arrêté et armée qui rentre : la cible
+redevient libre et le commandant est libre dès son retour. Commandant parti ailleurs à la main : sa
 cible redevient libre, lui reste pris jusqu'à son retour. Sans réponse du jeu, les armées notées sont gardées telles quelles.
+29/12 : tous les messages `gam` de la réponse sont lus (avant : le premier seulement) et la liste est redemandée une fois s'il y
+manque une armée en vol. Un commandant absent de la liste n'est plus cru rentré : il garde l'heure prévue (aller + retour), sauf si
+toutes les armées en vol (5 au moins) sont dans la liste et que la sienne était arrivée. Une armée en route que le bot n'avait pas
+notée (réponse perdue dans la coupure, attaque à la main) est prise en compte, avec sa cible.
 
 Pendant que le bot tourne (04/12, voir `docs/lanceur.md`) : quand tu joues dans la fenêtre du jeu, le module se met en pause
 entre deux attaques (une attaque en préparation n'est pas envoyée) et reprend après le délai choisi (60 s par défaut). Les infos `adi`
