@@ -57,6 +57,8 @@ deux `.bat` en même temps : le deuxième couperait la session du premier.
    ensemble, compteurs d'attaques et limites qui continuent. Un module arrêté bien avant la coupure (niveau visé, plus de
    soldats...) n'est pas relancé. Jamais de relance après un arrêt demandé (bouton, Ctrl+C), ni quand le jeu ferme la
    connexion alors qu'internet marche (joueur qui se connecte, maintenance) ; au plus 6 relances par heure.
+   Gardés après la relance (29/12) : attaques en route de Tours lev max, des événements et de Berimond, soutiens et attaques
+   envoyés à la main, attaques de Berimond arrêtées après trop de défaites, vraies heures de retour des commandants.
    Comment le bot reconnaît une coupure : Chrome hors ligne, ou internet testé toutes les 5 s (simple connexion à
    1.1.1.1, 8.8.8.8 ou 9.9.9.9) coupé dans les 2 min avant la fermeture du jeu, ou pas d'internet au moment où il la voit.
 7. **Connexion du bot à Chrome perdue** (04/12 : PC mis en veille, changement de wifi, Chrome fermé ou planté) : la

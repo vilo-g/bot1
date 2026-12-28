@@ -1632,12 +1632,34 @@ class ModuleBerimond:
                 self.tours_vues = {int(k): [int(v[0]), int(v[1])] for k, v in (d.get("tours") or {}).items()}
                 for p, v in (d.get("libre_a") or {}).items():
                     self.partage.libre_a[int(p)] = max(float(v), self.partage.libre_a.get(int(p), 0))
+                self._reprendre_armees(d, t)
                 self.camp_lu = d.get("camp")
                 p = d.get("paires") or {}
                 if p.get("dessin") == self._signature():         # chaque tente garde sa place et son niveau du dessin, meme apres une relance
                     self.paires = {int(o): int(i) for o, i in p["oids"].items()}
         except (ValueError, TypeError, KeyError, IndexError, AttributeError):
             pass
+
+    def _reprendre_armees(self, d, t):
+        """29/12 : armees parties avant la relance (avant : oubliees, la recharge envoyait trop de soldats). Deja arrivees : elles rentrent."""
+        noms = dict(armees(self.cfg["attaque"]))
+        for lid, e in (d.get("en_route") or {}).items():
+            e = dict(e, soldats={int(w): int(q) for w, q in e["soldats"].items()}, armee=noms.get(e.get("armee")), reprise=True)
+            if float(e["arrivee"]) > t:
+                self.en_route[int(lid)] = e
+            elif float(e["arrivee"]) + float(e["tt"]) > t:
+                self.rentrent[int(lid)] = (float(e["arrivee"]) + float(e["tt"]), e["soldats"])
+        for lid, (fin, soldats) in (d.get("rentrent") or {}).items():
+            if float(fin) > t:
+                self.rentrent[int(lid)] = (float(fin), {int(w): int(q) for w, q in soldats.items()})
+
+    def reprendre(self, avant):
+        """29/12, relance apres une coupure : attaques arretees apres trop de defaites : toujours arretees (un lancement a la main, lui, repart
+        de zero : le joueur a change ses reglages)."""
+        for nom in ("defaites", "attaques_arretees", "mini", "voie", "armee", "temps"):
+            setattr(self, nom, getattr(avant, nom))
+        if self.attaques_arretees:
+            self._noter("attaques toujours arretees : %s (avant la coupure)." % self.attaques_arretees)
 
     def _signature(self):
         """Empreinte du dessin : les associations gardees ne valent que pour lui."""
@@ -1648,7 +1670,10 @@ class ModuleBerimond:
         if not self.fichier_etat:
             return
         t = self.horloge()
-        d = {"fin": self.fin, "id": self.cfg["camp"].get("id"), "depense": self.depense, "extras": self.extras,
+        noms = {id(a): nom for nom, a in armees(self.cfg["attaque"])}
+        d = {"en_route": {str(k): dict(e, armee=noms.get(id(e["armee"]))) for k, e in self.en_route.items()},
+             "rentrent": {str(k): v for k, v in self.rentrent.items() if v[0] > t},
+             "fin": self.fin, "id": self.cfg["camp"].get("id"), "depense": self.depense, "extras": self.extras,
              "lance": self.lance, "complet": self.complet,
              "tours": {str(k): v for k, v in self.tours_vues.items()}, "camp": self.camp_lu,
              "paires": {"dessin": self._signature(), "oids": {str(o): i for o, i in self.paires.items()}},
@@ -2936,7 +2961,7 @@ class ModuleBerimond:
         self._dire("soldats", None)
         self._dire("pris-%d" % pos, None)
         self.partage.libre_a[pos] = t + 2 * tt + 15
-        self.en_route[info["lid"]] = {"pos": pos, "arrivee": t + tt, "soldats": info["soldats"], "bilan": info["bilan"], "tour": tour[9], "armee": self.armee,
+        self.en_route[info["lid"]] = {"pos": pos, "arrivee": t + tt, "tt": tt, "soldats": info["soldats"], "bilan": info["bilan"], "tour": tour[9], "armee": self.armee,
                                      "debut": self.temps == "debut"}
         s = (self.stocks.get(self.camp["id"]) or {}).get("soldats", {})      # partis : plus au camp (relu bientot)
         for w, q in info["soldats"].items():
@@ -3016,6 +3041,10 @@ class ModuleBerimond:
         for lid, e in list(self.en_route.items()):
             if t > e["arrivee"] + 60:
                 del self.en_route[lid]
+                if e.get("reprise"):                      # 29/12 : message sans doute perdu dans la coupure : pas une defaite
+                    self.lu_etat = float("-inf")
+                    self._noter("   commandant %d : combat pas vu a cause de la relance ; le camp est relu." % e["pos"])
+                    continue
                 self.pertes += sum(e["soldats"].values())
                 self.lu_etat = float("-inf")
                 self._noter("   commandant %d : pas de retour annonce, l'armee est sans doute perdue (%s soldats)." % (e["pos"], fmt(sum(e["soldats"].values()))))

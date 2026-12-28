@@ -1357,7 +1357,7 @@ def armees_du_joueur(jaa, gli, gam):
         ok = isinstance(tt, (int, float)) and isinstance(pt, (int, float))
         res.setdefault(numero[lid], []).append({
             "d": m.get("D"), "kid": m.get("KID"), "ta": m.get("TA") if isinstance(m.get("TA"), list) else [],
-            "sa": m.get("SA") if isinstance(m.get("SA"), list) else [], "reste": max(0, tt - pt) if ok else 0})
+            "sa": m.get("SA") if isinstance(m.get("SA"), list) else [], "reste": max(0, tt - pt) if ok else 0, "lid": lid})
     return res
 
 
@@ -1716,6 +1716,7 @@ class Partage:
         self.limite_jour = None            # lanceur (23/12) : attaques du jour et limite choisie (limite_attaques.CompteurJour)
         self.au_repos = {}                 # lanceur (26/12) : module qui attend apres une erreur -> heure de sa reprise
         self.signaler = lambda nom, ex: None    # lanceur (26/12) : ecrit dans le journal l'erreur d'une question posee a un module
+        self.sauver_etats = lambda: None   # lanceur (29/12) : chaque module ecrit son fichier (commandant libere plus tot que prevu)
         self.carte = EtatCarte()           # 26/12 : le jeu repond-il aux demandes de carte ?
         self._derniers_gardes = {}         # derniers commandants gardes connus (la question a echoue : on garde les memes)
 
@@ -1956,6 +1957,7 @@ class ModuleTours:
             t = self.horloge()
             if t - float(d.get("sauve", 0)) > 4 * 3600:
                 return
+            self._etat_lu = d
             partis = 0
             for p, v in (d.get("libre_a") or {}).items():
                 p, v = int(p), float(v)
@@ -1978,6 +1980,12 @@ class ModuleTours:
             self._noter("   reprise du lancement precedent : %d commandant(s) encore en route, %d cible(s) deja visees (laissees de cote)."
                         % (partis, len(self.engagees)))
 
+    _etat_lu = None                # fichier du lancement precedent (4 h au plus), pour ce qu'un module y ajoute
+
+    def _etat_en_plus(self):
+        """29/12 : ce qu'un module garde en plus dans son fichier d'etat."""
+        return {}
+
     def _sauver_etat(self):
         if not self.fichier_etat:
             return
@@ -1987,6 +1995,7 @@ class ModuleTours:
              "en_route": [[k[0], k[1], k[2], pos, arr] for k, (pos, arr) in self.en_route.items()],
              "bilans": [[k[0], k[1], k[2]] + list(v) for k, v in self.bilans.items() if k in self.en_route],
              "engagees": [[k[0], k[1], k[2], v] for k, v in self.engagees.items() if v > t]}
+        d.update(self._etat_en_plus())
         try:
             os.makedirs(os.path.dirname(self.fichier_etat), exist_ok=True)
             tmp = self.fichier_etat + ".tmp"

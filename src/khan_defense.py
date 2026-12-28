@@ -765,6 +765,7 @@ class DefenseKhan:
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump({"chateau": self.c["id"], "envois": self.envois}, f)
             os.replace(tmp, FICHIER_ENVOIS)
+            self.m.partage.sauver_etats()                  # 29/12 : retour plus tot que prevu : aussi dans les autres fichiers
         except OSError as ex:
             self._noter("   KHAN : soldats envoyes pas gardes sur le PC (%s)." % ex)
 

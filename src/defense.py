@@ -1359,6 +1359,7 @@ class ModuleDefense:
                 f.write(texte)
             os.replace(tmp, self.fichier_canto)
             self.canto_ecrit = texte
+            self.partage.sauver_etats()                  # 29/12 : heure de retour changee : aussi dans les fichiers des autres modules
         except OSError:
             pass
 

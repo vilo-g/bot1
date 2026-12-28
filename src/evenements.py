@@ -512,6 +512,10 @@ class ModuleNomades(montee.ModuleMontee):
             self.fin_blocage = fin
         super()._noter_etat(v, blocage)
 
+    def _combats_deja_lus(self):
+        super()._combats_deja_lus()
+        self._blocages_vus = self.nouveaux_blocages
+
     def niveau_camp(self):
         return (self.camps.get(self.camp_id) or {}).get("niveau")
 
@@ -606,6 +610,7 @@ class ModuleNomades(montee.ModuleMontee):
                               "Evenements." % (self.ev["titre"], camp, self.x, self.y, "rien a cet endroit" if e is None else
                                                vu or "autre chose : type %s" % e[0], self.ev["nom"].lower()))
         self.v_combat = e[4]
+        self._combats_deja_lus()
         b = self._blocage() or 0
         palier = self.camps.get(self.camp_id) or {}
         self._noter("%s (%d,%d) : %s, %s%s." % (
@@ -719,7 +724,7 @@ class ModuleKhan(ModuleNomades):
         super().__init__(jeu, cfg, sources, effets, camps=camps, types_effets=types_effets, **kw)
         self.sei_muet = False            # 26/12 : derniere lecture de la rage sans aucune reponse du jeu
         self.rage = None                 # rage du joueur (rpr / sei)
-        self.rage_prevue = {}            # commandant (lid) -> rage attendue de son attaque en route
+        self.rage_prevue = {a["lid"]: a["rage"] for a in self.vol if entier(a.get("rage")) is not None}    # commandant (lid) -> rage attendue de son attaque en route
         self.declenchements = 0
         self.medailles = None            # stock de medailles du Khan (sce "KM")
         self.medailles_gagnees = 0
@@ -769,6 +774,22 @@ class ModuleKhan(ModuleNomades):
 
     def _nom_cible(self, article=False):
         return "%scamp du Khan (%d,%d)" % ("le " if article else "", self.x, self.y)
+
+    # ---- attaques en route gardees apres une relance (29/12, voir ModuleMontee) : avec leur rage
+    def _cle_vol(self):
+        return ("khan",)                 # la place du camp est donnee par le jeu, pas encore connue au chargement
+
+    def _etat_en_plus(self):
+        d = super()._etat_en_plus()
+        for a in d["vol"]:
+            a["rage"] = getattr(self, "rage_prevue", {}).get(a["lid"])
+        return d
+
+    def verifier_en_route(self, armees, complete=False):
+        n = super().verifier_en_route(armees, complete)
+        for a in self.vol:                   # partie sans que le bot l'ait note : rage sans banniere
+            self.rage_prevue.setdefault(a["lid"], self.palier().get("rage_attaque") or 0)
+        return n
 
     def besoin(self):
         """Rage qui manque pour remplir la barre, attaques en route comptees. None si le palier ou la rage sont inconnus."""
@@ -866,6 +887,7 @@ class ModuleKhan(ModuleNomades):
             raise ArretModule("KHAN : camp du Khan illisible (%s)." % str(ai)[:60])
         self._noter_entree(ai)
         self.v_combat = ai[4]
+        self._combats_deja_lus()
         if not await self._lire_rage() or self.rage is None:
             if self.sei_muet:
                 raise tours.PasDeReponse("KHAN : le jeu ne donne pas ta rage")

@@ -387,6 +387,7 @@ class PauseJoueur:
         self.lids = {}                   # identifiant d'un commandant dans le jeu -> son numero (ordre de la liste du jeu)
         self.lids_lus = float("-inf")
         self.manuels = {}                # (royaume, x, y) -> numero du commandant envoye a la main (son retour : message cat)
+        self.arrivees = {}               # meme cle que manuels -> heure d'arrivee prevue
         self.soutiens = {}               # mouvement (MID) d'un soutien envoye a la main -> numero de son commandant (rappel)
         self.rouverts = 0                # chateau du jeu rouvert pendant cette pause (dit une seule fois)
         self.remettre_apres = float("-inf")
@@ -401,6 +402,14 @@ class PauseJoueur:
             self._retour(payload)
         partage.routeur = router
         jeu.suivre_joueur = True
+
+    def reprendre(self, avant):
+        """29/12, relance apres une coupure : attaques et soutiens envoyes a la main avant elle (leur retour, leur rappel)."""
+        if avant is not None:
+            t = self.horloge()                         # arrivee pendant la coupure : son message ne viendra plus
+            self.manuels.update({k: p for k, p in avant.manuels.items() if avant.arrivees.get(k, 0) > t})
+            self.arrivees.update(avant.arrivees)
+            self.soutiens.update(avant.soutiens)
 
     def en_pause(self):
         g = getattr(self.jeu, "geste", None)
@@ -559,6 +568,7 @@ class PauseJoueur:
                 fin = env.get("t", t) + 2 * tt + (env.get("twd") or 0) + 15
                 self.partage.libre_a[num] = max(self.partage.libre_a.get(num, 0), fin)
                 self.manuels[(env.get("kid"), env.get("x"), env.get("y"))] = num
+                self.arrivees[(env.get("kid"), env.get("x"), env.get("y"))] = env.get("t", t) + (env.get("tt") or 0)
                 utilise = sorted(nom.lower() for nom, cs in getattr(self.partage, "commandants", {}).items() if num in cs)
                 self.sortie("%s : commandant %d -> %s, trajet %s. %s" % (
                     titre, num, cible, duree(tt),
@@ -589,6 +599,7 @@ class PauseJoueur:
                 return                                     # rappel d'un autre soutien (envoye par le bot, ou avant le lancement)
             tt = env.get("tt") or 0
             self.partage.libre_a[num] = t + tt + 2
+            self.partage.sauver_etats()                    # 29/12 : sinon l'ancienne heure revenait apres une relance
             self.sortie("   commandant %d (soutien envoye a la main) : rappele, de nouveau libre dans %s." % (num, duree(tt + 2)))
             return
         tt, twd = env.get("tt") or 0, env.get("twd") or 0
@@ -985,6 +996,7 @@ async def demarrer(jeu, prets, args, sortie=print, lire=None):
             par_cle[nom].noter_erreur(ex)
     partage.signaler = signaler
     partage.routeur = routeur_cat(entrees)
+    partage.sauver_etats = lambda: sauver_etats(entrees)
     await verifier_armees(entrees, sortie)
     communs = {}
     for e in entrees:
@@ -1003,6 +1015,18 @@ async def demarrer(jeu, prets, args, sortie=print, lire=None):
     for p in sorted(partages):
         sortie("  - commandant %d utilise par : %s (un seul a la fois, jamais deux attaques avec lui)" % (p, " et ".join(partages[p])))
     return entrees
+
+
+def sauver_etats(entrees):
+    """29/12 : tous les modules ecrivent leur fichier (commandants partis, armees en route) : a la fin de chaque connexion, et quand un
+    commandant est libere plus tot que prevu (soutien rappele). Avant : une vieille heure gardee par un seul fichier le bloquait."""
+    for e in entrees:
+        f = getattr(e.module, "_sauver_etat", None) or getattr(e.module, "_sauver", None)
+        if f is not None:
+            try:
+                f()
+            except Exception:                                     # (jamais bloquant)
+                pass
 
 
 async def verifier_armees(entrees, sortie=print):
@@ -1294,6 +1318,8 @@ def reprendre_compteurs(anciennes, entrees):
         m0 = avant.get(e.nom)
         if m0 is None:
             continue
+        if hasattr(e.module, "reprendre"):
+            e.module.reprendre(m0)
         for nom in COMPTEURS:
             if not (hasattr(m0, nom) and hasattr(e.module, nom)):
                 continue
@@ -1338,6 +1364,7 @@ async def principal(args):
     eveille = None
     compteur = None
     coupures = []                                    # heures des coupures suivies d'une relance
+    pause_avant = None                               # attaques et soutiens a la main de la connexion precedente (PauseJoueur)
     anciennes = []                                   # modules de la connexion precedente (leurs compteurs continuent)
     modules = []
     try:
@@ -1359,7 +1386,7 @@ async def principal(args):
         async def une_connexion(a_lancer):
             """Une connexion au compte et les modules jusqu'a la fin -> None (fin : on s'arrete) ou le diagnostic d'une coupure
             de la connexion internet a relancer."""
-            nonlocal compteur, anciennes, relancer
+            nonlocal compteur, anciennes, relancer, pause_avant
             veilleur = None
             entrees = []
             async with SessionBot(sortie=sortie, bloquer_pubs=not getattr(args, "sans_bloqueur_pub", False), arret=arret, serveur=serveur,
@@ -1409,6 +1436,8 @@ async def principal(args):
                         sans_pause = bool(getattr(args, "sans_pause_joueur", False))
                         delai_pause = getattr(args, "pause_joueur", PAUSE_JOUEUR) or PAUSE_JOUEUR
                         pause = PauseJoueur(jeu, partage, sortie, delai=0 if sans_pause else delai_pause)
+                        pause.reprendre(pause_avant)
+                        pause_avant = pause
                         await pause.demarrer()
                         continuent = [e.nom for e in entrees if e.nom in MODULES_PENDANT_PAUSE]
                         if sans_pause:
@@ -1443,6 +1472,7 @@ async def principal(args):
                 finally:
                     if veilleur is not None:
                         veilleur.arreter()
+                    sauver_etats(entrees)
                     anciennes = entrees or anciennes
                 diag = await diagnostiquer_coupure(jeu, veilleur)
                 if chrome_perdu and not diag["reseau"]:

@@ -234,9 +234,61 @@ class ModuleMontee(tours.ModuleTours):
         self.fini = False
         self.cats_vus = set()
         self.nb_combats = 0
+        self._reprendre_vol()
         self._ecouteur = isinstance(getattr(jeu, "ecouteurs", None), list)
         if self._ecouteur:
             jeu.ecouteurs.append(self._ecouter)
+
+    # ------------------------------------------------------------------ attaques en route : gardees apres une relance (29/12)
+    def _etat_en_plus(self):
+        """Avant : oubliees apres une coupure, le bot renvoyait autant d'attaques et depassait le niveau (ou la rage) voulu."""
+        return {"cible": list(self._cle_vol()), "vol": [dict(a) for a in getattr(self, "vol", [])]}
+
+    def _cle_vol(self):
+        return self.cle
+
+    def _reprendre_vol(self):
+        """Celles deja arrivees sont dans l'etat de la cible, relu au demarrage."""
+        d, t = self._etat_lu or {}, self.horloge()
+        if d.get("cible") != list(self._cle_vol()):
+            return
+        for a in d.get("vol") or []:
+            try:
+                a = dict(a, pos=int(a["pos"]), lid=int(a["lid"]), arrivee=float(a["arrivee"]), tt=float(a["tt"]))
+            except (TypeError, ValueError, KeyError):
+                continue
+            if a["arrivee"] > t:
+                self.vol.append(a)
+                self.derniere_arrivee = max(self.derniere_arrivee, a["arrivee"])
+
+    def _combats_deja_lus(self):
+        """L'etat de la cible vient d'etre lu : les combats annonces avant y sont deja comptes."""
+        self.combats.clear()
+
+    def en_vol(self):
+        t = self.horloge()
+        return super().en_vol() | {a["pos"] for a in self.vol if a["arrivee"] > t + 5}
+
+    def verifier_en_route(self, armees, complete=False):
+        """Au lancement : les attaques en route vers la cible, d'apres le jeu (annulees, ou jamais notees par le bot)."""
+        t = self.horloge()
+        for p in sorted(set(self.cfg.get("commandants", []))):
+            ms = armees.get(p, [])
+            ici = next((m for m in ms if m["d"] != 1 and m["reste"] > 0 and m["ta"][1:3] == [self.x, self.y]
+                        and m["kid"] in (None, self.kid)), None)
+            a = next((a for a in self.vol if a["pos"] == p), None)
+            if ici is None:
+                if a is not None and (ms or complete):
+                    self.vol.remove(a)
+                continue
+            if a is None:
+                a = {"pos": p, "lid": ici.get("lid"), "tt": ici["reste"], "tt_connu": False}
+                self.vol.append(a)
+            a["arrivee"] = t + ici["reste"]
+        self.derniere_arrivee = max([a["arrivee"] for a in self.vol], default=float("-inf"))
+        if self.vol:
+            self._noter("   %d attaque(s) deja en route vers %s : comptees." % (len(self.vol), self.LA_CIBLE))
+        return super().verifier_en_route(armees, complete)
 
     # ------------------------------------------------------------------ etat de la tour (messages du jeu)
     def _ecouter(self, msg):
@@ -423,6 +475,7 @@ class ModuleMontee(tours.ModuleTours):
             raise ArretModule("ERREUR DE REGLAGE : la tour %s appartient a un joueur." % nom)
         v = e[4]
         self.v_combat = v
+        self._combats_deja_lus()
         self.partage.cibles_gardees = set(getattr(self.partage, "cibles_gardees", set())) | {self.cle}
         self._noter("TOUR %s : %s ; objectif niveau %d (%d victoires, encore %d)." % (
             nom, self.texte_niveau(v), self.niveau_vise, self.cible_v, max(0, self.cible_v - v)))
