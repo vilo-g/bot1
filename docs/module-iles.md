@@ -27,7 +27,10 @@ Jamais de rubis. Le château des îles doit déjà être posé par le joueur : s
 - Sous 80 % des soldats à garder : envoi depuis le château de départ (`kut`, 1 h 36). Les engins suivent tout seuls : de quoi faire 4 attaques par commandant
   contre les forts cochés (ou ceux des attaques réglées), renvoyés sous la moitié. Jamais achetés.
 - Les soldats mangent 4 ou 5 par heure chacun. Le bot n'en envoie pas plus que le grenier des îles ne peut en nourrir avec un envoi de nourriture à la
-  fois, et le dit. Il envoie la nourriture (`kgt`) sous 6 h de réserve. 10 % se perdent en route.
+  fois, et le dit. Il envoie la nourriture (`kgt`) sous 20 % du
+  grenier des îles, ou plus tôt si le reste ne tient pas le trajet (plus 20 %), assez pour remplir le grenier ; jamais de petit envoi (moins de 20 % du
+  grenier). Passe-temps pour la nourriture : seulement si elle manquerait avant l'arrivée. Trop de soldats pour le grenier, même plein : le bot le dit, et
+  s'il a les passe-temps d'un trajet entier il attend les 20 %. 10 % se perdent en route.
 - **Qui envoie les ressources** : le château de départ, tant qu'il n'est pas en pénurie (il garde 24 h de sa propre nourriture, et 10 % de son grenier) ;
   sinon un autre château du vert qui en a assez.
 - Un envoi qui arriverait après la fin de la saison ne part pas ; les passe-temps comptent seulement s'ils sont en stock. Un envoi déjà en route est

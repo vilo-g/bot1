@@ -1168,7 +1168,7 @@ function choixCotes(valeur, choisir){
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
 const nomCheval = c => (CHEVAL.find(x => x[0] === c) || ["", "?"])[1].toLowerCase();
-const VERSION = "2026-12-29-iles2";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2026-12-29-iles3";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
 const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null, berimond:null, iles:null};      // formulaires en cours
 const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false, berimond:false, iles:false};
@@ -4489,7 +4489,7 @@ function dessinerIles(){
     unites:(serveur.unites_tours || []).filter(u => info.soldats.includes(u.id))}, M)));
   if(r.actif){
     ls.push(el("p",{class:"aide"}, "Le bot envoie tout seul les engins qu'il faut. Ils sont pris dans le château de départ, jamais achetés."));
-    ls.push(el("p",{class:"aide"}, "Ressources : si le château de départ manque de nourriture, un autre château du vert les envoie."));
+    ls.push(el("p",{class:"aide"}, "Nourriture : envoyée sous 20 % du grenier de l'île, ou plus tôt si elle ne tient pas le trajet, assez pour le remplir. Si le château de départ en manque, un autre château du vert l'envoie."));
     ls.push(el("p",{class:"aide"}, "Un petit grenier nourrit peu de soldats : le bot en envoie moins tant qu'il n'est pas agrandi."));
   }else if(a.actif) ls.push(el("p",{class:"aide", style:"color:var(--orange)"}, "Sans renforts, c'est à toi d'envoyer les soldats, les engins et la nourriture."));
   $("#il-soldats").replaceChildren(...ls);

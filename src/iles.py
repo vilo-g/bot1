@@ -92,7 +92,8 @@ ZONES_PAR_PASSAGE, ZONES_PAR_LOT = 30, 5
 CHERCHER_CHATEAU = 900         # s : pas de chateau sur les iles (nouvelle saison) : regarde de nouveau
 SEUIL_RECHARGE = 0.8           # renfort quand il reste moins de 80 % des soldats voulus (engins : 50 %)
 SEUIL_ENGINS = 0.5
-NOURRITURE_MINI, NOURRITURE_VOULUE = 6, 24     # heures : en dessous, envoi ; quantite envoyee
+NOURRITURE_MINI = 0.2          # part du grenier des iles : en dessous, envoi de nourriture, assez pour le remplir (choix du joueur, 29/12)
+MARGE_TRAJET = 1.2             # la nourriture qui reste doit tenir le trajet, plus 20 %
 ATTAQUES_ENGINS = 4            # engins gardes sur l'ile : de quoi faire 4 attaques par commandant
 PENURIE = 24                   # heures : un chateau du vert qui a moins de nourriture que ca devant lui est en penurie, il n'en envoie pas
 GARDER_PART = 0.1              # part du grenier qu'un chateau du vert garde toujours, pour chaque ressource
@@ -365,6 +366,7 @@ class ModuleIles:
         # etat du chateau des iles et du chateau de depart
         self.stocks, self.lu_etat, self.etat_rate = {}, float("-inf"), 0
         self.fin_envoi = self.fin_ressources = 0
+        self.ressources_pressees = False     # l'envoi de ressources en route merite des passe-temps (bois et pierre des travaux)
         self.pause_presser = self.pause_recharge = self.pause_ressources = self.pause_engins = 0
         self.besoin = None                   # (bois, pierre) voulus au chateau pour la preparation ; mini : le prochain achat
         # chateau
@@ -538,11 +540,11 @@ class ModuleIles:
         return self.stocks.get(self.source["id"]) if self.source else None
 
     def _heures_nourriture(self, objectif=False):
-        """Heures de nourriture au chateau des iles (None : pas de baisse), en comptant les renforts prevus ou en route."""
+        """Heures de nourriture au chateau des iles (None : pas de baisse), en comptant les renforts en route."""
         g = self._ici().get("gpa") or {}
         n = lambda v: float(v) if isinstance(v, (int, float)) else 0.0        # noqa: E731
         mange = n(g.get("DFC")) / 10 * n(g.get("FCR", 100)) / 100
-        if self.cfg["recharge"]["actif"] and not self.fini and not objectif:
+        if self.cfg["recharge"]["actif"] and self.fin_envoi > self.horloge() and not self.fini and not objectif:
             mange = max(mange, self._a_garder() * self._mange())
         net = mange - n(g.get("DF")) / 10
         return (n(self._ici().get("F")) / net, net) if net > 0 else (None, 0)
@@ -605,7 +607,7 @@ class ModuleIles:
             return
         self.pause_presser = t + 300
         for sorte, fin, nom in (("1", self.fin_envoi, "renforts"), ("2", self.fin_ressources, "ressources")):
-            if fin > t + 60 and self._reste_apres(fin - t, codes) < fin - t:
+            if fin > t + 60 and (sorte == "1" or self._ressources_urgentes()) and self._reste_apres(fin - t, codes) < fin - t:
                 self._noter("PASSE-TEMPS pour les %s en route : %s." % (nom, await self._presser(sorte, fin)))
 
     async def _presser(self, sorte, fin):
@@ -725,9 +727,18 @@ class ModuleIles:
             return
         gpa = ici.get("gpa") or {}
         heures, net = self._heures_nourriture()
-        voulus, mini, faim = {}, {}, self.cfg["recharge"]["actif"] and heures is not None and heures < NOURRITURE_MINI
+        trajet, grenier, reste = TRAJET / 3600, float(gpa.get("MRF") or 0), float(ici.get("F") or 0)
+        # moins de 20 % du grenier, ou plus tot si ce qui reste ne tient pas le temps du trajet : pas besoin de passe-temps.
+        # Trop de soldats (meme un grenier plein ne tient pas un trajet) et des passe-temps pour tout le trajet : 20 %, le moins d'envois possible
+        trop = heures is not None and net * trajet * MARGE_TRAJET > grenier > 0
+        presse = trop and self._codes_envoi() and self._reste_apres(TRAJET, self._codes_envoi()) <= 0
+        self._dire("trop", "ATTENTION : trop de soldats pour le grenier des iles : meme plein, il ne tient pas le temps d'un envoi (%s). %s" % (
+            duree(TRAJET), "Chaque envoi coute des passe-temps : agrandis le grenier ou ramene des soldats." if presse
+            else "Des soldats peuvent deserter : agrandis le grenier ou ramene des soldats.") if trop and self.cfg["recharge"]["actif"] else None)
+        voulus, mini, faim = {}, {}, self.cfg["recharge"]["actif"] and heures is not None and (reste < NOURRITURE_MINI * grenier
+                                                                                              or heures < trajet * MARGE_TRAJET and not presse)
         if self.cfg["recharge"]["actif"] and heures is not None and (faim or self.besoin):
-            voulus["F"], mini["F"] = min(float(gpa.get("MRF") or 0), net * NOURRITURE_VOULUE), 0
+            voulus["F"], mini["F"] = grenier, 0
         if self.besoin:
             for cle, maxi, i in (("W", "MRW", 0), ("S", "MRS", 1)):
                 voulus[cle], mini[cle] = min(float(gpa.get(maxi) or 0), self.besoin["voulu"][i]), self.besoin["mini"][i]
@@ -738,10 +749,12 @@ class ModuleIles:
             for cle, v in voulus.items():
                 a = float(ici.get(cle) or 0)
                 if cle == "F":
-                    a = max(0, a - net * TRAJET / 3600)       # ce qui sera mange pendant le trajet
+                    a = max(0, a - net * trajet)              # ce qui sera mange pendant le trajet
                 besoin = math.ceil(max(0, v - a) / ARRIVE)
                 q = min(besoin, self._disponible(chateau, cle))
-                if cle == "F" and faim and q < besoin:
+                if cle == "F" and q < NOURRITURE_MINI * grenier:
+                    q = 0                                 # jamais de petit envoi : un seul trajet a la fois
+                if cle == "F" and q < besoin and (faim or heures < 2 * trajet * MARGE_TRAJET):      # l'envoi suivant viendrait trop tard
                     court = besoin - q
                 if a + q * ARRIVE < mini[cle] - 1:
                     manque.append({"W": "de bois", "S": "de pierre"}[cle])
@@ -754,12 +767,14 @@ class ModuleIles:
         (g, _, manque), rang, depart = min(plans, key=lambda x: (x[0][1], bool(x[0][2]), x[1]))      # celui de depart, sinon le 1er qui a tout
         source = self.stocks[depart["id"]]
         self._dire("ressources", "pas assez %s dans tes chateaux du vert pour la suite du chateau des iles." % " et ".join(manque) if manque else None)
-        if heures is not None and heures < 2 and "F" not in g:
+        if faim and heures < 2 and "F" not in g:
             self._dire("faim", "ATTENTION : moins de 2 h de nourriture sur l'ile et rien a envoyer : des soldats vont deserter.")
-        elif heures is None or heures > 3:
+        elif not faim or "F" in g:
             self._dire("faim", None)
         self.pause_ressources = t + 300
         if not g:
+            if not manque and not faim:
+                self.pause_ressources = t + LIRE_ETAT     # rien a envoyer : le grenier est regarde a chaque lecture
             return
         if self._vert_bloque():
             return self._dire("ressources", "envoi de ressources en attente : la defense protege tes chateaux du vert.")
@@ -779,7 +794,15 @@ class ModuleIles:
         self.pause_ressources = 0
         for k, q in g.items():
             source[k] = float(source.get(k) or 0) - q
-        self._noter("RESSOURCES : %s ; %s." % (texte, await self._presser("2", self.fin_ressources)))
+        # passe-temps : pour le bois et la pierre des travaux ; pour la nourriture, seulement si elle manquerait avant l'arrivee
+        self.ressources_pressees = "W" in g or "S" in g
+        suite = await self._presser("2", self.fin_ressources) if self._ressources_urgentes() else "arrivee dans %s" % duree(self.fin_ressources - self.horloge())
+        self._noter("RESSOURCES : %s ; %s." % (texte, suite))
+
+    def _ressources_urgentes(self):
+        heures, _ = self._heures_nourriture()
+        depuis = (self.horloge() - self.lu_etat) / 3600 if self.lu_etat > float("-inf") else 0
+        return self.ressources_pressees or heures is not None and heures - depuis < (self.fin_ressources - self.horloge()) / 3600
 
     # ---------------------------------------------------------------- le chateau
     async def _ouvrir(self):
