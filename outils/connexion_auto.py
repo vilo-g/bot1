@@ -271,9 +271,10 @@ def chrome_joignable():
 # 23/12 : pas de pages d'accueil de Chrome au tout premier lancement (elles passaient devant le jeu)
 OPTIONS_CHROME = ["--disable-background-timer-throttling", "--disable-backgrounding-occluded-windows",
                   "--disable-renderer-backgrounding", "--no-first-run", "--no-default-browser-check"]
+SANS_CARTE = "--disable-gpu"        # 29/12, mode econome : pas de carte graphique (un processus de Chrome presque vide)
 
 
-def lancer_chrome(url, profil, sortie=print):
+def lancer_chrome(url, profil, sortie=print, options=()):
     """Ouvre le Chrome reserve au bot (meme profil que lancer_chrome.bat) s'il n'est pas deja ouvert."""
     info = chrome_joignable()
     if info:
@@ -282,7 +283,7 @@ def lancer_chrome(url, profil, sortie=print):
     if not exe:
         raise T.ErreurCDP("Chrome est introuvable : lance outils/lancer_chrome.bat puis relance ce script.")
     sortie("Ouverture de Chrome (profil du bot : %s)..." % profil)
-    subprocess.Popen([exe, "--remote-debugging-port=%d" % PORT_CHROME, "--user-data-dir=" + profil] + OPTIONS_CHROME + [url])
+    subprocess.Popen([exe, "--remote-debugging-port=%d" % PORT_CHROME, "--user-data-dir=" + profil] + OPTIONS_CHROME + list(options) + [url])
     fin = time.time() + 30
     while time.time() < fin:
         info = chrome_joignable()
@@ -307,18 +308,51 @@ def _meme_dossier(a, b):
 
 async def verifier_chrome(nav, profil):
     """29/12 : le Chrome trouve sur le port est-il bien celui de CE bot ? Sinon on s'arrete avant de toucher a ses onglets : le bot
-    agirait sur le compte d'un autre. Chrome ne le dit pas : on continue comme avant, sauf avec un port choisi (plusieurs bots)."""
+    agirait sur le compte d'un autre. Chrome ne le dit pas : on continue comme avant, sauf avec un port choisi (plusieurs bots).
+    -> la ligne de commande de ce Chrome ("" : pas connue)."""
+    ligne = ""
     try:
-        d = dossier_du_chrome((await nav.call("SystemInfo.getInfo", {}, timeout=20)).get("commandLine"))
+        ligne = (await nav.call("SystemInfo.getInfo", {}, timeout=20)).get("commandLine") or ""
+        d = dossier_du_chrome(ligne)
     except T.ConnexionChromePerdue:
         raise
     except (T.ErreurCDP, asyncio.TimeoutError):
         d = None
     if d is None and PORT_CHROME == PORT_DEFAUT:
-        return
+        return ligne
     if d is None or not _meme_dossier(d, profil):
         raise T.ErreurCDP("Le Chrome ouvert sur le port %d n'est pas celui de ce bot%s. Ferme-le, ou arrete l'autre bot, puis relance."
                           % (PORT_CHROME, " (son dossier : %s)" % d if d else ""))
+    return ligne
+
+
+# 29/12, mode econome : une fois connecte, le jeu est affiche en tout petit et a quelques images par seconde. Seul l'affichage
+# change : les messages du jeu et les demandes du bot ne passent pas par la.
+TAILLE_ECONOME = (320, 150)
+IMAGES_ECONOME = 5
+JS_RALENTIR = """(()=>{const g=globalThis;if(g.__ggeLent)return 1;const o=g.requestAnimationFrame,c=g.cancelAnimationFrame;
+if(!o||!c)return 0;g.__ggeLent=1;
+g.requestAnimationFrame=f=>-g.setTimeout(()=>f(performance.now()),%d);
+g.cancelAnimationFrame=n=>n<0?g.clearTimeout(-n):c.call(g,n);return 1})()""" % (1000 // IMAGES_ECONOME)
+
+
+async def alleger(nav, page):
+    """Mode econome, le bot etant connecte -> True si la page est reduite et le jeu ralenti."""
+    await nav.call("Emulation.setDeviceMetricsOverride", {"width": TAILLE_ECONOME[0], "height": TAILLE_ECONOME[1],
+                                                         "deviceScaleFactor": 1, "mobile": False}, page, timeout=10)
+    lents = 0
+    for s, cid in await contextes(nav):
+        p = {"expression": JS_RALENTIR, "returnByValue": True}
+        if cid is not None:
+            p["contextId"] = cid
+        try:
+            r = await nav.call("Runtime.evaluate", p, s, timeout=8)
+        except T.ConnexionChromePerdue:
+            raise
+        except (T.ErreurCDP, asyncio.TimeoutError):
+            continue
+        lents += r.get("result", {}).get("value") == 1
+    return lents > 0
 
 
 # ----------------------------------------------------------------------------- pilotage de la page

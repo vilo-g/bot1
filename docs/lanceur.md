@@ -78,6 +78,10 @@ deux `.bat` en même temps : le deuxième couperait la session du premier.
    bot se connecte à la fois (`session.TourConnexion`, verrou dans le dossier temporaire de Windows, rendu tout seul si le bot est
    tué) ; les autres écrivent `j'attends mon tour`. Le tour est laissé aux autres pendant que le joueur tape son mot de passe.
    Testé avec de vrais Chrome et une fausse page du jeu ; pas encore avec deux comptes.
+   **Mode économe** (29/12, éteint par défaut) : case du tableau de bord ou `--econome`. Chrome est ouvert sans carte graphique
+   (`--disable-gpu`) ; la connexion se fait en taille normale, puis la page passe en 320 × 150 et 5 images par seconde
+   (`connexion_auto.alleger`). Seul l'affichage change. Mesuré sur l'écran de connexion : environ 30 % de mémoire en moins, processeur
+   presque à zéro ; pas encore mesuré avec un compte connecté. Un Chrome déjà ouvert garde son ancien réglage : le bot le dit.
 8. **Onglet du jeu au premier plan** (10/12) : au lancement et à chaque relance, le bot prend l'onglet du jeu (celui de
    goodgamestudios, pas le premier onglet venu) et le met au premier plan comme un clic dessus, **avant** de le
    recharger : fenêtre de Chrome ressortie si elle était réduite, onglet réveillé s'il était en veille. En arrière-plan,

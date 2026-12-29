@@ -107,7 +107,7 @@ class ArretDemande(T.ErreurCDP):
 
 class SessionBot:
     def __init__(self, pseudo=None, mdp=None, sortie=print, url=None, delai_total=420, demander_identifiants=None,
-                 delai_reprise=60, bloquer_pubs=True, arret=None, serveur=None):
+                 delai_reprise=60, bloquer_pubs=True, arret=None, serveur=None, econome=False):
         """pseudo/mdp : fournis d'avance, ou demandes SEULEMENT si la session enregistree dans Chrome a expire,
         via demander_identifiants() -> (pseudo, mdp). arret() -> True : arret demande, vu aussi pendant la connexion."""
         self.pseudo, self._mdp = pseudo, mdp
@@ -117,6 +117,7 @@ class SessionBot:
         self.url = url or C.URL_JEU
         self.delai_total = delai_total
         self.bloquer_pubs = bloquer_pubs          # 18/12 : bloqueur de pub dans l'onglet du jeu
+        self.econome = econome                    # 29/12 : jeu affiche en petit et au ralenti une fois connecte
         self.arret = arret
         self.serveur, self.impose = serveur or serveurs.choisi()      # 28/12 ; impose : choisi par le joueur dans la page Compte
         self.ws = None
@@ -164,11 +165,15 @@ class SessionBot:
         try:
             self._ranger_donnees()
             # 23/12 : Chrome s'ouvre sur une page vide ; le jeu n'est charge qu'une fois, quand le bot est pret a l'ecouter (avant : deux)
-            info = await asyncio.to_thread(C.lancer_chrome, "about:blank", profil, lambda *_: None)
+            info = await asyncio.to_thread(C.lancer_chrome, "about:blank", profil, lambda *_: None,
+                                           [C.SANS_CARTE] if self.econome else [])
             self.ws = await websockets.connect(info["webSocketDebuggerUrl"], max_size=None)
             self.nav = T.Navigateur(self.ws)
             await self.nav.demarrer()
-            await C.verifier_chrome(self.nav, profil)
+            ligne = await C.verifier_chrome(self.nav, profil) or ""
+            if ligne and (C.SANS_CARTE in ligne) != self.econome:       # Chrome deja ouvert avec l'autre reglage
+                self.sortie("   Chrome etait deja ouvert : ferme-le puis relance le bot pour que le mode econome soit bien %s."
+                            % ("mis" if self.econome else "enleve"))
             await self._choisir_onglet()
             await self.nav.call("Page.enable", {}, self.page)
             # 18/12 : pubs bloquees AVANT de charger : le jeu charge sans elles (plus leger)
@@ -199,8 +204,11 @@ class SessionBot:
             if self.impose:
                 C.verifier_zone(self.serveur, z)            # session reprise comprise : jamais un module sur un autre serveur
             await self._fin_ecoute()
-            self.sortie("[4/4] PRET en %d s (serveur %s). Tu peux changer d'onglet et regarder le compte dans Chrome."
-                        % (round(time.time() - t0), z or "%s par defaut" % self.jeu.zone_defaut))
+            petit = self.econome and await self._alleger()
+            self.sortie("[4/4] PRET en %d s (serveur %s). %s"
+                        % (round(time.time() - t0), z or "%s par defaut" % self.jeu.zone_defaut,
+                           "Mode econome : le jeu est affiche en tout petit, c'est normal." if petit else
+                           "Tu peux changer d'onglet et regarder le compte dans Chrome."))
         except asyncio.TimeoutError:
             # 10/12 : Chrome ne repond pas (onglet occupe, PC qui sort de veille) : erreur connue, la relance automatique reessaie
             pret = self.jeu is not None
@@ -326,6 +334,19 @@ class SessionBot:
             raise
         except Exception:
             pass                                      # jamais bloquant
+
+    async def _alleger(self):
+        """Mode econome. Jamais bloquant : sans lui, le bot marche comme d'habitude."""
+        try:
+            if await C.alleger(self.nav, self.page):
+                return True
+        except T.ConnexionChromePerdue:
+            raise
+        except (asyncio.TimeoutError, T.ErreurCDP):
+            pass
+        self.sortie("   mode econome pas active (Chrome a refuse) : le bot marche quand meme.")
+        await self._taille_normale()
+        return False
 
     async def _etat_page(self):
         """-> (champs de saisie du jeu affiches, session enregistree par le jeu : True / False / None = pas encore lu)."""

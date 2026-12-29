@@ -59,7 +59,7 @@ NOMS_UNITES = {215: "Vierge à bouclier", 2069: "Guerrier à arc court relique",
                10: "Horreur mortelle vétéran", 9: "Horreur démoniaque vétéran", 545: "Gardien écaille-lige",
                556: "Tireur de la dure écaille", 523: "Archer ailé de verre", 484: "Pisteuse esseulée", 277: "Loup féroce",
                753: "Tueur de démons"}     # noms avec accents pour la page
-VERSION = "2026-12-29-iles3"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
+VERSION = "2026-12-29-econome"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
 ETAT_PERIME = 30            # secondes : sans nouvelle du bot depuis plus longtemps, on le considere arrete
 JOURNAUX = {"bot": lambda: bot.FICHIER_CONSOLE, "tours": lambda: tours.FICHIER_JOURNAL,
             "forteresses": lambda: forteresses.FICHIER_JOURNAL}
@@ -898,6 +898,8 @@ def normaliser_lanceur(data, ancienne=None):
         erreurs.append("Pause quand tu joues dans la fenêtre du jeu : oui ou non.")
     if not isinstance(data.get("bloqueur_pub", True), bool):
         erreurs.append("Bloqueur de pub : oui ou non.")
+    if not isinstance(data.get("econome", False), bool):
+        erreurs.append("Mode économe : oui ou non.")
     ps = _entier(data.get("pause_secondes", bot.PAUSE_JOUEUR), "Pause : reprise après ton dernier clic (secondes)",
                  bot.PAUSE_JOUEUR_MIN, bot.PAUSE_JOUEUR_MAX, erreurs)
     lim = data.get("limite_attaques", (ancienne or {}).get("limite_attaques") if isinstance(ancienne, dict) else None)
@@ -910,7 +912,7 @@ def normaliser_lanceur(data, ancienne=None):
                 "ecran_allume": bool(data.get("ecran_allume", True)),
                 "relancer_coupure": bool(data.get("relancer_coupure", True)),
                 "pause_joueur": bool(data.get("pause_joueur", True)), "pause_secondes": ps, "limite_attaques": lim,
-                "bloqueur_pub": bool(data.get("bloqueur_pub", True))})
+                "bloqueur_pub": bool(data.get("bloqueur_pub", True)), "econome": bool(data.get("econome", False))})
     return cfg
 
 
@@ -1001,6 +1003,8 @@ def arguments_lancement(lanceur):
         args.append("--relancer-apres-coupure")      # 30/11 : relance toute seule apres une coupure de la connexion internet
     if lanceur.get("bloqueur_pub", True) is False:
         args.append("--sans-bloqueur-pub")           # 18/12 : pubs laissees dans l'onglet du jeu
+    if lanceur.get("econome") is True:
+        args.append("--econome")                     # 29/12 : jeu en tout petit et au ralenti
     if lanceur.get("pause_joueur", True) is False:
         args.append("--sans-pause-joueur")           # 04/12 : pas de pause quand le joueur clique dans la fenetre du jeu
     else:
