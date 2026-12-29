@@ -124,6 +124,10 @@ Module à part (case **Khan** du tableau de bord), réglé dans sa page **Khan**
   La défense est relue chaque minute.
 - **Recharge en pièces** (option) : rochers et porte en bois (seuls engins de la défense payés en pièces) rachetés par 3000 quand
   il en reste moins de 3000 en stock, jamais sous 5 millions de pièces. Les engins en rubis ne sont jamais achetés.
+- **Achat de soldats pain** (option, 29/12) : Lanciers renégats (mêlée) et Lanceurs de javelots renégats (distance), au marchand des
+  nomades, avec les médailles du Khan : 95, 475 ou 1 425 les 10 (20 000 lots au plus par prix). Pour chaque type : nombre à garder au
+  château et prix acceptés. Dès qu'il en manque 5 %, le bot complète, le moins cher d'abord, sans descendre sous les médailles à
+  garder. Ces soldats restent au château. Messages : `gbc` (lots déjà achetés), `sbp` avec `TID` 94.
 - **Soldats** : les types cochés défendent (Valkyrie franc-tireuse et Protecteur du nord : tous niveaux ensemble). Tous les autres
   soldats défensifs partent en soutien 12 h chez le joueur protégé choisi (commandants qu'aucun module n'utilise), et repartent
   s'ils reviennent.

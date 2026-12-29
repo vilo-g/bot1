@@ -23,6 +23,8 @@ Messages du jeu (captures du 16/11, 07:21 et 11:34 ; code du jeu CastleDefenceDi
   ibt {"W":108,"A":n,"CX","CY","MID":-1,"KID":0,"PID":739} : achat de malles de pilleur (pieces) ;
   sdi / cds / mcm : infos de soutien, envoi en soutien (WT = heures de stationnement, 12 gratuites), rappel ;
   gam : mouvements ; une attaque du Khan = mouvement de type T 20, attaquant -801 (camp du Khan, SA[0] = 35) ;
+  sbp {"PID":paquet,"BT":0,"TID":94,"AMT":lots de 10,"KID":0,"AID":-1,...} : soldats pain contre medailles du Khan (capture du 29/12) ;
+  gbc {"CID","KID"} -> {"PL":[{"PID","AMT": lots deja achetes}]} : chaque prix est limite a 20 000 lots ;
   sce [["KM", n]] : medailles du Khan ; [["KT", n]] : tablettes.
 """
 import json
@@ -53,6 +55,15 @@ SEUIL_ACHAT = 3000          # engin achetable en pieces sous 3000 en stock : rac
 LOT_ACHAT = 3000            # ... de 3000 (paquets de 1000), jamais sous la reserve de pieces (5 millions, comme le module tours)
 PAUSE_ACHAT = 600
 PRIX_MALLE = 42             # rubis la malle de pilleur (items.json, paquet 739 : packagePriceC2)
+# 29/12 : soldats pain du marchand des nomades : type -> [(medailles du Khan le lot, paquet)], du moins cher au plus cher
+PAINS = {"lancier_renegat": [(95, 3860), (475, 3878), (1425, 3895)],         # melee
+         "javelots_renegat": [(95, 3861), (475, 3880), (1425, 3896)]}        # distance
+PRIX_PAIN = [95, 475, 1425]
+LOT_PAIN = 10                # soldats par lot
+LOTS_PAIN_MAX = 20000        # lots par joueur a chaque prix (items.json : stock)
+LOTS_PAIN_MESSAGE = 1000     # lots par demande d'achat
+GARDER_PAIN_MAX = 1000000
+RESERVE_MEDAILLES_MAX = 100000000
 HEURES_SOUTIEN = 12         # stationnement gratuit chez un autre joueur (TravelConst.DEFENSE_SUPPORT_DURATION_HOURS_FREE)
 TYPES_PAR_COMMANDANT = 10
 MIN_PAR_TYPE = 100          # un type de soldat a moins de 100 reste au chateau (pas de commandant gache)
@@ -106,6 +117,30 @@ def genre_case(cote, i):
     return "porte" if cote == "M" and i in CASES_PORTE else "mur"
 
 
+def pain_valide(p):
+    """Achat de soldats pain : {"actif", "garder": {type: nombre}, "prix": {type: [prix acceptes]}, "reserve": medailles gardees}."""
+    if p is None:
+        return True
+    if not (isinstance(p, dict) and isinstance(p.get("actif"), bool) and isinstance(p.get("garder"), dict) and isinstance(p.get("prix"), dict)
+            and _entier(p.get("reserve")) is not None and 0 <= p["reserve"] <= RESERVE_MEDAILLES_MAX):
+        return False
+    for x in PAINS:
+        n, prix = _entier(p["garder"].get(x)), p["prix"].get(x)
+        if n is None or not 0 <= n <= GARDER_PAIN_MAX or not isinstance(prix, list) or not all(q in PRIX_PAIN for q in prix):
+            return False
+        if p["actif"] and n and not prix:
+            return False
+    return not p["actif"] or any(p["garder"][x] for x in PAINS)
+
+
+def pains_achetes(d):
+    """Types de soldats pain que le bot achete : [(type, nombre a garder, [(prix, paquet)])]."""
+    p = d.get("achat_pain") or {}
+    if not p.get("actif"):
+        return []
+    return [(x, p["garder"][x], [(q, pid) for q, pid in PAINS[x] if q in p["prix"][x]]) for x in PAINS if p["garder"][x]]
+
+
 def defense_valide(d):
     """Reglages de la defense Khan (voir le haut du fichier) -> True / False."""
     try:
@@ -141,7 +176,7 @@ def defense_valide(d):
         if not (_entier(a["x"]) is not None and 0 <= a["x"] <= 2000 and _entier(a["y"]) is not None and 0 <= a["y"] <= 2000):
             return False
         return (_entier(d.get("achat_malles", 0)) is not None and 0 <= d.get("achat_malles", 0) <= ACHAT_MALLES_MAX
-                and isinstance(d.get("achat_engins", True), bool))
+                and isinstance(d.get("achat_engins", True), bool) and pain_valide(d.get("achat_pain")))
     except (KeyError, TypeError, AttributeError):
         return False
 
@@ -169,6 +204,9 @@ def resume_defense(d):
     if d.get("achat_engins", True):
         l.append("engins achetables en pieces (rochers, porte en bois) : rachetes sous %d en stock, %d d'un coup, jamais sous %d "
                  "pieces ; une case sous %d engins -> defense remise au plein" % (SEUIL_ACHAT, LOT_ACHAT, tours.PIECES_RESERVE, SEUIL_CASE))
+    for x, n, prix in pains_achetes(d):
+        l.append("soldats pain : %s gardes a %d (achat a %s medailles du Khan les %d, le moins cher d'abord ; %d medailles gardees)" % (
+            NOMS_DEFENSEURS[x], n, " / ".join(str(q) for q, _ in prix), LOT_PAIN, d["achat_pain"]["reserve"]))
     return [tours.sans_accents(x) for x in l]
 
 
@@ -218,7 +256,10 @@ class DefenseKhan:
         self.cfg = cfg                              # evenements.khan.defense
         self.c = chateau                            # {"id","x","y","kid","type"} : chateau principal du royaume vert
         self.soldats_def = soldats_def              # {id: royaumes} soldats defensifs
-        self.gardes = {w for x in cfg["defenseurs"] for w in IDS_DEFENSEURS[x]}
+        # (les soldats pain achetes restent toujours au chateau)
+        self.gardes = {w for x in list(cfg["defenseurs"]) + [p[0] for p in pains_achetes(cfg)] for w in IDS_DEFENSEURS[x]}
+        self.pain_pause = 0                         # pas de nouvel essai d'achat de soldats pain avant
+        self.pain_dit = None                        # raison deja ecrite
         self.mouvements = {}                        # mid -> instant d'arrivee (attaques du Khan vues dans gam)
         self.attendus = []                          # instants d'arrivee estimes des attaques declenchees pas encore vues
         self.nouveaux = []                          # (instant, mid) : attaques vues dans gam sans declenchement en attente
@@ -437,7 +478,8 @@ class DefenseKhan:
             return False
         if self.initiale is None:
             self._sauver_initiale(d)
-        if await self.racheter(d):
+        achete = await self.racheter(d)
+        if await self.acheter_pains(d) or achete:
             d = await self.lire() or d
         dfw, dfk, dfm, manques = self.construire(d)
         for txt in manques:
@@ -477,7 +519,8 @@ class DefenseKhan:
             self.vue = {"t": time.time(), "mur": mur, "cour": {"S": _slots(k.get("S"), CASES_COUR), "UC": k.get("UC")},
                         "douves": {c: _slots(m.get(c + "S"), 1)[0] for c in "LMR"},
                         "stock": [[w, max(0, stock.get(w, 0) - moins.get(w, 0))] for w in engins],
-                        "soldats": [[x, NOMS_DEFENSEURS[x], sum(stock.get(w, 0) for w in IDS_DEFENSEURS[x])] for x in self.cfg["defenseurs"]],
+                        "soldats": [[x, NOMS_DEFENSEURS[x], sum(stock.get(w, 0) for w in IDS_DEFENSEURS[x])] for x in IDS_DEFENSEURS
+                                    if x in self.cfg["defenseurs"] or x in [p[0] for p in pains_achetes(self.cfg)]],
                         "autres": sum(n for w, n in stock.items() if w in self.soldats_def and w not in self.gardes),
                         "abri": [self.cfg["abri"]["x"], self.cfg["abri"]["y"]]}
         except (KeyError, TypeError, AttributeError, IndexError):
@@ -576,6 +619,91 @@ class DefenseKhan:
                 achete = True
                 self._noter("KHAN : %d %s rachete(s) en pieces (il en restait %d) ; pieces : %d." % (
                     n, tours.sans_accents(_nom(w)), stock.get(w, 0), self.m.partage.pieces or 0))
+        return achete
+
+    def _medailles(self):
+        """Medailles du Khan du compte, None si le jeu ne les a pas encore donnees."""
+        f = getattr(self.m.jeu, "monnaie", None)
+        n = f("KM") if f is not None else None
+        return self.m.medailles if n is None else n
+
+    def _pain_attendre(self, texte):
+        self.pain_pause = self.m.horloge() + PAUSE_ACHAT
+        if texte != self.pain_dit:                           # une fois par raison
+            self.pain_dit = texte
+            self._noter("   KHAN, soldats pain : %s ; nouvel essai toutes les 10 min." % texte)
+
+    async def acheter_pains(self, d):
+        """29/12 : garde le nombre choisi de soldats pain au chateau : des qu'il en manque 5 %, achat au marchand des nomades avec les
+        medailles du Khan, au prix le moins cher encore disponible parmi ceux acceptes. -> True si quelque chose a ete achete."""
+        if self.m.horloge() < self.pain_pause or (self.m.fin_demandee and not self.en_route()):
+            return False
+        partage = self.m.partage
+        if KID in (getattr(partage, "royaumes_bloques", None) or ()) or self.c["id"] in (getattr(partage, "chateaux_vides", None) or ()):
+            return False                                     # soldats a l'abri d'une attaque de joueur : ils reviennent, rien a racheter
+        stock = combat.inventaire_depuis_adi((d.get("gui") or {}).get("I") or [])
+        manque = []
+        for x, garder, prix in pains_achetes(self.cfg):
+            n = garder - sum(stock.get(w, 0) for w in IDS_DEFENSEURS[x])
+            if n >= max(LOT_PAIN, garder // 20):
+                manque.append((x, math.ceil(n / LOT_PAIN), prix))
+        if not manque:
+            return False
+        if self.m.simulation:
+            self._noter("[SIMULATION] soldats pain a acheter : %s." % ", ".join("%d %s" % (n * LOT_PAIN, NOMS_DEFENSEURS[x]) for x, n, _ in manque))
+            self.pain_pause = self.m.horloge() + PAUSE_ACHAT
+            return False
+        if not tours.chateau_ouvert(await self._ouvrir_chateau(), self.c["id"]):       # l'achat arrive dans le chateau ouvert
+            self._pain_attendre("le jeu n'a pas confirme l'ouverture du chateau, rien n'est achete")
+            return False
+        rep = await self._demander("gbc", {"CID": self.c["id"], "KID": KID}, 10)
+        r = T.json_ou_none(rep[2]) if rep and rep[1] == 0 else None
+        if not isinstance(r, dict) or not isinstance(r.get("PL"), list):
+            self._pain_attendre("le jeu ne donne pas les achats deja faits (%s)" % ("code %s" % rep[1] if rep else "pas de reponse"))
+            return False
+        faits = {p.get("PID"): _entier(p.get("AMT")) or 0 for p in r["PL"] if isinstance(p, dict)}
+        reserve, achete, raison = self.cfg["achat_pain"]["reserve"], False, None
+        for x, lots, prix in manque:
+            total = cout = 0
+            for q, pid in prix:
+                while lots > 0 and raison is None:
+                    if self.m.partage.urgence_prioritaire(self.m.NOM_MODULE):
+                        raison = ""                          # attaque d'un joueur, ou il joue : la suite au passage suivant
+                        break
+                    medailles = self._medailles()
+                    if medailles is None:
+                        raison = "nombre de medailles du Khan pas encore connu"
+                        break
+                    libre = LOTS_PAIN_MAX - faits.get(pid, 0)
+                    n = min(lots, libre, LOTS_PAIN_MESSAGE, max(0, medailles - reserve) // q)
+                    if libre <= 0:
+                        break                                # ce prix est epuise : le suivant
+                    if n <= 0:
+                        raison = "pas assez de medailles du Khan (%d, dont %d gardees)" % (medailles, reserve)
+                        break
+                    rep = await self._demander("sbp", {"PID": pid, "BT": 0, "TID": 94, "AMT": n, "KID": KID, "AID": -1, "PC2": -1, "BA": 0,
+                                                       "PWR": 0, "_PO": -1}, 10)
+                    if not rep or rep[1] != 0:               # sans reponse : peut-etre achete, le stock est relu avant tout nouvel essai
+                        raison = "achat refuse (%s)" % ("code %s" % rep[1] if rep else "pas de reponse")
+                        break
+                    faits[pid] = faits.get(pid, 0) + n
+                    lots, total, cout, achete = lots - n, total + n * LOT_PAIN, cout + n * q, True
+                    if self._medailles() == medailles:       # nouveau stock pas encore annonce : la suite au passage suivant
+                        raison = "" if lots > 0 else None
+                if raison is not None or lots <= 0:
+                    break
+            if total:
+                self._noter("KHAN : %d %s achetes (%d medailles du Khan) ; il en reste %s." % (total, NOMS_DEFENSEURS[x], cout, self._medailles()))
+            if lots > 0 and raison is None and total == 0:
+                raison = "%s : plus rien a acheter aux prix choisis" % NOMS_DEFENSEURS[x]
+                self._pain_attendre(raison)
+                raison = None                                # l'autre type peut encore etre achete
+            if raison is not None:
+                break
+        if raison:
+            self._pain_attendre(raison)
+        elif achete:
+            self.pain_dit = None
         return achete
 
     async def _envoyer(self, cmd, donnees):
@@ -805,6 +933,7 @@ class DefenseKhan:
             self.mouvements_lus = None
             self._noter("   KHAN : le jeu n'a pas donne la liste des mouvements (%s) : attaques du Khan deja en route inconnues."
                         % ("code %s" % rep[1] if rep else "pas de reponse"))
+        self.pain_pause = self.m.horloge() + 60            # le module defense dit d'abord si des soldats sont a l'abri
         await self.poser("demarrage")
         await self.acheter_malles(self.cfg.get("achat_malles", 0))
         if self.cfg.get("achat_malles"):

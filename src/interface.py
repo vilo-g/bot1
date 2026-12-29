@@ -1553,6 +1553,18 @@ def _defense_khan(d, erreurs):
                    "y": _entier(a.get("y"), "Khan, défense : coordonnée Y du joueur protégé", 0, 2000, erreurs)}
     res["achat_malles"] = _entier(d.get("achat_malles", 0), "Khan, défense : malles à acheter au démarrage", 0, khan_defense.ACHAT_MALLES_MAX, erreurs)
     res["achat_engins"] = bool(d.get("achat_engins", True))
+    p = d.get("achat_pain") if isinstance(d.get("achat_pain"), dict) else {}
+    actif, garder, prix = bool(p.get("actif")), {}, {}
+    for x in khan_defense.PAINS:
+        nom = khan_defense.NOMS_DEFENSEURS[x]
+        garder[x] = _entier((p.get("garder") or {}).get(x, 0), "Khan, soldats pain : nombre de « %s » à garder" % nom, 0, khan_defense.GARDER_PAIN_MAX, erreurs)
+        prix[x] = [q for q in khan_defense.PRIX_PAIN if q in ((p.get("prix") or {}).get(x) or [])]
+        if actif and garder[x] and not prix[x]:
+            erreurs.append("Khan, soldats pain : choisis au moins un prix pour « %s »." % nom)
+    if actif and not any(garder.values()):
+        erreurs.append("Khan, soldats pain : indique combien en garder, pour au moins un type.")
+    res["achat_pain"] = {"actif": actif, "garder": garder, "prix": prix,
+                         "reserve": _entier(p.get("reserve", 0), "Khan, soldats pain : médailles à garder", 0, khan_defense.RESERVE_MEDAILLES_MAX, erreurs)}
     if len(erreurs) > nb or any(x is False for c in "LMR" for x in res["mur"][c]["cases"]) or any(res["douves"][c] is False for c in "LMR"):
         return None
     return res
@@ -1638,6 +1650,9 @@ def tout_etat():
                            "defense_engins": [[w, nom, genre, bonus, _image("engins", w)] for w, (nom, genre, bonus) in khan_defense.ENGINS_DEFENSE.items()],
                            "defenseurs": [[c, nom, len(ids), _image("recrutement", t) or _image("unites", ids[-1])]
                                           for c, nom, t, ids in khan_defense.DEFENSEURS],
+                           "pains": [[c, nom, {"lancier_renegat": "mêlée", "javelots_renegat": "distance"}[c], _image("recrutement", t) or _image("unites", ids[-1])]
+                                     for c, nom, t, ids in khan_defense.DEFENSEURS if c in khan_defense.PAINS],
+                           "prix_pain": khan_defense.PRIX_PAIN, "lot_pain": khan_defense.LOT_PAIN,
                            "en_cours_max": evenements.EN_COURS_MAX, "quantite_case_max": khan_defense.QUANTITE_CASE_MAX,
                            "achat_malles_max": khan_defense.ACHAT_MALLES_MAX, "prix_malle": khan_defense.PRIX_MALLE,
                            "seuil_case": khan_defense.SEUIL_CASE, "seuil_achat": khan_defense.SEUIL_ACHAT, "lot_achat": khan_defense.LOT_ACHAT,

@@ -3127,7 +3127,13 @@ function etatDefenseKhan(d){ d = copie(d);
     cour: {malles: ((cour.malles || [0, 0, 0]).concat([0, 0, 0])).slice(0, 3).map(String), melee: String(cour.melee ?? 20)},
     secours: {mur: "mur" in sec ? (sec.mur || 0) : 627, porte: "porte" in sec ? (sec.porte || 0) : 626, douves: "douves" in sec ? (sec.douves || 0) : 625},
     defenseurs: (d.defenseurs || ["valkyrie", "protecteur"]).slice(),
-    abri: {x: String(a.x ?? ""), y: String(a.y ?? "")}, achat_malles: String(d.achat_malles ?? 0), achat_engins: d.achat_engins !== false};
+    abri: {x: String(a.x ?? ""), y: String(a.y ?? "")}, achat_malles: String(d.achat_malles ?? 0), achat_engins: d.achat_engins !== false,
+    achat_pain: painsKhan(d.achat_pain)};
+}
+function painsKhan(p){      // soldats pain achetés avec les médailles du Khan (29/12)
+  p = p || {};
+  const par = f => Object.fromEntries(["lancier_renegat", "javelots_renegat"].map(c => [c, f(c)]));
+  return {actif: !!p.actif, garder: par(c => String((p.garder || {})[c] ?? 0)), prix: par(c => ((p.prix || {})[c] || [95]).slice()), reserve: String(p.reserve ?? 0)};
 }
 const NOMS_COTES_DEF = {L:"flanc gauche", M:"centre", R:"flanc droit"};
 function erreursDefenseKhan(d){
@@ -3146,6 +3152,14 @@ function erreursDefenseKhan(d){
   if(!d.defenseurs.length) e.push("Khan, défense : choisis au moins un type de soldat qui défend.");
   if(!nb(d.abri.x) || +d.abri.x > 2000 || !nb(d.abri.y) || +d.abri.y > 2000) e.push("Khan, défense : coordonnées X et Y du joueur protégé (0 à 2000).");
   if(!nb(d.achat_malles) || +d.achat_malles > (((serveur && serveur.evenements) || {}).achat_malles_max || 1000)) e.push("Khan : nombre de malles à acheter (0 = aucune).");
+  const p = d.achat_pain;
+  if(p.actif){
+    const l = Object.keys(p.garder);
+    if(l.some(c => !nb(p.garder[c]) || +p.garder[c] > 1000000)) e.push("Khan, soldats pain : nombre à garder de 0 à 1 000 000.");
+    else if(!l.some(c => +p.garder[c])) e.push("Khan, soldats pain : indique combien en garder, pour au moins un type.");
+    if(l.some(c => +p.garder[c] && !p.prix[c].length)) e.push("Khan, soldats pain : choisis au moins un prix par type gardé.");
+    if(!nb(p.reserve) || +p.reserve > 100000000) e.push("Khan, soldats pain : médailles à garder (0 = aucune).");
+  }
   return e;
 }
 function corpsDefenseKhan(d){
@@ -3155,7 +3169,9 @@ function corpsDefenseKhan(d){
     douves: Object.fromEntries(["L","M","R"].map(c => [c, cas(d.douves[c])])),
     cour: {malles: d.cour.malles.map(Number), melee: +d.cour.melee},
     secours: {mur: d.secours.mur || null, porte: d.secours.porte || null, douves: d.secours.douves || null},
-    defenseurs: d.defenseurs.slice(), abri: {x: +d.abri.x, y: +d.abri.y}, achat_malles: +d.achat_malles, achat_engins: d.achat_engins};
+    defenseurs: d.defenseurs.slice(), abri: {x: +d.abri.x, y: +d.abri.y}, achat_malles: +d.achat_malles, achat_engins: d.achat_engins,
+    achat_pain: {actif: d.achat_pain.actif, garder: Object.fromEntries(Object.entries(d.achat_pain.garder).map(([c, n]) => [c, +n || 0])),
+      prix: Object.fromEntries(Object.entries(d.achat_pain.prix).map(([c, l]) => [c, l.slice()])), reserve: +d.achat_pain.reserve || 0}};
 }
 function erreursEvenements(ev){
   return ["nomades","khan","samourais"].filter(g => campRempli(ev[g], g)).flatMap(g => erreursCamp(ev[g], g));
@@ -3325,7 +3341,8 @@ function carteDefenseKhan(n, M){
       el("span",{}, "⚔ ", noms.length ? noms.join(", ") : "aucun soldat choisi"),
       el("span",{}, "🏰 joueur protégé " + (d.abri.x !== "" && d.abri.y !== "" ? "(" + d.abri.x + "," + d.abri.y + ")" : "à choisir")),
       el("span",{}, "🧰 " + pl(malles, "malle") + " dans la cour" + (+d.achat_malles ? " · " + d.achat_malles + " à acheter" : "")),
-      el("span",{}, d.achat_engins ? "♻ recharge en pièces activée" : "♻ recharge en pièces désactivée")),
+      el("span",{}, d.achat_engins ? "♻ recharge en pièces activée" : "♻ recharge en pièces désactivée"),
+      d.achat_pain.actif ? el("span",{}, "🍞 achat de soldats pain activé") : null),
     el("button",{type:"button", class:"bouton principal ouvrir-def", onclick:() => ouvrirDefenseKhan(n, M)}, "Régler la défense"));
 }
 function ouvrirDefenseKhan(n, M){
@@ -3353,6 +3370,8 @@ function ouvrirDefenseKhan(n, M){
           section("🏳", "Les autres soldats défensifs", "Ils attendent chez ce joueur, qui doit être en protection, jusqu'à l'objectif.",
             el("div",{class:"grille g2"}, ch("x", "Joueur protégé : X"), ch("y", "Joueur protégé : Y"))),
           section("🔁", "Engins de secours", null, secoursDefense(d, M)))),
+      section("🍞", "Achat de soldats pain", "Au marchand des nomades, avec tes médailles du Khan. Dès qu'il en manque 5 %, le bot complète, au prix le moins cher d'abord.",
+        achatPainKhan(d, M, majPied)),
       el("div",{class:"deux-def"},
         section("🧰", "Malles de pilleur", "Payées en RUBIS (" + prixMalle + " la malle), une seule fois, au démarrage.",
           el("label",{class:"en-ligne"}, "acheter", el("input",{type:"number", min:0, max:(info.achat_malles_max || 1000), value:d.achat_malles, oninput:e => { d.achat_malles = e.target.value.trim(); majCout(); changer(M, false); majPied(); }}),
@@ -3473,6 +3492,21 @@ function secoursDefense(d, M){
     return el("div",{class:"secours-un"}, tuileDef(p, g, M, {sansQuantite:true, vider:"Pas de secours", titre:"pas de secours", apres: () => { d.secours[g] = p[0] || 0; }}), el("small",{}, titre)); };
   return el("div",{}, el("div",{class:"secours-def"}, bloc("mur", "Mur"), bloc("porte", "Porte"), bloc("douves", "Douves")),
     el("p",{class:"aide", style:"margin:8px 0 0"}, "Posé à la place d'un engin qui manque."));
+}
+function achatPainKhan(d, M, majPied){
+  const info = (serveur && serveur.evenements) || {}, p = d.achat_pain, lot = info.lot_pain || 10;
+  const nombre = (val, max, f) => el("input",{type:"number", min:0, max, value:val, style:"width:110px", oninput:e => { f(e.target.value.trim()); changer(M, false); majPied(); }});
+  const type = ([c, nom, genre, image]) => el("div",{class:"recrue" + (+p.garder[c] ? " on" : ""), style:"cursor:default;flex-wrap:wrap"},
+    image ? el("img",{src:image, alt:""}) : null, el("b",{}, nom + " (" + genre + ")"),
+    el("label",{class:"en-ligne"}, "garder", nombre(p.garder[c], 1000000, v => { p.garder[c] = v; }), "soldats"),
+    el("div",{style:"flex-basis:100%;display:flex;flex-wrap:wrap;gap:4px 16px"}, el("small",{class:"aide"}, "Médailles les " + lot + " :"),
+      (info.prix_pain || []).map(q => el("label",{class:"en-ligne"}, el("input",{type:"checkbox", style:"width:auto;padding:0", checked:p.prix[c].includes(q),
+        onchange:e => { p.prix[c] = (info.prix_pain || []).filter(x => x === q ? e.target.checked : p.prix[c].includes(x)); changer(M, false); majPied(); }}), q.toLocaleString("fr-FR")))));
+  return el("div",{},
+    el("label",{class:"interrupteur"}, el("input",{type:"checkbox", checked:p.actif, onchange:e => { p.actif = e.target.checked; changer(M); }}), el("i"), "Acheter automatiquement"),
+    p.actif ? el("div",{style:"margin-top:10px"},
+      el("div",{class:"recrues", style:"grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr))"}, (info.pains || []).map(type)),
+      el("label",{class:"en-ligne", style:"margin-top:10px"}, "Toujours garder", nombre(p.reserve, 100000000, v => { p.reserve = v; }), "médailles du Khan")) : null);
 }
 function defenseursKhan(d, M){
   const liste = ((serveur && serveur.evenements) || {}).defenseurs || [];
