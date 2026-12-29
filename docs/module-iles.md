@@ -8,8 +8,11 @@ Jamais de rubis. Le château des îles doit déjà être posé par le joueur : s
 - **Quels forts** : seulement les types cochés, jusqu'à la distance choisie. Les faibles d'abord (80, 70, 60), puis les plus proches. La carte
   est relue toutes les 20 min ; un fort battu est gardé de côté jusqu'à son retour (4 h, donné par le jeu).
 - **Clic sur un fort** (dans la page) : le bot choisit l'attaque, le joueur la règle case par case (vagues, cour, engins, soldat de secours), ou pas d'attaque.
-  Une attaque réglée part telle quelle, sans estimation ; il manque des soldats ou des engins : le bot attend et le dit.
-- **Choix de l'attaque par le bot** : le jeu donne la garnison avant l'attaque (`adi`, champ `S`), sans espionner. Pour chaque côté, le bot estime l'attaque et
+  Une attaque réglée part telle quelle, sans estimation. S'il manque des soldats ou des engins, dans l'ordre : la même attaque avec d'autres soldats
+  choisis du même genre (mêlée ou distance), si elle gagne ; sinon celle que le bot choisit ; sinon il attend et dit pourquoi, une ligne par sorte de fort.
+- **Garnison** : le jeu ne la donne (`adi`, champ `S`) que pour un fort espionné. Le bot la lit dans les données du jeu (`items.json`, `dungeons` du royaume 4),
+  selon le type du fort et ses victoires : identique, au soldat près, au fort espionné de la capture.
+- **Choix de l'attaque par le bot** : pour chaque côté, le bot estime l'attaque et
   la défense (soldats, bonus du commandant et de ses gemmes et ensembles, mur, porte, fossé, engins présents sur l'île) :
   - fort faible : tous les côtés s'il y a assez de soldats ;
   - fort normal et commandant qui amène des renforts gratuits dans la cour (bonus d'ensemble) : seulement le côté le plus facile ;
@@ -17,6 +20,8 @@ Jamais de rubis. Le château des îles doit déjà être posé par le joueur : s
   - l'attaque ne part que si elle vaut au moins 1,5 fois la défense estimée, et si les pertes prévues restent sous la limite ;
   - des vagues en plus portent le butin (le bot apprend le butin réel de chaque commandant).
 - **Défaite** : d'un seul côté, ce commandant n'attaque plus ainsi ; sinon le bot attaque ce type de fort plus fort. 3 défaites de suite : attaques arrêtées.
+- **Rien à attaquer** (pas de soldats, forts trop forts ou pas encore revenus) : les commandants servent aux autres modules. Repris dès que des soldats
+  arrivent ou reviennent, et 10 min avant le prochain fort attaquable.
 - **Commandant** : au château, pas gardé pour un autre module, et revérifié juste avant l'envoi (parti à la main, ou pris par un autre module). Le jeu ne
   répond pas, ou 2 refus de suite : mis de côté 3 min, les autres continuent.
 - Toujours en plumes. Regardé avant chaque attaque : s'il n'y en a plus, cheval en pièces de l'écurie des îles (sans écurie : à pied), jusqu'à ce qu'il y
@@ -26,6 +31,10 @@ Jamais de rubis. Le château des îles doit déjà être posé par le joueur : s
 
 - Sous 80 % des soldats à garder : envoi depuis le château de départ (`kut`, 1 h 36). Les engins suivent tout seuls : de quoi faire 4 attaques par commandant
   contre les forts cochés (ou ceux des attaques réglées), renvoyés sous la moitié. Jamais achetés.
+- **Le grenier d'abord** : s'il peut être assez grand dans l'heure (passe-temps en stock compris), les soldats attendent et partent en un seul envoi. Sinon,
+  ou au bout d'une heure, le bot envoie ce que le grenier peut nourrir.
+- Le nombre envoyé pour les attaques réglées compte les places et les vagues en plus de chaque commandant.
+- Au lancement, le bot dit quels soldats choisis n'existent ni au château de départ ni sur l'île ; la page Îles le rappelle.
 - Les soldats mangent 4 ou 5 par heure chacun. Le bot n'en envoie pas plus que le grenier des îles ne peut en nourrir avec un envoi de nourriture à la
   fois, et le dit. Il envoie la nourriture (`kgt`) sous 20 % du
   grenier des îles, ou plus tôt si le reste ne tient pas le trajet (plus 20 %), assez pour remplir le grenier ; jamais de petit envoi (moins de 20 % du
@@ -39,12 +48,14 @@ Jamais de rubis. Le château des îles doit déjà être posé par le joueur : s
 
 ## Château et cargos
 
-- **Préparer** (case à cocher, une démolition ne s'annule pas) : démolit bûcherons, carrières, fermes, moulin et ateliers, range les décorations,
-  monte le grenier, achète les agrandissements, range le donjon, le grenier et la caserne dans un coin. Rien d'autre n'est démoli.
+- **Préparer** (case à cocher, une démolition ne s'annule pas) : démolit bûcherons, scierie, carrières, tailleur de pierre, fermes, moulin, ateliers,
+  marché, habitations et demeures, range les décorations, monte le grenier, achète les agrandissements. Rien d'autre n'est démoli.
+- **Place** : un plan est fait dès le début pour le terrain final (donjon, grenier et caserne dans un coin, 65 cargos sur le terrain complet, le maximum).
+  Les cargos sont posés aux places du plan ; un bâtiment ou un cargo qui gêne est déplacé (gratuit). Bois ou pierre attendus depuis plus de 3 h : plan sur
+  le terrain qu'il y a.
 - Le grenier ne dépasse le niveau 3 que si les passe-temps **en stock** couvrent la durée des travaux (à moins de 5 h près). Sinon il s'arrête au niveau 3 (12 agrandissements sur 16) : les niveaux suivants bloqueraient la seule file de
   construction plus d'une semaine.
-- **Cargos** : posés partout où il y a la place, puis améliorés. Assez de temps : le moins d'aigue-marine par point d'abord. Sinon : le plus de points pour
-  le temps et l'aigue-marine qui restent. Un cargo qui finirait après la saison n'est pas commencé.
+- **Cargos**, au choix : tous au niveau 1, puis tous au niveau 2, etc. ; ou un seul jusqu'au niveau maximum, puis le suivant. Un cargo qui finirait après la saison n'est pas commencé.
 - **Passe-temps** : 24 h et 5 h pour les travaux seulement, quand il reste au moins ce temps ; le jeu ne les propose pas pour un envoi (1 h 36).
 - Fin gratuite et coffres des nouveaux terrains utilisés. Si la fin gratuite coûtait un jour des rubis, le bot ne s'en sert plus.
 - Le joueur ouvre un autre château pendant les travaux : rien ne part, reprise 1 min après.
@@ -58,7 +69,7 @@ la fin de la saison, et le module s'arrête. Sans objectif : cargos au maximum, 
 
 ## Pas encore vu sur le vrai jeu
 
-- Tout le module n'a tourné que sur un faux jeu fait d'après une capture. À surveiller au premier lancement.
+- Vu le 29/12 au soir : démolitions, décorations, grenier, agrandissements, cargos, renforts et ressources. Pas encore : une attaque, un déplacement.
 - Le **retour des soldats** vers le vert (`kut` avec `SKID` 4) : lu dans le code du jeu, jamais capturé. Refusé : le bot le dit et te laisse les ramener.
 - Un fort coulé (10 victoires) puis revenu avec un autre niveau ; le changement de saison.
 - Une attaque d'un seul côté avec des renforts gratuits, une attaque payée en pièces, un passe-temps de 5 h ou 24 h sur un cargo.

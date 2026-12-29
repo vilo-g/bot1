@@ -1,7 +1,9 @@
 """
 attaque_auto.py : attaque choisie par le bot (29/12, module Iles) : cotes attaques, engins, nombre de vagues, soldats de la cour.
 
-Le jeu donne la garnison d'un fort avant l'attaque (reponse adi, champ S : cote gauche, centre, cote droit, cour) : pas besoin d'espionner.
+La garnison d'un fort : le jeu ne la donne avant l'attaque (reponse adi, champ S : cote gauche, centre, cote droit, cour) que s'il a ete
+espionne. Sinon elle est lue dans items.json (dungeons, royaume 4), selon le type du fort et ses victoires : la meme, au soldat pres, sur le
+fort espionne de la capture du 29/12. Pas besoin d'espionner.
 Demande du joueur :
   - fort faible : des soldats sur tous les cotes, si le chateau en a assez ;
   - fort bien defendu : si le commandant amene des renforts gratuits dans la cour, seulement le cote le plus facile (il suffit de percer un
@@ -22,6 +24,7 @@ import combat
 
 ZONE_FORT = 25                 # type d'objet de la carte et type de zone d'un fort des iles
 COTES = ("L", "M", "R")        # ordre du champ S ; la 4e liste est la cour
+CASES_ENGINS = {"L": 4, "M": 6, "R": 4}        # engins de defense comptes par cote (garnison espionnee du 29/12 : un par case)
 NOMS = {"L": "gauche", "M": "centre", "R": "droite"}
 MARGE = 1.5                    # attaque au moins 1,5 fois la defense estimee
 MARGE_MAX = 4.0
@@ -82,6 +85,9 @@ def charger(chemin_items):
     return {"unites": unites, "engins": engins, "effets": effets, "ensembles": dict(ensembles),
             "equipement": {int(e["equipmentEffectID"]): int(e["effectID"]) for e in d["equipment_effects"]},
             "reliques": {int(e["id"]): int(e["effectID"]) for e in d["relicEffects"]},
+            "garnisons": {int(e["countVictories"]): e for e in d.get("dungeons") or [] if str(e.get("kID")) == "4"},
+            "forts": {int(e["IsleID"]): [int(x) for x in str(e["countVictories"]).split("#")] for e in d.get("isles") or [] if e.get("type") == "DUNGEON"},
+            "chefs": {int(e["lordID"]): _effets(e.get("effects")) for e in d.get("lords") or [] if e.get("lordID")},
             "gemmes": {int(e["gemID"]): (int(_n(e.get("setID"))), _effets(e.get("effects"))) for e in d["gems"]},
             "plafonds": {str(c["capID"]): _n(c["maxTotalBonus"]) for c in d["effectCaps"] if c.get("maxTotalBonus") not in (None, "")}}
 
@@ -144,11 +150,27 @@ def bonus(commandant, tables, en_plus=(), zone=ZONE_FORT):
     return res
 
 
-def garnison(adi, tables):
-    """Champ S de la reponse adi -> {"L" / "M" / "R" / "cour": {"soldats": {id: n}, "melee": %, "distance": %}}, ou None."""
-    s = adi.get("S")
-    if not isinstance(s, list) or len(s) < 4 or not any(s[:4]):
+def garnison_connue(ai, tables):
+    """Garnison d'un fort jamais espionne, d'apres les donnees du jeu. ai : [25, x, y, 4, espion, type, delai, victoires, ...]
+    -> (champ S, effets du chef), ou None."""
+    try:
+        e = tables["garnisons"][tables["forts"][ai[5]][ai[7]]]
+        pile = lambda cle: [[int(x) for x in p.split("+")] for p in str(e.get(cle) or "").split("#") if p]       # noqa: E731
+        s = [pile("units" + c) + [[w, 1] for w, _ in pile("tool" + c)[:CASES_ENGINS[c]]] for c in COTES] + [pile("unitsK")]
+        return (s, [[i, v] for i, v in tables["chefs"].get(int(e.get("lordID") or 0), [])]) if any(s) else None
+    except (KeyError, IndexError, TypeError, ValueError):
         return None
+
+
+def garnison(adi, tables):
+    """Champ S de la reponse adi (fort espionne), sinon les donnees du jeu
+    -> {"L" / "M" / "R" / "cour": {"soldats": {id: n}, "melee": %, "distance": %}}, ou None."""
+    s, chef = adi.get("S"), (adi.get("B") or {}).get("E") or []
+    if not isinstance(s, list) or len(s) < 4 or not any(s[:4]):
+        connue = garnison_connue((adi.get("gaa") or {}).get("AI"), tables)
+        if connue is None:
+            return None
+        s, chef = connue
     res = {}
     for nom, l in zip(COTES + ("cour",), s):
         c = {"soldats": {}, "melee": 0.0, "distance": 0.0}
@@ -163,7 +185,7 @@ def garnison(adi, tables):
             else:
                 return None                               # defenseur inconnu : pas d'estimation possible
         res[nom] = c
-    for eid, v, *_ in (adi.get("B") or {}).get("E") or []:    # commandant du fort : defense de melee (10) et a distance (11)
+    for eid, v, *_ in chef:                                   # commandant du fort : defense de melee (10) et a distance (11)
         cle = {10: "melee", 11: "distance"}.get(eid)
         if cle and isinstance(v, list) and v:
             for c in res.values():
@@ -310,6 +332,48 @@ def _essai(cotes, g, fort, b, tables, stock, ordre, vagues_max, permis, places_c
     return {"vagues": vagues, "cour": cour, "pertes": int(round(pertes)), "envoyes": sum(q for _, q in envoyes()), "cotes": battus,
             "au_dessus": any(sum(q for _, q in v[c]["U"]) > (combat.soldats_centre(niveau) if c == "M" else combat.soldats_flanc(niveau))
                              for v in vagues for c in COTES)}
+
+
+def prevoir(adi, fort, b, tables, attaque, marge=MARGE, renforts=0):
+    """Une attaque deja composee gagnerait-elle, avec la meme marge que celles du bot ? -> pertes estimees, ou None."""
+    g = garnison(adi, tables)
+    if g is None:
+        return None
+    survivants, contre, pertes, battus = collections.Counter(), collections.Counter(g["cour"]["soldats"]), 0.0, 0
+    for c in COTES:
+        reste = 1.0 if sum(g[c]["soldats"].values()) else 0
+        for v in attaque["vagues"]:
+            u, n = v[c]["U"], sum(q for _, q in v[c]["U"])
+            m, d = _attaque(u, tables, b, c)
+            if m + d <= 0:
+                continue
+            if reste <= 0.01:
+                survivants.update({w: q for w, q in u})
+                continue
+            annule = lambda nom: sum(tables["engins"].get(w, {}).get(nom, 0) * q for w, q in v[c]["T"])         # noqa: B023,E731
+            protection = sum(max(0, fort[nom] - b[t] - annule(nom)) for nom, t in (("mur", MUR), ("fosse", FOSSE)) + ((("porte", PORTE),) if c == "M" else ()))
+            defense = reste * _defense(g[c]["soldats"], tables, m / (m + d), g[c]["melee"] - annule("melee"), g[c]["distance"] - annule("distance"), protection)
+            part = min(1.0, (defense / (m + d)) ** 1.5)
+            pertes += n * part
+            survivants.update({w: q * (1 - part) for w, q in u})
+            reste = 0 if m + d >= marge * defense else 0.3 if m + d >= defense else max(0.05, reste - 0.5 * reste * ((m + d) / defense) ** 1.5)
+        if reste <= 0.01:
+            battus += 1
+        else:
+            contre.update(g[c]["soldats"])
+    if not battus:
+        return None
+    if sum(contre.values()):
+        m, d = _attaque(list(survivants.items()) + attaque["cour"], tables, b, "cour")
+        d += renforts * PUISSANCE_RENFORT * (1 + (b[TOUT] + b[COUR]) / 100)
+        if m + d <= 0:
+            return None
+        f = _defense(contre, tables, m / (m + d), g["cour"]["melee"], g["cour"]["distance"], 0) * (SANS_COTE if battus == 1 else 1)
+        if m + d < marge * f:
+            return None
+        ici = sum(survivants.values()) + sum(q for _, q in attaque["cour"])
+        pertes += ici * (ici / (ici + renforts) if ici + renforts else 0) * (f / (m + d)) ** 1.5
+    return int(round(pertes))
 
 
 def choisir(adi, fort, b, tables, stock, ordre, vagues_max, permis, places_cour=0, marge=MARGE, croire_renforts=True, sans_bonus=False, butin=0,

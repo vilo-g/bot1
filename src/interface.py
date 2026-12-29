@@ -794,7 +794,8 @@ def page_iles(cfg):
                            "T": {c: combat.outils_front(f["niveau"]) if c == "M" else combat.outils_flanc(f["niveau"]) for c in "LMR"}}
                        for t, f in iles.FORTS.items()},
             "passes": [[c, iles.NOMS_PASSES[c]] for c in iles.PASSES_PERMIS], "soldats_max": iles.NB_SOLDATS_MAX,
-            "distance_max": iles.DISTANCE_MAX, "points_cargo": list(iles.POINTS_CARGO), "defaites": iles.DEFAITES_MAX}
+            "distance_max": iles.DISTANCE_MAX, "points_cargo": list(iles.POINTS_CARGO), "defaites": iles.DEFAITES_MAX,
+            "absents": iles.soldats_absents(cfg)}
 
 
 def _grille_iles(g, nom, erreurs):
@@ -818,7 +819,7 @@ def normaliser_iles(data, ancienne=None):
     vieux = ancienne if isinstance(ancienne, dict) else {}
     cfg = {k: dict(d, **(vieux.get(k) if isinstance(vieux.get(k), dict) else {})) for k, d in (
         ("attaque", {"commandants": [], "forts": [], "manuel": [], "grilles": {}, "distance": 40, "pertes_max": 40}),
-        ("recharge", {"soldats": [], "garder": 1500}), ("chateau", {"preparer": False, "niveau_max": 10}),
+        ("recharge", {"soldats": [], "garder": 1500}), ("chateau", {"preparer": False, "niveau_max": 10, "par_niveau": True}),
         ("passes", {"codes": [], "envois": False, "preparation": False, "cargos": False, "cargos_niveau": 3}))}
     for k in ("attaque", "recharge", "chateau"):
         cfg[k]["actif"] = src[k].get("actif") is True
@@ -861,7 +862,8 @@ def normaliser_iles(data, ancienne=None):
         r["garder"] = _entier(s.get("garder"), "Renforts : soldats à garder sur l'île", 1, iles.GARDER_MAX, erreurs)
     if h["actif"]:
         s = src["chateau"]
-        h.update(preparer=s.get("preparer") is True, niveau_max=_entier(s.get("niveau_max"), "Cargos : niveau", 1, len(iles.CARGO), erreurs))
+        h.update(preparer=s.get("preparer") is True, par_niveau=s.get("par_niveau") is not False,
+                 niveau_max=_entier(s.get("niveau_max"), "Cargos : niveau", 1, len(iles.CARGO), erreurs))
     s = src["passes"]
     p.update(codes=[c for c in iles.PASSES_PERMIS if c in (s.get("codes") if isinstance(s.get("codes"), list) else [])],
              cargos_niveau=_entier(s.get("cargos_niveau"), "Passe-temps : niveau des cargos", 1, len(iles.CARGO), erreurs),

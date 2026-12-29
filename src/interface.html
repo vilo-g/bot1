@@ -4415,7 +4415,7 @@ function etatIles(c){ c = copie(c) || {}; const a = c.attaque || {}, r = c.recha
     attaque:{actif:a.actif !== false, commandants:cmdTexte(a.commandants), forts:a.forts || [9,8,7,14], manuel:a.manuel || [], distance:a.distance ?? 40,
       grilles:Object.fromEntries(Object.entries(a.grilles || {}).map(([t, g]) => [t, grilleIl(g)])), pertes_max:a.pertes_max ?? 40},
     recharge:{actif:r.actif !== false, depart:r.depart || "principal", soldats:r.soldats || [], garder:r.garder ?? 1500},
-    chateau:{actif:h.actif !== false, preparer:h.preparer === true, niveau_max:h.niveau_max || 10},
+    chateau:{actif:h.actif !== false, preparer:h.preparer === true, niveau_max:h.niveau_max || 10, par_niveau:h.par_niveau !== false},
     passes:{codes:p.codes || [], envois:p.envois === true, preparation:p.preparation === true, cargos:p.cargos === true, cargos_niveau:p.cargos_niveau || 3}}; }
 const infoIl = () => (serveur && serveur.iles) || {};
 const grilleIl = g => Object.assign(etatGrille(g), {cour:casesAtt((g || {}).cour, 8)});
@@ -4446,7 +4446,7 @@ function ouvrirFort(f){
         el("button",{type:"button", class:"fermer", title:"Fermer", "aria-label":"Fermer", onclick:fermer}, "×")),
       el("div",{class:"liste-fort"},
         choix(vise && !manuel, "Le bot choisit l'attaque", "Il regarde la défense du fort et prend les meilleurs côtés, engins et vagues.", () => choisir(true, false)),
-        choix(vise && manuel, "Je règle l'attaque", "Tu choisis les soldats et les engins, case par case. Le bot ne vérifie pas si elle gagne.", () => choisir(true, true)),
+        choix(vise && manuel, "Je règle l'attaque", "Tu choisis les soldats et les engins, case par case. S'il en manque, le bot en prend d'autres ou choisit lui-même.", () => choisir(true, true)),
         choix(!vise, "Ne pas attaquer", "Le bot laisse ces forts.", () => choisir(false, false)))));
   document.body.append(fond); document.addEventListener("keydown", clavier); (fond.querySelector(".choix-fort.on") || fond.querySelector(".choix-fort")).focus();
 }
@@ -4488,10 +4488,11 @@ function dessinerIles(){
     r.actif ? champ("il-garder", "Soldats à garder sur l'île", r, "garder", {type:"number", min:1, placeholder:"ex. 1500"}) : null));
   if(a.actif || r.actif) ls.push(el("div",{class:"ligne haut"}, el("span",{}, "Soldats à utiliser"), choixSoldats({mode:"auto", soldats:r.soldats, vide_ok:true, max:info.soldats_max,
     unites:(serveur.unites_tours || []).filter(u => info.soldats.includes(u.id))}, M)));
+  if(a.actif && (info.absents || []).length) ls.push(el("p",{class:"aide", style:"color:var(--orange)"}, "Au dernier lancement, il n'y en avait aucun dans ton château de départ ni sur l'île : " + info.absents.join(", ") + "."));
   if(r.actif){
     ls.push(el("p",{class:"aide"}, "Le bot envoie tout seul les engins qu'il faut. Ils sont pris dans le château de départ, jamais achetés."));
     ls.push(el("p",{class:"aide"}, "Nourriture : envoyée sous 20 % du grenier de l'île, ou plus tôt si elle ne tient pas le trajet, assez pour le remplir. Si le château de départ en manque, un autre château du vert l'envoie."));
-    ls.push(el("p",{class:"aide"}, "Un petit grenier nourrit peu de soldats : le bot en envoie moins tant qu'il n'est pas agrandi."));
+    ls.push(el("p",{class:"aide"}, "Un petit grenier nourrit peu de soldats. S'il peut être agrandi dans l'heure, le bot attend et envoie tout d'un coup. Sinon il en envoie moins."));
   }else if(a.actif) ls.push(el("p",{class:"aide", style:"color:var(--orange)"}, "Sans renforts, c'est à toi d'envoyer les soldats, les engins et la nourriture."));
   $("#il-soldats").replaceChildren(...ls);
 
@@ -4499,8 +4500,10 @@ function dessinerIles(){
   const lc = tete("il-chat-actif", h, "Château et cargos", "Le bot remplit le château de cargos, puis les améliore avec l'aigue-marine.");
   if(h.actif){
     lc.push(el("div",{class:"ligne haut"}, el("span",{}, "Faire de la place"), el("div",{}, oui("il-preparer", h, "preparer", "Préparer le château d'abord"),
-      el("p",{class:"aide", style:"margin:8px 0 0" + (h.preparer ? ";color:var(--orange)" : "")}, "Démolit les fermes, le moulin, les bûcherons, les carrières et les ateliers de l'île, range les décorations, agrandit le grenier et le terrain. Une démolition ne s'annule pas."))));
+      el("p",{class:"aide", style:"margin:8px 0 0" + (h.preparer ? ";color:var(--orange)" : "")}, "Démolit sur l'île : fermes, moulin, bûcherons, scierie, carrières, tailleur de pierre, ateliers, marché, habitations et demeures. Range les décorations, agrandit le grenier et le terrain, et déplace ce qui gêne pour mettre le plus de cargos. Une démolition ne s'annule pas."))));
     lc.push(el("div",{class:"grille g2"}, niveaux("il-niveau", "Cargos jusqu'au", h, "niveau_max")));
+    lc.push(el("div",{class:"ligne haut"}, el("span",{}, "Ordre des cargos"), el("div",{}, oui("il-par-niveau", h, "par_niveau", "Monter tous les cargos ensemble"),
+      el("p",{class:"aide", style:"margin:8px 0 0"}, h.par_niveau ? "Tous les cargos au niveau 1, puis tous au niveau 2, et ainsi de suite jusqu'à l'objectif." : "Un cargo jusqu'au niveau maximum, puis le suivant, et ainsi de suite jusqu'à l'objectif."))));
   }
   $("#il-chateau").replaceChildren(...lc);
 
