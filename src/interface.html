@@ -373,6 +373,9 @@ button.rarete{font:inherit;color:inherit;text-align:left}button.rarete:focus-vis
 /* attaque case par case : les côtés comme l'écran d'attaque du jeu */
 .resume-att{display:grid;gap:10px;justify-items:start;min-width:0}.resume-att ul{margin:0;padding:0;list-style:none;display:grid;gap:4px;font-size:13.5px}
 .resume-att li{display:grid;grid-template-columns:130px minmax(0,1fr);gap:10px}.resume-att li span{color:var(--muted)}
+.modal-fort{max-width:520px}.liste-fort{display:grid;gap:10px}
+.choix-fort{font:inherit;color:inherit;text-align:left;cursor:pointer;display:grid;gap:3px;padding:12px 14px;border:1px solid var(--line2);border-radius:calc(10px*var(--rk));background:var(--panel2)}
+.choix-fort small{color:var(--muted)}.choix-fort:hover,.choix-fort.on{border-color:var(--accent)}.choix-fort.on{background:var(--accentbg)}.choix-fort:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .modal.modal-att{max-width:820px;display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}.modal-att .tete-modal{margin:0}
 .onglets-att{display:flex;gap:6px;flex-wrap:wrap}.onglets-att button{font:inherit;font-size:13.5px;padding:8px 13px;border:1px solid var(--line2);border-radius:calc(9px*var(--rk));background:var(--panel2);color:var(--muted);cursor:pointer;display:flex;align-items:center;gap:7px}
 .onglets-att button.on{border-color:var(--accent);background:var(--accentbg);color:var(--text);font-weight:600}.onglets-att i{width:7px;height:7px;border-radius:50%;background:var(--accent)}
@@ -1165,7 +1168,7 @@ function choixCotes(valeur, choisir){
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
 const nomCheval = c => (CHEVAL.find(x => x[0] === c) || ["", "?"])[1].toLowerCase();
-const VERSION = "2026-12-29-iles1";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2026-12-29-iles2";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
 const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null, berimond:null, iles:null};      // formulaires en cours
 const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false, berimond:false, iles:false};
@@ -1307,7 +1310,7 @@ function drapeau(k){
 /* ------------------------------------------------------------------ attaque case par case (26/12) : la même fenêtre pour tous les modules */
 const COTES_ATT = [["L","Flanc gauche"], ["M","Centre"], ["R","Flanc droit"]];
 const NB_CASES_ATT = {L:{T:2,U:2}, M:{T:3,U:6}, R:{T:2,U:2}};
-const PLACE_ATT = {U:{L:64,M:192,R:64}, T:{L:40,M:50,R:40}};      // places du jeu sans bonus (cible de niveau 70 et plus)
+const PLACES_ATT = {U:{L:64,M:192,R:64}, T:{L:40,M:50,R:40}};      // places du jeu sans bonus (cible de niveau 70 et plus)
 const VAGUES_ATT_MAX = 20;
 // toutes les cases sont là (0 = vide) ; quantité "" = au maximum
 function casesAtt(l, n){ return Array.from({length:n}, (_, i) => l && l[i] && l[i][0] ? [l[i][0], l[i][1] ? String(l[i][1]) : ""] : [0, ""]); }
@@ -1353,10 +1356,11 @@ function ligneAttaque(M, g, o){
 }
 function ouvrirAttaque(M, g, o){
   const retour = document.activeElement, tous = {T:o.engins, U:o.soldats};
+  const PLACE_ATT = o.places || PLACES_ATT;                  // un fort de bas niveau a moins de place
   let onglet = 0, choisie = null, change = false;            // choisie : [côté, "T" ou "U", rang], ["cour", "U", rang] dans la cour
   const noter = () => { change = true; changer(M, false); };
   const fermer = () => { document.removeEventListener("keydown", clavier); fond.remove(); if(change) changer(M);
-    const b = [...document.querySelectorAll("[data-regler-attaque]")].find(x => x.dataset.reglerAttaque === o.titre) || retour; if(b) b.focus({preventScroll:true}); };
+    const b = [...document.querySelectorAll("[data-regler-attaque]")].find(x => x.dataset.reglerAttaque === o.titre) || retour; if(b) b.focus({preventScroll:true}); if(o.fini) o.fini(); };
   const clavier = e => {
     if(e.key === "Escape"){ fermer(); return; }
     if(e.key !== "Tab") return;                              // Tab reste dans la fenêtre
@@ -4407,11 +4411,44 @@ $("#be-enregistrer").addEventListener("click", async () => {
 /* ------------------------------------------------------------------ Iles (29/12) */
 function etatIles(c){ c = copie(c) || {}; const a = c.attaque || {}, r = c.recharge || {}, h = c.chateau || {}, p = c.passes || {};
   return {objectif:c.objectif || "",
-    attaque:{actif:a.actif !== false, commandants:cmdTexte(a.commandants), forts:a.forts || [9,8,7,14], distance:a.distance ?? 40, cheval:a.cheval || "F", pertes_max:a.pertes_max ?? 40},
-    recharge:{actif:r.actif !== false, depart:r.depart || "principal", soldats:r.soldats || [], garder:r.garder ?? 1500, engins:r.engins || {}},
-    chateau:{actif:h.actif !== false, preparer:h.preparer === true, niveau_max:h.niveau_max || 10, reserve:h.reserve ?? 100000},
+    attaque:{actif:a.actif !== false, commandants:cmdTexte(a.commandants), forts:a.forts || [9,8,7,14], manuel:a.manuel || [], distance:a.distance ?? 40,
+      grilles:Object.fromEntries(Object.entries(a.grilles || {}).map(([t, g]) => [t, grilleIl(g)])), pertes_max:a.pertes_max ?? 40},
+    recharge:{actif:r.actif !== false, depart:r.depart || "principal", soldats:r.soldats || [], garder:r.garder ?? 1500},
+    chateau:{actif:h.actif !== false, preparer:h.preparer === true, niveau_max:h.niveau_max || 10},
     passes:{codes:p.codes || [], envois:p.envois === true, preparation:p.preparation === true, cargos:p.cargos === true, cargos_niveau:p.cargos_niveau || 3}}; }
 const infoIl = () => (serveur && serveur.iles) || {};
+const grilleIl = g => Object.assign(etatGrille(g), {cour:casesAtt((g || {}).cour, 8)});
+// clic sur un fort : le bot choisit l'attaque, le joueur la règle case par case, ou pas d'attaque
+function ouvrirFort(f){
+  const a = etat.iles.attaque, info = infoIl(), [t, n, faible, aqua, pts] = f, titre = "Fort niveau " + n + (faible ? " (faible)" : ""), vise = a.forts.includes(t), manuel = a.manuel.includes(t);
+  const refocus = () => { const b = $("#il-attaque [data-fort='" + t + "']"); if(b) b.focus({preventScroll:true}); };
+  const fermer = () => { fond.remove(); document.removeEventListener("keydown", clavier); refocus(); };
+  const clavier = e => {
+    if(e.key === "Escape"){ fermer(); return; }
+    if(e.key !== "Tab") return;                              // Tab reste dans la fenêtre
+    const l = [...fond.querySelectorAll("button")], bout = e.shiftKey ? l[0] : l[l.length - 1];
+    if(document.activeElement === bout || !fond.contains(document.activeElement)){ e.preventDefault(); (e.shiftKey ? l[l.length - 1] : l[0]).focus(); }
+  };
+  const choisir = (attaquer, main) => {
+    a.forts = a.forts.filter(x => x !== t).concat(attaquer ? [t] : []);
+    if(attaquer) a.manuel = a.manuel.filter(x => x !== t).concat(main ? [t] : []);
+    changer("iles"); fermer();
+    if(!main) return;
+    const g = a.grilles[t] = a.grilles[t] || grilleIl();
+    ouvrirAttaque("iles", g, {titre, places:(info.places || {})[t], secours:g.secours, cour:g.cour, engins:info.engins.map(e => ({id:e[0], nom:e[1], effet:e[2], image:e[3], centre:((serveur.cases || {}).beliers || []).includes(e[0]), max:e[4]})),
+      soldats:(serveur.unites_tours || []).filter(u => info.soldats.includes(u.id)).map(u => ({id:u.id, nom:u.nom, effet:u.type, image:u.image})), fini:refocus});
+  };
+  const choix = (on, nom, texte, action) => el("button",{type:"button", class:"choix-fort" + (on ? " on" : ""), "aria-pressed":String(on), onclick:action}, el("b",{}, nom), el("small",{}, texte));
+  const fond = el("div",{class:"fond-modal", onclick:e => { if(e.target === fond) fermer(); }},
+    el("div",{class:"modal modal-fort", role:"dialog", "aria-modal":"true", "aria-label":titre},
+      el("div",{class:"tete-modal"}, el("div",{}, el("h2",{}, titre), el("p",{class:"aide", style:"margin:2px 0 0"}, "Environ " + fmtN(aqua) + " aigues-marines et " + pts + " points par victoire.")),
+        el("button",{type:"button", class:"fermer", title:"Fermer", "aria-label":"Fermer", onclick:fermer}, "×")),
+      el("div",{class:"liste-fort"},
+        choix(vise && !manuel, "Le bot choisit l'attaque", "Il regarde la défense du fort et prend les meilleurs côtés, engins et vagues.", () => choisir(true, false)),
+        choix(vise && manuel, "Je règle l'attaque", "Tu choisis les soldats et les engins, case par case. Le bot ne vérifie pas si elle gagne.", () => choisir(true, true)),
+        choix(!vise, "Ne pas attaquer", "Le bot laisse ces forts.", () => choisir(false, false)))));
+  document.body.append(fond); document.addEventListener("keydown", clavier); (fond.querySelector(".choix-fort.on") || fond.querySelector(".choix-fort")).focus();
+}
 function dessinerIles(){
   const s = etat.iles, info = infoIl(); if(!s || !info.forts) return;
   const M = "iles", a = s.attaque, r = s.recharge, h = s.chateau, p = s.passes;
@@ -4427,33 +4464,32 @@ function dessinerIles(){
     el("p",{class:"aide", style:"margin:8px 0 0"}, "Objectif atteint : le module s'arrête. Si la nourriture ne suffit pas, il ramène les soldats."));
 
   /* --- attaques */
-  const la = tete("il-att-actif", a, "Attaques des forts", "Le bot regarde la défense du fort, puis choisit lui-même les côtés, les engins et le nombre de vagues.");
+  const la = tete("il-att-actif", a, "Attaques des forts", "Pour chaque fort, le bot choisit l'attaque ou tu la règles toi-même.");
   if(a.actif){
-    const forts = faible => el("div",{class:"choix-passes", style:"margin-top:0"}, info.forts.filter(f => f[2] === faible).map(([t, n, , aqua, pts]) => el("label",{class:"passe" + (a.forts.includes(t) ? " on" : ""), title:"environ " + fmtN(aqua) + " aigues-marines et " + pts + " points"},
-      el("input",{type:"checkbox", "data-fort":t, checked:a.forts.includes(t), onchange:e => { a.forts = e.target.checked ? [...a.forts, t] : a.forts.filter(x => x !== t); changer(M); }}), "Niveau " + n)));
-    la.push(el("div",{class:"ligne haut"}, el("span",{}, "Forts faibles"), el("div",{}, forts(true), el("p",{class:"aide", style:"margin:8px 0 0"}, "Attaqués en premier. Le bot en attaque tous les côtés."))));
+    const forts = faible => el("div",{class:"choix-passes", style:"margin-top:0"}, info.forts.filter(f => f[2] === faible).map(f => { const [t, n] = f, on = a.forts.includes(t), main = on && a.manuel.includes(t), vide = main && erreursGrille(a.grilles[t] || grilleIl(), "x").length;
+      return el("button",{type:"button", class:"rarete" + (on ? " on" : ""), style:"--c:var(--accent)", "data-fort":t, "aria-haspopup":"dialog", onclick:() => ouvrirFort(f)},
+        el("span",{class:"case"}), el("span",{}, "Niveau " + n), on ? el("small",{style: vide ? "color:var(--orange)" : ""}, vide ? "à régler" : main ? "ton attaque" : "le bot choisit") : null); }));
+    la.push(el("div",{class:"ligne haut"}, el("span",{}, "Forts faibles"), el("div",{}, forts(true), el("p",{class:"aide", style:"margin:8px 0 0"}, "Attaqués en premier. Clique sur un fort pour choisir."))));
     la.push(el("div",{class:"ligne haut"}, el("span",{}, "Forts normaux"), el("div",{}, forts(false),
-      el("p",{class:"aide", style:"margin:8px 0 0"}, "Les plus proches d'abord. Avec un commandant qui amène des renforts gratuits dans la cour, seulement le côté le plus faible."))));
+      el("p",{class:"aide", style:"margin:8px 0 0"}, "Les plus proches d'abord. Quand le bot choisit : seulement le côté le plus faible si le commandant amène des renforts gratuits dans la cour."))));
     la.push(el("div",{class:"grille g3"}, champ("il-cmd", "Commandants", a, "commandants", {type:"text", placeholder:"ex. 1;2;3"}),
       champ("il-distance", "Distance maximale (cases)", a, "distance", {type:"number", min:1, max:info.distance_max}),
       champ("il-pertes", "Pertes prévues au plus (%)", a, "pertes_max", {type:"number", min:1, max:100})));
-    la.push(el("div",{class:"ligne"}, el("span",{}, "Cheval"), segment([["F","Plumes"], ["P","À pied"]], a.cheval, v => { a.cheval = v; changer(M); })));
-    la.push(el("p",{class:"aide"}, "Le bot n'attaque pas s'il risque de perdre. Après " + info.defaites + " défaites de suite, il arrête d'attaquer."));
+    la.push(el("p",{class:"aide"}, "Toujours en plumes. S'il n'y en a plus, en pièces."));
+    la.push(el("p",{class:"aide"}, "Quand le bot choisit, il n'attaque pas s'il risque de perdre. Après " + info.defaites + " défaites de suite, il arrête d'attaquer."));
   }
   $("#il-attaque").replaceChildren(...la);
 
   /* --- soldats */
   const ls = tete("il-rec-actif", r, "Soldats et renforts", "Le bot envoie des soldats, des engins et de la nourriture depuis ton château.");
   if(r.actif || h.actif) ls.push(el("div",{class:"grille g2"}, el("div",{class:"champ"}, "Château de départ", boutonDepart({id:"il-depart", titre:"Îles : château de départ",
-      texte:"Il envoie les soldats, les engins et les ressources.", lire:() => r.depart, ecrire:v => { r.depart = v; changer(M); }})),
+      texte:"Il envoie les soldats et les engins. Les ressources aussi, tant qu'il n'est pas en pénurie de nourriture.", lire:() => r.depart, ecrire:v => { r.depart = v; changer(M); }})),
     r.actif ? champ("il-garder", "Soldats à garder sur l'île", r, "garder", {type:"number", min:1, placeholder:"ex. 1500"}) : null));
   if(a.actif || r.actif) ls.push(el("div",{class:"ligne haut"}, el("span",{}, "Soldats à utiliser"), choixSoldats({mode:"auto", soldats:r.soldats, vide_ok:true, max:info.soldats_max,
     unites:(serveur.unites_tours || []).filter(u => info.soldats.includes(u.id))}, M)));
   if(r.actif){
-    ls.push(el("div",{class:"ligne haut"}, el("span",{}, "Engins à garder"), el("div",{}, el("div",{class:"grille g3"}, info.engins.map(([w, nom, effet, image]) => el("label",{class:"champ"},
-      el("span",{style:"display:flex;align-items:center;gap:8px"}, image ? el("img",{src:image, alt:"", style:"width:30px;height:30px;object-fit:contain"}) : null, nom + (effet ? " (" + effet + ")" : "")),
-      el("input",{type:"number", min:0, id:"il-eng-" + w, placeholder:"0", value:r.engins[w] ?? "", oninput:e => { const v = e.target.value.trim(); if(v) r.engins[w] = v; else delete r.engins[w]; changer(M, false); }})))),
-      el("p",{class:"aide", style:"margin:8px 0 0"}, "Pris dans le château de départ, jamais achetés."))));
+    ls.push(el("p",{class:"aide"}, "Le bot envoie tout seul les engins qu'il faut. Ils sont pris dans le château de départ, jamais achetés."));
+    ls.push(el("p",{class:"aide"}, "Ressources : si le château de départ manque de nourriture, un autre château du vert les envoie."));
     ls.push(el("p",{class:"aide"}, "Un petit grenier nourrit peu de soldats : le bot en envoie moins tant qu'il n'est pas agrandi."));
   }else if(a.actif) ls.push(el("p",{class:"aide", style:"color:var(--orange)"}, "Sans renforts, c'est à toi d'envoyer les soldats, les engins et la nourriture."));
   $("#il-soldats").replaceChildren(...ls);
@@ -4465,13 +4501,13 @@ function dessinerIles(){
       el("p",{class:"aide", style:"margin:8px 0 0" + (h.preparer ? ";color:var(--orange)" : "")}, "Démolit les fermes, le moulin, les bûcherons, les carrières et les ateliers de l'île, range les décorations, agrandit le grenier et le terrain. Une démolition ne s'annule pas."))));
     lc.push(el("div",{class:"grille g2"}, niveaux("il-niveau", "Cargos jusqu'au", h, "niveau_max")));
   }
-  if(h.actif || r.actif) lc.push(el("div",{class:"grille g2"}, champ("il-reserve", "À laisser au château de départ (bois, pierre et nourriture, chacun)", h, "reserve", {type:"number", min:0})));
   $("#il-chateau").replaceChildren(...lc);
 
   /* --- passe-temps */
   const lp = [el("h2",{}, "Passe-temps"), el("div",{class:"choix-passes", style:"margin-top:0"}, info.passes.map(([code, t]) => el("label",{class:"passe" + (p.codes.includes(code) ? " on" : "")},
     el("input",{type:"checkbox", checked:p.codes.includes(code), onchange:e => { p.codes = e.target.checked ? [...p.codes, code] : p.codes.filter(x => x !== code); changer(M); }}), t)))];
   if(p.codes.length){
+    if(p.codes.some(c => c === "MS7" || c === "MS6")) lp.push(el("p",{class:"aide"}, "24 h et 5 h : pour les cargos et le château seulement, quand il reste au moins ce temps."));
     lp.push(el("div",{class:"ligne haut"}, el("span",{}, "Les utiliser pour"), el("div",{style:"display:grid;gap:10px"}, oui("il-p-envois", p, "envois", "Les envois de soldats et de ressources"),
       oui("il-p-prep", p, "preparation", "La préparation du château"), oui("il-p-cargos", p, "cargos", "Les cargos"))));
     if(p.cargos) lp.push(el("div",{class:"grille g2"}, niveaux("il-p-niveau", "Pour les cargos jusqu'au", p, "cargos_niveau")));

@@ -59,7 +59,7 @@ NOMS_UNITES = {215: "Vierge à bouclier", 2069: "Guerrier à arc court relique",
                10: "Horreur mortelle vétéran", 9: "Horreur démoniaque vétéran", 545: "Gardien écaille-lige",
                556: "Tireur de la dure écaille", 523: "Archer ailé de verre", 484: "Pisteuse esseulée", 277: "Loup féroce",
                753: "Tueur de démons"}     # noms avec accents pour la page
-VERSION = "2026-12-29-iles1"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
+VERSION = "2026-12-29-iles2"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
 ETAT_PERIME = 30            # secondes : sans nouvelle du bot depuis plus longtemps, on le considere arrete
 JOURNAUX = {"bot": lambda: bot.FICHIER_CONSOLE, "tours": lambda: tours.FICHIER_JOURNAL,
             "forteresses": lambda: forteresses.FICHIER_JOURNAL}
@@ -789,9 +789,26 @@ def page_iles(cfg):
     """Ce qu'il faut a la page Iles : forts, engins, soldats permis, limites."""
     return {"ok": iles.config_valide(cfg),
             "forts": [[t, f["niveau"], f["faible"], f["aqua"], f["points"]] for t, f in iles.FORTS.items()],
-            "engins": [e[:4] for e in _engins_cases("tours") if e[0] in iles.ENGINS], "soldats": list(iles.SOLDATS),
-            "passes": [[c, transferts.NOMS_PASSES[c]] for c in iles.PASSES_PERMIS], "soldats_max": iles.NB_SOLDATS_MAX,
+            "engins": [e for e in _engins_cases("tours") if e[0] in iles.ENGINS], "soldats": list(iles.SOLDATS),
+            "places": {t: {"U": {c: combat.plafond_cote(c, f["niveau"]) for c in "LMR"},
+                           "T": {c: combat.outils_front(f["niveau"]) if c == "M" else combat.outils_flanc(f["niveau"]) for c in "LMR"}}
+                       for t, f in iles.FORTS.items()},
+            "passes": [[c, iles.NOMS_PASSES[c]] for c in iles.PASSES_PERMIS], "soldats_max": iles.NB_SOLDATS_MAX,
             "distance_max": iles.DISTANCE_MAX, "points_cargo": list(iles.POINTS_CARGO), "defaites": iles.DEFAITES_MAX}
+
+
+def _grille_iles(g, nom, erreurs):
+    """Attaque d'un fort des iles : la grille commune, et la cour."""
+    g = g if isinstance(g, dict) else {}
+    res, cour = _grille_cases(g, nom, erreurs, iles.ENGINS, iles.SOLDATS), []
+    for p in g.get("cour") if isinstance(g.get("cour"), list) else []:
+        if isinstance(p, list) and len(p) == 2 and p[0]:
+            if p[0] not in iles.SOLDATS:
+                erreurs.append("%s, cour : ce choix ne va pas ici." % nom)
+            cour.append([p[0], 0 if p[1] in (None, "", 0, "0") else _entier(p[1], "%s, cour : nombre (vide = max)" % nom, 1, cases.NOMBRE_MAX, erreurs)])
+    if len(cour) > combat.CASES_COUR:
+        erreurs.append("%s, cour : %d cases au plus." % (nom, combat.CASES_COUR))
+    return dict(res, cour=cour)
 
 
 def normaliser_iles(data, ancienne=None):
@@ -800,28 +817,40 @@ def normaliser_iles(data, ancienne=None):
     src = {k: data.get(k) if isinstance(data.get(k), dict) else {} for k in ("attaque", "recharge", "chateau", "passes")}
     vieux = ancienne if isinstance(ancienne, dict) else {}
     cfg = {k: dict(d, **(vieux.get(k) if isinstance(vieux.get(k), dict) else {})) for k, d in (
-        ("attaque", {"commandants": [], "forts": [], "distance": 40, "cheval": "F", "pertes_max": 40}),
-        ("recharge", {"soldats": [], "garder": 1500, "engins": {}}), ("chateau", {"preparer": False, "niveau_max": 10, "reserve": 100000}),
+        ("attaque", {"commandants": [], "forts": [], "manuel": [], "grilles": {}, "distance": 40, "pertes_max": 40}),
+        ("recharge", {"soldats": [], "garder": 1500}), ("chateau", {"preparer": False, "niveau_max": 10}),
         ("passes", {"codes": [], "envois": False, "preparation": False, "cargos": False, "cargos_niveau": 3}))}
     for k in ("attaque", "recharge", "chateau"):
         cfg[k]["actif"] = src[k].get("actif") is True
     a, r, h, p = (cfg[k] for k in ("attaque", "recharge", "chateau", "passes"))
+    for d, k in ((a, "cheval"), (r, "engins"), (h, "reserve")):      # reglages retires le 29/12
+        d.pop(k, None)
     if not (a["actif"] or h["actif"]):
         erreurs.append("Active au moins les attaques ou le château.")
     if a["actif"]:
         s = src["attaque"]
         forts = s.get("forts") if isinstance(s.get("forts"), list) else []
-        a.update(commandants=_commandants(s.get("commandants", ""), erreurs), forts=[t for t in iles.ORDRE_FORTS if t in forts], cheval=s.get("cheval"),
+        a.update(commandants=_commandants(s.get("commandants", ""), erreurs), forts=[t for t in iles.ORDRE_FORTS if t in forts],
                  distance=_entier(s.get("distance"), "Attaques : distance maximale", 1, iles.DISTANCE_MAX, erreurs),
                  pertes_max=_entier(s.get("pertes_max"), "Attaques : pertes prévues au plus", 1, 100, erreurs))
         if not a["forts"]:
             erreurs.append("Attaques : coche au moins un fort.")
-        if a["cheval"] not in iles.CHEVAUX:
-            erreurs.append("Attaques : choisis plumes ou à pied.")
+        manuel, recues = s.get("manuel") if isinstance(s.get("manuel"), list) else [], s.get("grilles") if isinstance(s.get("grilles"), dict) else {}
+        a["manuel"], a["grilles"] = [t for t in iles.ORDRE_FORTS if t in manuel], {}
+        for t in iles.ORDRE_FORTS:
+            utile, avis = t in a["forts"] and t in a["manuel"], []
+            if utile or str(t) in recues:                # une attaque pas utilisee est gardee si elle est complete, sinon oubliee sans rien dire
+                g = _grille_iles(recues.get(str(t)), "Fort %d %s" % (iles.FORTS[t]["niveau"], "faible" if iles.FORTS[t]["faible"] else "normal"), avis)
+                if utile:
+                    erreurs += avis
+                if not avis:
+                    a["grilles"][str(t)] = g
     s = src["recharge"]
     if a["actif"] or r["actif"]:
         r["soldats"] = s.get("soldats")
-        if not iles._liste(r["soldats"], iles.SOLDATS, iles.NB_SOLDATS_MAX):
+        if r["soldats"] in (None, []) and a["actif"] and a["forts"] and not iles.automatiques(a):
+            r["soldats"] = []                            # tout est regle case par case : les soldats sont ceux des attaques
+        elif not iles._liste(r["soldats"], iles.SOLDATS, iles.NB_SOLDATS_MAX):
             erreurs.append("Soldats : choisis entre 1 et %d soldats différents, qui mangent de la nourriture normale." % iles.NB_SOLDATS_MAX)
     if r["actif"] or h["actif"]:                         # le chateau de depart paie aussi la preparation
         r["depart"] = "principal"
@@ -830,17 +859,9 @@ def normaliser_iles(data, ancienne=None):
             erreurs.append("Choisis le château de départ.")
     if r["actif"]:
         r["garder"] = _entier(s.get("garder"), "Renforts : soldats à garder sur l'île", 1, iles.GARDER_MAX, erreurs)
-        engins, voulus = {}, s.get("engins") if isinstance(s.get("engins"), dict) else {}
-        for w in iles.ENGINS:
-            if voulus.get(str(w)) not in (None, "", 0, "0"):
-                n = _entier(voulus[str(w)], "Renforts : nombre d'engins", 0, iles.ENGINS_MAX, erreurs)
-                if n:
-                    engins[str(w)] = n
-        r["engins"] = engins
     if h["actif"]:
         s = src["chateau"]
         h.update(preparer=s.get("preparer") is True, niveau_max=_entier(s.get("niveau_max"), "Cargos : niveau", 1, len(iles.CARGO), erreurs))
-    h["reserve"] = _entier(src["chateau"].get("reserve"), "Ressources à laisser au château de départ", 0, iles.RESERVE_MAX, erreurs)
     s = src["passes"]
     p.update(codes=[c for c in iles.PASSES_PERMIS if c in (s.get("codes") if isinstance(s.get("codes"), list) else [])],
              cargos_niveau=_entier(s.get("cargos_niveau"), "Passe-temps : niveau des cargos", 1, len(iles.CARGO), erreurs),

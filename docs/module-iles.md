@@ -7,7 +7,9 @@ Jamais de rubis. Le château des îles doit déjà être posé par le joueur : s
 
 - **Quels forts** : seulement les types cochés, jusqu'à la distance choisie. Les faibles d'abord (80, 70, 60), puis les plus proches. La carte
   est relue toutes les 20 min ; un fort battu est gardé de côté jusqu'à son retour (4 h, donné par le jeu).
-- **Choix de l'attaque** : le jeu donne la garnison avant l'attaque (`adi`, champ `S`), sans espionner. Pour chaque côté, le bot estime l'attaque et
+- **Clic sur un fort** (dans la page) : le bot choisit l'attaque, le joueur la règle case par case (vagues, cour, engins, soldat de secours), ou pas d'attaque.
+  Une attaque réglée part telle quelle, sans estimation ; il manque des soldats ou des engins : le bot attend et le dit.
+- **Choix de l'attaque par le bot** : le jeu donne la garnison avant l'attaque (`adi`, champ `S`), sans espionner. Pour chaque côté, le bot estime l'attaque et
   la défense (soldats, bonus du commandant et de ses gemmes et ensembles, mur, porte, fossé, engins présents sur l'île) :
   - fort faible : tous les côtés s'il y a assez de soldats ;
   - fort normal et commandant qui amène des renforts gratuits dans la cour (bonus d'ensemble) : seulement le côté le plus facile ;
@@ -15,13 +17,17 @@ Jamais de rubis. Le château des îles doit déjà être posé par le joueur : s
   - l'attaque ne part que si elle vaut au moins 1,5 fois la défense estimée, et si les pertes prévues restent sous la limite ;
   - des vagues en plus portent le butin (le bot apprend le butin réel de chaque commandant).
 - **Défaite** : d'un seul côté, ce commandant n'attaque plus ainsi ; sinon le bot attaque ce type de fort plus fort. 3 défaites de suite : attaques arrêtées.
-- Plus de plumes : les armées partent à pied. Codes 313, 256, 95, 90, 10 et 327 : comme les autres modules.
+- Toujours en plumes. Regardé avant chaque attaque : s'il n'y en a plus, cheval en pièces de l'écurie des îles (sans écurie : à pied), jusqu'à ce qu'il y
+  ait de nouveau des plumes. Codes 313, 256, 95, 90, 10 et 327 : comme les autres modules.
 
 ## Renforts et nourriture
 
-- Sous 80 % des soldats à garder (ou 50 % d'un engin) : envoi depuis le château de départ (`kut`, 1 h 36). Les engins ne sont jamais achetés.
+- Sous 80 % des soldats à garder : envoi depuis le château de départ (`kut`, 1 h 36). Les engins suivent tout seuls : de quoi faire 4 attaques par commandant
+  contre les forts cochés (ou ceux des attaques réglées), renvoyés sous la moitié. Jamais achetés.
 - Les soldats mangent 4 ou 5 par heure chacun. Le bot n'en envoie pas plus que le grenier des îles ne peut en nourrir avec un envoi de nourriture à la
   fois, et le dit. Il envoie la nourriture (`kgt`) sous 6 h de réserve. 10 % se perdent en route.
+- **Qui envoie les ressources** : le château de départ, tant qu'il n'est pas en pénurie (il garde 24 h de sa propre nourriture, et 10 % de son grenier) ;
+  sinon un autre château du vert qui en a assez.
 - Pas d'envoi pendant que la défense protège les châteaux du vert.
 
 ## Château et cargos
@@ -32,6 +38,7 @@ Jamais de rubis. Le château des îles doit déjà être posé par le joueur : s
   construction plus d'une semaine.
 - **Cargos** : posés partout où il y a la place, puis améliorés. Assez de temps : le moins d'aigue-marine par point d'abord. Sinon : le plus de points pour
   le temps et l'aigue-marine qui restent. Un cargo qui finirait après la saison n'est pas commencé.
+- **Passe-temps** : 24 h et 5 h pour les travaux seulement, quand il reste au moins ce temps ; le jeu ne les propose pas pour un envoi (1 h 36).
 - Fin gratuite et coffres des nouveaux terrains utilisés. Si la fin gratuite coûtait un jour des rubis, le bot ne s'en sert plus.
 - Le joueur ouvre un autre château pendant les travaux : rien ne part, reprise 1 min après.
 
@@ -47,4 +54,4 @@ la fin de la saison, et le module s'arrête. Sans objectif : cargos au maximum, 
 - Tout le module n'a tourné que sur un faux jeu fait d'après une capture. À surveiller au premier lancement.
 - Le **retour des soldats** vers le vert (`kut` avec `SKID` 4) : lu dans le code du jeu, jamais capturé. Refusé : le bot le dit et te laisse les ramener.
 - Un fort coulé (10 victoires) puis revenu avec un autre niveau ; le changement de saison.
-- Une attaque d'un seul côté avec des renforts gratuits.
+- Une attaque d'un seul côté avec des renforts gratuits, une attaque payée en pièces, un passe-temps de 5 h ou 24 h sur un cargo.
