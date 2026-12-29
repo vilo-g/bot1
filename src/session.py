@@ -24,6 +24,7 @@ RACINE = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, os.path.join(RACINE, "outils"))
 import test_envoi as T          # noqa: E402
 import connexion_auto as C      # noqa: E402
+import coffre                   # noqa: E402
 import serveurs                 # noqa: E402
 
 CDP_HTTP = C.CDP_HTTP
@@ -107,9 +108,12 @@ class ArretDemande(T.ErreurCDP):
 
 class SessionBot:
     def __init__(self, pseudo=None, mdp=None, sortie=print, url=None, delai_total=420, demander_identifiants=None,
-                 delai_reprise=60, bloquer_pubs=True, arret=None, serveur=None, econome=False):
+                 delai_reprise=60, bloquer_pubs=True, arret=None, serveur=None, econome=False,
+                 compte=None, garder=False):
         """pseudo/mdp : fournis d'avance, ou demandes SEULEMENT si la session enregistree dans Chrome a expire,
-        via demander_identifiants() -> (pseudo, mdp). arret() -> True : arret demande, vu aussi pendant la connexion."""
+        via demander_identifiants() -> (pseudo, mdp). arret() -> True : arret demande, vu aussi pendant la connexion.
+        29/12 : compte = pseudo voulu (sinon celui de la page Compte) : la connexion gardee par Chrome pour un autre compte est
+        oubliee. A la fin, Chrome oublie le compte, sauf si garder est vrai (coupure : le bot revient sur le meme compte)."""
         self.pseudo, self._mdp = pseudo, mdp
         self.demander_identifiants = demander_identifiants
         self.delai_reprise = delai_reprise
@@ -119,6 +123,8 @@ class SessionBot:
         self.bloquer_pubs = bloquer_pubs          # 18/12 : bloqueur de pub dans l'onglet du jeu
         self.econome = econome                    # 29/12 : jeu affiche en petit et au ralenti une fois connecte
         self.arret = arret
+        self.garder = garder
+        self.compte = None if garder else coffre.compte_voulu(compte)      # (relance : meme compte, rien a verifier)
         self.serveur, self.impose = serveur or serveurs.choisi()      # 28/12 ; impose : choisi par le joueur dans la page Compte
         self.ws = None
         self.nav = None
@@ -293,7 +299,7 @@ class SessionBot:
     async def _charger(self):
         """Charge la page du jeu, avec le script de depart (C.js_depart)."""
         if self._script is None:
-            r = await self.nav.call("Page.addScriptToEvaluateOnNewDocument", {"source": C.js_depart(self.serveur.id, self.impose)},
+            r = await self.nav.call("Page.addScriptToEvaluateOnNewDocument", {"source": C.js_depart(self.serveur.id, self.impose, self.compte)},
                                     self.page)
             self._script = r.get("identifier")
         self.nav.contextes[self.page] = {}                 # l'ancienne page de l'onglet ne compte plus
@@ -549,7 +555,10 @@ class SessionBot:
         self.fermee = True
         dire = self.sortie if self.page is not None else (lambda *_: None)      # Chrome jamais ouvert : rien a deconnecter
         dire("Deconnexion du compte...")
+        garder, oublie = self.garder and not (self.arret and self.arret()), True
         try:
+            if not garder and self.nav is not None and self.page is not None:
+                oublie = await self._oublier()
             if self.jeu is not None and self.jeu.session is not None:
                 try:
                     await asyncio.wait_for(self.jeu._eval(
@@ -569,7 +578,17 @@ class SessionBot:
             except Exception:
                 pass
             self._desarmer_filet()
+        if not oublie:
+            dire("   Chrome n'a pas repondu : le compte n'a pas pu y etre oublie. Si tu changes de compte, le bot le verra au lancement.")
         dire("Compte deconnecte : tu peux te connecter normalement.")
+
+    async def _oublier(self):
+        """29/12 : avant, Chrome gardait la connexion apres l'arret et le bot revenait sur l'ancien compte. -> False : pas pu."""
+        try:
+            r = await self.nav.call("Runtime.evaluate", {"expression": C.js_oublier(), "returnByValue": True}, self.page, timeout=4)
+            return r.get("result", {}).get("value") is not None      # (false : la page du jeu n'est pas ouverte, rien a oublier)
+        except Exception:
+            return False
 
     async def __aexit__(self, exc_type, exc, tb):
         await asyncio.shield(self.deconnecter())

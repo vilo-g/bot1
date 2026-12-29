@@ -11,7 +11,7 @@ La page s'ouvre dans le navigateur : http://127.0.0.1:8770
 
 Securite : le serveur n'ecoute que sur 127.0.0.1 (ton PC), refuse les autres noms d'hote et les envois venant d'autres sites.
 Aucun mot de passe n'est jamais demande ni enregistre ici : au demarrage, une fenetre de console s'ouvre pour le bot
-(mot de passe seulement si la session a expire ; ensuite les modules attaquent sans rien demander).
+(mot de passe a chaque lancement, sauf apres une coupure ; ensuite les modules attaquent sans rien demander).
 Bibliotheque standard seulement (rien a installer).
 """
 import argparse
@@ -59,7 +59,7 @@ NOMS_UNITES = {215: "Vierge à bouclier", 2069: "Guerrier à arc court relique",
                10: "Horreur mortelle vétéran", 9: "Horreur démoniaque vétéran", 545: "Gardien écaille-lige",
                556: "Tireur de la dure écaille", 523: "Archer ailé de verre", 484: "Pisteuse esseulée", 277: "Loup féroce",
                753: "Tueur de démons"}     # noms avec accents pour la page
-VERSION = "2026-12-29-econome"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
+VERSION = "2026-12-29-deconnexion"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
 ETAT_PERIME = 30            # secondes : sans nouvelle du bot depuis plus longtemps, on le considere arrete
 JOURNAUX = {"bot": lambda: bot.FICHIER_CONSOLE, "tours": lambda: tours.FICHIER_JOURNAL,
             "forteresses": lambda: forteresses.FICHIER_JOURNAL}

@@ -30,6 +30,10 @@ deux `.bat` en même temps : le deuxième couperait la session du premier.
    - **Session enregistrée ou mot de passe ?** La page dit si le jeu a gardé une session (oui / non, jamais son contenu).
      Oui : le jeu se connecte tout seul. Non, ou session refusée : le mot de passe est tapé dès que l'écran de connexion est
      prêt. Pendant ce temps, si le jeu se connecte tout seul (page lente), le bot continue tout de suite.
+   - **Toujours le bon compte** (29/12) : à l'arrêt (bouton, durée finie, erreur), Chrome oublie le compte, comme avec le bouton
+     de déconnexion du jeu. Au lancement suivant, le bot tape le pseudo et le mot de passe de la page Compte. Au lancement, une
+     connexion gardée pour un autre pseudo (bot fermé d'un coup, connexion à la main) est oubliée avant que le jeu s'en serve.
+     Après une coupure d'internet, la connexion est gardée : même compte, sans retaper le mot de passe.
    - **Clic pas pris** : juste après le chargement, le jeu rate parfois le clic sur « Connexion ! ». Le bot reclique (20 s au
      plus) avant de lancer le calibrage complet (avant : calibrage au premier clic raté, jusqu'à 6 min).
    - **Fenêtre des cookies** (Chrome neuf) : elle cache le jeu. Le bot clique sur « Refuser », jamais sur « Accepter ». Sans

@@ -780,7 +780,7 @@ header{flex-wrap:wrap;gap:8px 12px;padding:12px 16px}header>div:first-child{flex
       <section class="page" id="page-compte">
         <div class="carte">
           <h2>Compte du jeu</h2>
-          <p class="aide">Enregistre ton mot de passe : le bot se connecte alors tout seul. Il reste sur ce PC, chiffré par Windows.</p>
+          <p class="aide">Enregistre ton mot de passe : le bot se connecte alors tout seul. Il reste sur ce PC, chiffré par Windows. À chaque arrêt, Chrome oublie le compte.</p>
           <label class="champ" style="max-width:420px;margin-bottom:14px">Serveur<select id="c-serveur"></select></label>
           <div class="grille g2">
             <label class="champ">Pseudo<input type="text" id="c-pseudo" autocomplete="off" spellcheck="false"></label>
@@ -1169,7 +1169,7 @@ function choixCotes(valeur, choisir){
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
 const nomCheval = c => (CHEVAL.find(x => x[0] === c) || ["", "?"])[1].toLowerCase();
-const VERSION = "2026-12-29-econome";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2026-12-29-deconnexion";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
 const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null, berimond:null, iles:null};      // formulaires en cours
 const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false, berimond:false, iles:false};
@@ -4778,7 +4778,7 @@ function dessinerCompte(){
   const p = $("#p-compte");
   if(c.mdp_enregistre && c.mdp_lisible){ p.textContent = "enregistré"; p.className = "pastille ok"; $("#c-mdp-aide").textContent = "· enregistré"; }
   else if(c.mdp_enregistre){ p.textContent = "illisible"; p.className = "pastille"; $("#c-mdp-aide").textContent = "· illisible sur ce PC : enregistre-le de nouveau"; }
-  else { p.textContent = "pas enregistré"; p.className = "pastille"; $("#c-mdp-aide").textContent = "· pas enregistré : demandé dans la fenêtre noire"; }
+  else { p.textContent = "pas enregistré"; p.className = "pastille"; $("#c-mdp-aide").textContent = "· pas enregistré : demandé dans la fenêtre noire à chaque lancement"; }
   $("#c-effacer").disabled = !c.mdp_enregistre;
   if(!c.windows) $("#c-mdp-aide").textContent += " · (chiffrement Windows indisponible ici)";
 }

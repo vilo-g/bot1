@@ -1393,9 +1393,12 @@ async def principal(args):
             nonlocal compteur, anciennes, relancer, pause_avant
             veilleur = None
             entrees = []
-            async with SessionBot(sortie=sortie, bloquer_pubs=not getattr(args, "sans_bloqueur_pub", False), arret=arret, serveur=serveur,
-                                  econome=bool(getattr(args, "econome", False)),
-                                  demander_identifiants=lambda: connexion_bot.demander_identifiants_ecran(args.pseudo)) as jeu:
+            # 29/12 : a l'arret, Chrome oublie le compte ; apres une coupure, il le garde (le bot revient sur le meme)
+            connexion = SessionBot(sortie=sortie, bloquer_pubs=not getattr(args, "sans_bloqueur_pub", False), arret=arret, serveur=serveur,
+                                   econome=bool(getattr(args, "econome", False)), compte=args.pseudo, garder=bool(coupures),
+                                   demander_identifiants=lambda: connexion_bot.demander_identifiants_ecran(args.pseudo))
+            async with connexion as jeu:
+                connexion.garder = False
                 async def vivante():
                     ok = await connexion_bot._vivante(jeu)
                     if ok and relancer:                       # 26/12 : connexion ouverte mais jeu muet : le jeu est recharge
@@ -1506,6 +1509,7 @@ async def principal(args):
                     return None
                 sortie("\n%s : les modules s'arretent ; le bot se relance tout seul des que la connexion revient (meme session, "
                        "pieces et rubis comptes ensemble)." % quoi)
+                connexion.garder = True
                 return diag
 
         a_lancer = prets

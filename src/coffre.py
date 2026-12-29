@@ -7,7 +7,7 @@ Le mot de passe y est CHIFFRE avec la protection de Windows (DPAPI, la meme que 
 seul TON compte Windows, sur CE PC, peut le relire. Si le fichier part sur un autre PC (ex. dossier du bot envoye a un ami),
 il est illisible la-bas : le bot redemande simplement le mot de passe.
 Le mot de passe n'est jamais renvoye a la page de l'interface ni ecrit dans un journal.
-Le bot ne s'en sert que si la session enregistree dans Chrome a expire.
+Le bot s'en sert a chaque lancement (a l'arret, Chrome oublie le compte), mais pas apres une simple coupure d'internet.
 """
 import base64
 import json
@@ -106,6 +106,12 @@ def enregistrer(pseudo, mdp=None, fichier=None, serveur=None):
         d["protection"] = "windows-dpapi"
     _ecrire(d, fichier)
     return etat(fichier)
+
+
+def compte_voulu(pseudo=None):
+    """29/12 : pseudo du compte sur lequel le bot doit etre : celui demande, sinon la page Compte, sinon config.json ; None : pas connu."""
+    p = pseudo or _lire().get("pseudo") or os.environ.get("GGE_PSEUDO") or _lire(os.path.join(RACINE, "config.json")).get("pseudo")
+    return p.strip() or None if isinstance(p, str) else None
 
 
 def effacer_mdp(fichier=None):

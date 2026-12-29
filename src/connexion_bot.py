@@ -57,9 +57,9 @@ def memoriser_pseudo(pseudo):
 
 
 def demander_identifiants_ecran(arg_pseudo):
-    """Appelee SEULEMENT si la session enregistree dans Chrome a expire. Compte enregistre dans l'interface (page Compte,
+    """Appelee SEULEMENT si Chrome ne garde pas de connexion pour ce compte (oubliee a chaque arret). Compte enregistre dans l'interface (page Compte,
     mot de passe chiffre par Windows) : utilise directement ; sinon pseudo et mot de passe demandes a l'ecran."""
-    print("\n>>> Connexion necessaire : la session enregistree a expire.")
+    print("\n>>> Connexion necessaire : Chrome ne garde pas de connexion pour ce compte.")
     try:
         import coffre
         p, m = coffre.identifiants()

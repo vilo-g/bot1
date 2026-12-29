@@ -728,7 +728,7 @@ async def instance_page(nav, page):
         return None
 
 
-def js_depart(instance=None, impose=False):
+def js_depart(instance=None, impose=False, compte=None):
     """23/12 : script lance AVANT ceux du jeu a chaque chargement de la page (Page.addScriptToEvaluateOnNewDocument) :
       - la page garde la liste des sockets du jeu des leur creation (globalThis.__ggeSocks) : le bot trouve celui du jeu tout de
         suite au lieu de fouiller la memoire de la page (4 s a chaque fois) ;
@@ -737,16 +737,34 @@ def js_depart(instance=None, impose=False):
       - aucune session enregistree : le monde voulu est regle avant le premier chargement (Chrome neuf : le jeu propose un autre
         monde). Avec une session, le monde du joueur n'est pas touche ;
       - 28/12, impose (serveur choisi dans la page Compte) : une session enregistree sur un AUTRE serveur est oubliee (son jeton
-        seulement) : le bot se connecte avec le mot de passe sur le serveur choisi."""
+        seulement) : le bot se connecte avec le mot de passe sur le serveur choisi ;
+      - 29/12, compte (pseudo de la page Compte) : une session enregistree pour un AUTRE compte est oubliee de la meme facon."""
+    voulu = compte.strip().lower() if compte and compte.strip() else None
     return ("(function(){try{const O=globalThis.WebSocket;if(O&&!globalThis.__ggeSocks){const l=globalThis.__ggeSocks=[];"
             "globalThis.WebSocket=new Proxy(O,{construct(c,a,n){const s=Reflect.construct(c,a,n);"
             "try{l.push(s);if(l.length>20)l.shift()}catch(e){}return s}})}}catch(e){}"
             "try{if(location.hostname!==%s)return;const k=%s;let d=null;try{d=JSON.parse(localStorage.getItem(k)||'null')}catch(e){}"
             "const v=%s;if(%s&&v!==null&&d&&d.p_loginToken&&d.instanceId!==v){delete d.p_loginToken;localStorage.setItem(k,JSON.stringify(d))}"
+            "const c=%s;if(c!==null&&d&&d.p_loginToken&&String(d.p_username||'').trim().toLowerCase()!==c)"
+            "{delete d.p_loginToken;delete d.p_username;localStorage.setItem(k,JSON.stringify(d))}"
             "globalThis.__ggeSession=!!(d&&d.p_username&&d.p_loginToken);"
             "if(v!==null&&!globalThis.__ggeSession&&(!d||d.instanceId!==v)){if(!d||typeof d!=='object')d={};d.instanceId=v;"
             "localStorage.setItem(k,JSON.stringify(d))}}catch(e){}})();"
-            % (json.dumps(HOTE_JEU), json.dumps(CLE_DONNEES_JEU), json.dumps(instance), json.dumps(bool(impose))))
+            % (json.dumps(HOTE_JEU), json.dumps(CLE_DONNEES_JEU), json.dumps(instance), json.dumps(bool(impose)),
+               json.dumps(voulu)))
+
+
+def js_oublier():
+    """29/12 : le compte est oublie par Chrome, comme avec le bouton « deconnexion » du jeu (pseudo et jeton effaces, jamais lus).
+    Le jeu garde ces donnees en memoire et les reecrit au moindre reglage : elles sont aussi retirees de ce qu'il ecrit jusqu'a la
+    fermeture de la page. -> true : fait, false : ce n'est pas la page du jeu."""
+    return ("(()=>{if(location.hostname!==%s)return false;const k=%s,o=Storage.prototype.setItem;"
+            "const net=v=>{try{const d=JSON.parse(v);if(d&&typeof d==='object'){delete d.p_username;delete d.p_loginToken;return JSON.stringify(d)}}"
+            "catch(e){}return v};"
+            "Storage.prototype.setItem=function(c,v){return o.call(this,c,c===k?net(v):v)};"
+            "const v=localStorage.getItem(k);if(v!==null)localStorage.setItem(k,v);"
+            "const r=localStorage.getItem(k);return r===null||!r.includes('\"p_loginToken\"')})()"
+            % (json.dumps(HOTE_JEU), json.dumps(CLE_DONNEES_JEU)))
 
 
 def js_regler_monde(instance):
