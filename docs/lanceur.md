@@ -72,6 +72,12 @@ deux `.bat` en même temps : le deuxième couperait la session du premier.
    une neuve et relance les modules (`PAGE DU JEU BLOQUEE a ...`), au lieu de s'arrêter. Pendant un long passage d'un module, la
    connexion est vérifiée toutes les 10 s (avant : 2 min), et un arrêt demandé laisse 15 s au passage pour finir. Quand le jeu
    ferme la connexion alors qu'internet marche, l'heure et le code donné par le serveur sont dans le journal.
+   **Plusieurs bots sur un PC** (29/12). Un dossier par bot (réglages, `captures`, `profil-chrome`) et un numéro de port de Chrome par
+   bot : variable `GGE_PORT_CHROME` (9222 sans elle), plus `--port` pour sa page. Avant de toucher à un onglet, le bot vérifie que le
+   Chrome trouvé sur ce port utilise bien SON profil (`connexion_auto.verifier_chrome`) ; sinon il s'arrête et dit pourquoi. Un seul
+   bot se connecte à la fois (`session.TourConnexion`, verrou dans le dossier temporaire de Windows, rendu tout seul si le bot est
+   tué) ; les autres écrivent `j'attends mon tour`. Le tour est laissé aux autres pendant que le joueur tape son mot de passe.
+   Testé avec de vrais Chrome et une fausse page du jeu ; pas encore avec deux comptes.
 8. **Onglet du jeu au premier plan** (10/12) : au lancement et à chaque relance, le bot prend l'onglet du jeu (celui de
    goodgamestudios, pas le premier onglet venu) et le met au premier plan comme un clic dessus, **avant** de le
    recharger : fenêtre de Chrome ressortie si elle était réduite, onglet réveillé s'il était en veille. En arrière-plan,

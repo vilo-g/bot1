@@ -25,7 +25,7 @@ from urllib.parse import urlsplit
 
 import websockets
 
-CDP_HTTP = "http://127.0.0.1:9222"
+CDP_HTTP = "http://127.0.0.1:%s" % (os.environ.get("GGE_PORT_CHROME") or 9222)      # 29/12 : comme connexion_auto.py
 DOSSIER = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "captures")
 WS_LOG = os.path.join(DOSSIER, "capture_ws.jsonl")
 HTTP_LOG = os.path.join(DOSSIER, "capture_http.jsonl")

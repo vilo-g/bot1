@@ -40,7 +40,15 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_envoi as T  # noqa: E402
 import serveurs         # noqa: E402
 
-CDP_HTTP = "http://127.0.0.1:9222"
+# 29/12 : plusieurs bots sur un PC : un numero de port par bot (GGE_PORT_CHROME), sinon ils se brancheraient sur le meme Chrome
+PORT_DEFAUT = 9222
+try:
+    PORT_CHROME = int(os.environ.get("GGE_PORT_CHROME") or PORT_DEFAUT)
+    if not 1024 <= PORT_CHROME <= 65535:
+        raise ValueError
+except ValueError:
+    raise SystemExit("GGE_PORT_CHROME : un numero de 1024 a 65535.")
+CDP_HTTP = "http://127.0.0.1:%d" % PORT_CHROME
 URL_JEU = "https://empire.goodgamestudios.com/"
 
 # ----------------------------------------------------------------------------- JavaScript execute dans la page
@@ -274,14 +282,43 @@ def lancer_chrome(url, profil, sortie=print):
     if not exe:
         raise T.ErreurCDP("Chrome est introuvable : lance outils/lancer_chrome.bat puis relance ce script.")
     sortie("Ouverture de Chrome (profil du bot : %s)..." % profil)
-    subprocess.Popen([exe, "--remote-debugging-port=9222", "--user-data-dir=" + profil] + OPTIONS_CHROME + [url])
+    subprocess.Popen([exe, "--remote-debugging-port=%d" % PORT_CHROME, "--user-data-dir=" + profil] + OPTIONS_CHROME + [url])
     fin = time.time() + 30
     while time.time() < fin:
         info = chrome_joignable()
         if info:
             return info
         time.sleep(0.1)
-    raise T.ErreurCDP("Chrome ne repond pas sur le port 9222 (ferme les autres fenetres Chrome et recommence).")
+    raise T.ErreurCDP("Chrome ne repond pas sur le port %d (ferme les autres fenetres Chrome et recommence)." % PORT_CHROME)
+
+
+def dossier_du_chrome(ligne):
+    """Dossier du profil dans la ligne de commande de Chrome, ou None."""
+    m = re.search(r'--user-data-dir=(?:"([^"]*)"|(\S+))|"--user-data-dir=([^"]*)"', ligne or "")
+    return next((x for x in m.groups() if x), None) if m else None
+
+
+def _meme_dossier(a, b):
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
+
+
+async def verifier_chrome(nav, profil):
+    """29/12 : le Chrome trouve sur le port est-il bien celui de CE bot ? Sinon on s'arrete avant de toucher a ses onglets : le bot
+    agirait sur le compte d'un autre. Chrome ne le dit pas : on continue comme avant, sauf avec un port choisi (plusieurs bots)."""
+    try:
+        d = dossier_du_chrome((await nav.call("SystemInfo.getInfo", {}, timeout=20)).get("commandLine"))
+    except T.ConnexionChromePerdue:
+        raise
+    except (T.ErreurCDP, asyncio.TimeoutError):
+        d = None
+    if d is None and PORT_CHROME == PORT_DEFAUT:
+        return
+    if d is None or not _meme_dossier(d, profil):
+        raise T.ErreurCDP("Le Chrome ouvert sur le port %d n'est pas celui de ce bot%s. Ferme-le, ou arrete l'autre bot, puis relance."
+                          % (PORT_CHROME, " (son dossier : %s)" % d if d else ""))
 
 
 # ----------------------------------------------------------------------------- pilotage de la page

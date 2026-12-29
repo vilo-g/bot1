@@ -15,6 +15,7 @@ import atexit
 import json
 import os
 import sys
+import tempfile
 import threading
 import time
 import urllib.request
@@ -51,6 +52,55 @@ JS_ETAT = ("(()=>{let n=0;try{n=document.querySelectorAll('input[id^=txt_input_]
            "return {n:n,s:globalThis.__ggeSession===undefined?null:!!globalThis.__ggeSession}})()")
 
 
+class TourConnexion:
+    """29/12 : un seul bot de ce PC se connecte a la fois (il met la fenetre du jeu devant) ; les autres attendent leur tour.
+    Verrou sur un fichier : Windows le rend tout seul si le bot est tue. Fichier impossible a ouvrir : pas de tour, comme avant."""
+    REGARD = 1.0
+
+    def __init__(self, sortie=print, chemin=None):
+        self.sortie, self.f = sortie, None
+        self.chemin = chemin or os.path.join(tempfile.gettempdir(), "gge-bot-connexion.verrou")
+
+    @staticmethod
+    def _verrouiller(f):
+        """False : tenu par un autre bot."""
+        f.seek(0)
+        try:
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return False
+        return True
+
+    async def prendre(self):
+        if self.f is not None:
+            return
+        try:
+            f = open(self.chemin, "a+b")
+        except OSError:
+            return
+        dit = False
+        try:
+            while not self._verrouiller(f):
+                if not dit:
+                    self.sortie("Un autre bot de ce PC se connecte : j'attends mon tour...")
+                    dit = True
+                await asyncio.sleep(self.REGARD)
+        except BaseException:                         # arret demande pendant l'attente
+            f.close()
+            raise
+        self.f = f
+
+    def rendre(self):
+        if self.f is not None:
+            self.f.close()                            # (fermer le fichier rend le verrou)
+            self.f = None
+
+
 class ArretDemande(T.ErreurCDP):
     """23/12 : arret demande depuis l'interface pendant la connexion."""
 
@@ -78,6 +128,7 @@ class SessionBot:
         self._handler_console = None
         self._filet = None
         self._valide = False
+        self.tour = TourConnexion(sortie)
         self._script = None                       # script de depart de la page (C.js_depart), retire une fois connecte
 
     # ------------------------------------------------------------------ ouverture
@@ -99,6 +150,13 @@ class SessionBot:
                 await asyncio.wait({tache})       # (_ouvrir deconnecte et ferme proprement)
 
     async def _ouvrir(self):
+        try:
+            await self.tour.prendre()
+            return await self._ouvrir_seul()
+        finally:
+            self.tour.rendre()
+
+    async def _ouvrir_seul(self):
         import websockets
         t0 = time.time()
         self.sortie("[1/4] Ouverture de Chrome...")
@@ -110,6 +168,7 @@ class SessionBot:
             self.ws = await websockets.connect(info["webSocketDebuggerUrl"], max_size=None)
             self.nav = T.Navigateur(self.ws)
             await self.nav.demarrer()
+            await C.verifier_chrome(self.nav, profil)
             await self._choisir_onglet()
             await self.nav.call("Page.enable", {}, self.page)
             # 18/12 : pubs bloquees AVANT de charger : le jeu charge sans elles (plus leger)
@@ -128,7 +187,9 @@ class SessionBot:
             else:
                 self.sortie("[2/4] Connexion avec le mot de passe (ne touche pas a Chrome)...")
                 if self.demander_identifiants and not (self.pseudo and self._mdp):
+                    self.tour.rendre()                 # le joueur tape son mot de passe : les autres bots n'attendent pas
                     self.pseudo, self._mdp = await self._demander()
+                    await self.tour.prendre()
                 if not (self.pseudo and self._mdp):
                     raise T.ErreurCDP("Session expiree et aucun identifiant fourni.")
                 await asyncio.wait_for(self._connexion(), self.delai_total * 3)
