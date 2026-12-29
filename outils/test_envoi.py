@@ -470,7 +470,7 @@ function(motif) {
           }
           // 22/12 (Berimond) : constructions faites par le bot dans SON chateau ouvert : le jeu, qui en affiche un autre, les
           // dessinerait au mauvais endroit. Des que le chateau du joueur est rouvert (JS_ROUVRIR), tout passe normalement.
-          if (m && /^(ego|ebe|ebu|eup|eud|emo|fco|msb|etc|fbe|scl)$/.test(m[1])
+          if (m && /^(ego|ebe|ebu|eup|eud|emo|edo|sob|fco|msb|etc|fbe|scl)$/.test(m[1])
               && (globalThis.__ggeJcaBot || 0) > (globalThis.__ggeJcaClientT || 0)) {
             globalThis.__ggeCachees = (globalThis.__ggeCachees || 0) + 1; return;
           }
@@ -581,9 +581,9 @@ REPONSE_CACHEE = {"adi": "adi", "abi": "abi", "aci": "aci", "jca": "jaa", "jaa":
 CHANGE_DE_PLACE = {"jca": "globalThis.__ggeJcaBot=Date.now();globalThis.__ggeOu='bot';",
                    "jaa": "globalThis.__ggeJcaBot=Date.now();globalThis.__ggeOu='bot';",
                    "gaa": "if(globalThis.__ggeOu!=='cartePage')globalThis.__ggeOu='carte';"}
-# Travaux dans le chateau ouvert, dont le message ne dit pas lequel (le bot : camp de Berimond). 26/12 : si le joueur vient d'en ouvrir un
+# Travaux dans le chateau ouvert, dont le message ne dit pas lequel (le bot : camp de Berimond, chateau des iles). 26/12 : si le joueur vient d'en ouvrir un
 # autre dans la page, ils iraient dans le sien : pas envoyes, et le module recoit le refus que le serveur donnerait (53).
-DANS_LE_CHATEAU = ("ebe", "ebu", "eup", "eud", "emo", "fco", "msb", "etc")
+DANS_LE_CHATEAU = ("ebe", "ebu", "eup", "eud", "emo", "edo", "sob", "fco", "msb", "etc")
 GARDES_MAX = 500           # messages gardes au plus par Jeu.vider() (aucun module d'attaque ne les lit : ils ne s'entassent pas)
 DUREE_CRA_JOUEUR = 60      # s : une reponse cra est rapprochee d'une attaque lancee a la main dans le jeu pendant ce delai
 

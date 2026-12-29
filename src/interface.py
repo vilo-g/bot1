@@ -47,6 +47,7 @@ import evenements   # noqa: E402
 import khan         # noqa: E402,F401
 import khan_defense  # noqa: E402
 import berimond     # noqa: E402
+import iles         # noqa: E402
 import limite_attaques  # noqa: E402
 
 ICI = os.path.dirname(os.path.abspath(__file__))
@@ -58,7 +59,7 @@ NOMS_UNITES = {215: "Vierge à bouclier", 2069: "Guerrier à arc court relique",
                10: "Horreur mortelle vétéran", 9: "Horreur démoniaque vétéran", 545: "Gardien écaille-lige",
                556: "Tireur de la dure écaille", 523: "Archer ailé de verre", 484: "Pisteuse esseulée", 277: "Loup féroce",
                753: "Tueur de démons"}     # noms avec accents pour la page
-VERSION = "2026-12-28-serveurs1"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
+VERSION = "2026-12-29-iles1"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
 ETAT_PERIME = 30            # secondes : sans nouvelle du bot depuis plus longtemps, on le considere arrete
 JOURNAUX = {"bot": lambda: bot.FICHIER_CONSOLE, "tours": lambda: tours.FICHIER_JOURNAL,
             "forteresses": lambda: forteresses.FICHIER_JOURNAL}
@@ -780,6 +781,74 @@ def normaliser_berimond(data, ancienne=None):
     if erreurs:
         raise ErreurSaisie(erreurs)
     if not berimond.config_valide(cfg):
+        raise ErreurSaisie(["Réglages incomplets."])
+    return cfg
+
+
+def page_iles(cfg):
+    """Ce qu'il faut a la page Iles : forts, engins, soldats permis, limites."""
+    return {"ok": iles.config_valide(cfg),
+            "forts": [[t, f["niveau"], f["faible"], f["aqua"], f["points"]] for t, f in iles.FORTS.items()],
+            "engins": [e[:4] for e in _engins_cases("tours") if e[0] in iles.ENGINS], "soldats": list(iles.SOLDATS),
+            "passes": [[c, transferts.NOMS_PASSES[c]] for c in iles.PASSES_PERMIS], "soldats_max": iles.NB_SOLDATS_MAX,
+            "distance_max": iles.DISTANCE_MAX, "points_cargo": list(iles.POINTS_CARGO), "defaites": iles.DEFAITES_MAX}
+
+
+def normaliser_iles(data, ancienne=None):
+    """Page Iles -> rubrique "iles", ou ErreurSaisie. Une partie decochee garde ses derniers reglages."""
+    erreurs = []
+    src = {k: data.get(k) if isinstance(data.get(k), dict) else {} for k in ("attaque", "recharge", "chateau", "passes")}
+    vieux = ancienne if isinstance(ancienne, dict) else {}
+    cfg = {k: dict(d, **(vieux.get(k) if isinstance(vieux.get(k), dict) else {})) for k, d in (
+        ("attaque", {"commandants": [], "forts": [], "distance": 40, "cheval": "F", "pertes_max": 40}),
+        ("recharge", {"soldats": [], "garder": 1500, "engins": {}}), ("chateau", {"preparer": False, "niveau_max": 10, "reserve": 100000}),
+        ("passes", {"codes": [], "envois": False, "preparation": False, "cargos": False, "cargos_niveau": 3}))}
+    for k in ("attaque", "recharge", "chateau"):
+        cfg[k]["actif"] = src[k].get("actif") is True
+    a, r, h, p = (cfg[k] for k in ("attaque", "recharge", "chateau", "passes"))
+    if not (a["actif"] or h["actif"]):
+        erreurs.append("Active au moins les attaques ou le château.")
+    if a["actif"]:
+        s = src["attaque"]
+        forts = s.get("forts") if isinstance(s.get("forts"), list) else []
+        a.update(commandants=_commandants(s.get("commandants", ""), erreurs), forts=[t for t in iles.ORDRE_FORTS if t in forts], cheval=s.get("cheval"),
+                 distance=_entier(s.get("distance"), "Attaques : distance maximale", 1, iles.DISTANCE_MAX, erreurs),
+                 pertes_max=_entier(s.get("pertes_max"), "Attaques : pertes prévues au plus", 1, 100, erreurs))
+        if not a["forts"]:
+            erreurs.append("Attaques : coche au moins un fort.")
+        if a["cheval"] not in iles.CHEVAUX:
+            erreurs.append("Attaques : choisis plumes ou à pied.")
+    s = src["recharge"]
+    if a["actif"] or r["actif"]:
+        r["soldats"] = s.get("soldats")
+        if not iles._liste(r["soldats"], iles.SOLDATS, iles.NB_SOLDATS_MAX):
+            erreurs.append("Soldats : choisis entre 1 et %d soldats différents, qui mangent de la nourriture normale." % iles.NB_SOLDATS_MAX)
+    if r["actif"] or h["actif"]:                         # le chateau de depart paie aussi la preparation
+        r["depart"] = "principal"
+        r.update(_depart(s, None, "Renforts", erreurs))
+        if r["depart"] not in tours.DEPARTS_VERT:
+            erreurs.append("Choisis le château de départ.")
+    if r["actif"]:
+        r["garder"] = _entier(s.get("garder"), "Renforts : soldats à garder sur l'île", 1, iles.GARDER_MAX, erreurs)
+        engins, voulus = {}, s.get("engins") if isinstance(s.get("engins"), dict) else {}
+        for w in iles.ENGINS:
+            if voulus.get(str(w)) not in (None, "", 0, "0"):
+                n = _entier(voulus[str(w)], "Renforts : nombre d'engins", 0, iles.ENGINS_MAX, erreurs)
+                if n:
+                    engins[str(w)] = n
+        r["engins"] = engins
+    if h["actif"]:
+        s = src["chateau"]
+        h.update(preparer=s.get("preparer") is True, niveau_max=_entier(s.get("niveau_max"), "Cargos : niveau", 1, len(iles.CARGO), erreurs))
+    h["reserve"] = _entier(src["chateau"].get("reserve"), "Ressources à laisser au château de départ", 0, iles.RESERVE_MAX, erreurs)
+    s = src["passes"]
+    p.update(codes=[c for c in iles.PASSES_PERMIS if c in (s.get("codes") if isinstance(s.get("codes"), list) else [])],
+             cargos_niveau=_entier(s.get("cargos_niveau"), "Passe-temps : niveau des cargos", 1, len(iles.CARGO), erreurs),
+             **{k: s.get(k) is True for k in ("envois", "preparation", "cargos")})
+    cfg["objectif"] = 0 if data.get("objectif") in (None, "", 0, "0") else _entier(data["objectif"], "Objectif : points", 1, iles.POINTS_MAX, erreurs)
+    if erreurs:
+        raise ErreurSaisie(erreurs)
+    if not iles.config_valide(cfg):
         raise ErreurSaisie(["Réglages incomplets."])
     return cfg
 
@@ -1597,13 +1666,14 @@ def demarrer_bot(lanceur, popen=subprocess.Popen):
                            "montee": (montee.RUBRIQUE, montee.config_valide),
                            "evenements": (evenements.RUBRIQUE, evenements_valides),
                            "berimond": (berimond.RUBRIQUE, berimond.config_valide),
+                           "iles": (iles.RUBRIQUE, iles.config_valide),
                            "khan": (evenements.RUBRIQUE, lambda c: isinstance(c, dict) and evenements.khan_valides(c.get("khan")))}[nom]
             if nom == "berimond" and berimond.pain_a_choisir((tout or {}).get(rub)):
                 raise ErreurSaisie(["Module Bérimond : choisis les soldats pain du départ (page Bérimond, partie Recharge), puis enregistre."])
             if not valide((tout or {}).get(rub)):
                 raise ErreurSaisie(["Module %s : réglages incomplets, enregistre-les d'abord."
                                     % ({"montee": "Tours lev max", "evenements": "Événements", "khan": "Khan",
-                                        "berimond": "Bérimond"}.get(nom, m.LANCEUR_NOM))])
+                                        "berimond": "Bérimond", "iles": "Îles"}.get(nom, m.LANCEUR_NOM))])
             if nom == "montee":
                 kid = tout[rub]["kid"]
                 if not tours.reglages_valides(((tout.get("tours") or {}).get("reglages") or {}).get(str(kid))):
@@ -1637,7 +1707,9 @@ def tout_etat():
                        "achats": tout.get(achats.RUBRIQUE), "defense": tout.get(defense.RUBRIQUE),
                        "transferts": tout.get(transferts.RUBRIQUE), "recrutement": tout.get(recrutement.RUBRIQUE),
                        "materiaux": tout.get(materiaux.RUBRIQUE), "montee": tout.get(montee.RUBRIQUE),
-                       "evenements": _config_evenements_page(tout.get(evenements.RUBRIQUE)), "berimond": tout.get(berimond.RUBRIQUE)},
+                       "evenements": _config_evenements_page(tout.get(evenements.RUBRIQUE)), "berimond": tout.get(berimond.RUBRIQUE),
+                       "iles": tout.get(iles.RUBRIQUE)},
+            "iles": page_iles(tout.get(iles.RUBRIQUE)),
             "berimond": page_berimond(tout.get(berimond.RUBRIQUE)),
             "vente": tours.vente.pour_la_page(tours.FICHIER_ITEMS),
             "cases": {"engins": {g: _engins_cases(g) for g in ("tours", "nomades", "samourais", "khan", "corbeaux")}, "beliers": sorted(cases.BELIERS)},
@@ -1731,10 +1803,12 @@ def enregistrer(rubrique, data):
             cfg = normaliser_evenements(data, tout.get(evenements.RUBRIQUE))
         elif rubrique == "berimond":
             cfg = normaliser_berimond(data, tout.get(berimond.RUBRIQUE))
+        elif rubrique == "iles":
+            cfg = normaliser_iles(data, tout.get(iles.RUBRIQUE))
         else:
             raise ErreurSaisie(["Rubrique inconnue."])
         tours.memoriser_config(cfg, rubrique={"forteresses": forteresses.RUBRIQUE, "lanceur": bot.RUBRIQUE}.get(rubrique, rubrique))
-        return {"ok": True, "config": cfg, **({"page": page_berimond(cfg)} if rubrique == "berimond" else {})}
+        return {"ok": True, "config": cfg, **({"page": page_berimond(cfg)} if rubrique == "berimond" else {"page": page_iles(cfg)} if rubrique == "iles" else {})}
 
 
 # ============================================================================== serveur HTTP

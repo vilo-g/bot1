@@ -551,7 +551,9 @@ Puis l'ajouter à la liste `MODULES` en haut de `src/bot.py` : il apparaît dans
 
 - Module Bérimond (22/12) : testé sur un faux jeu seulement, voir la fin de `docs/module-berimond.md`. Avec lui, le bot cache
   aussi au jeu les réponses `aci` (infos d'attaque), l'ouverture du camp par `jaa` et les constructions faites par le bot
-  (`ebu`, `eup`, `ebe`, `fco`, `msb`, `etc`...) tant que son château ouvert n'est pas celui que tu regardes.
+  (`ebu`, `eup`, `ebe`, `edo`, `sob`, `fco`, `msb`, `etc`...) tant que son château ouvert n'est pas celui que tu regardes.
+
+- Module Îles (29/12) : testé sur un faux jeu seulement, voir la fin de `docs/module-iles.md`.
 
 - Fête du recrutement (09/12) : commandes `boi` / `bfs` et champs de nourriture de `dcl` lus dans le code du jeu, testées sur un faux jeu.
 - Pause, réponses cachées, château rouvert, attaques, soutiens et déplacements à la main (04-05/12) : testés dans un vrai Chrome avec un faux socket

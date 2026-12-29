@@ -1,0 +1,1257 @@
+#!/usr/bin/env python3
+"""
+iles.py : module "Iles" (iles orageuses, royaume 4), 29/12.
+
+Reglages (interface, page Iles) : rubrique "iles" de config.json
+  {"attaque":  {"actif", "commandants": [n], "forts": [types d'ile], "distance": cases, "cheval": "F" (plumes) | "P" (a pied), "pertes_max": %},
+   "recharge": {"actif", "depart": chateau du vert, "soldats": [ids, le prefere d'abord], "garder": soldats sur l'ile, "engins": {id: nombre}},
+   "chateau":  {"actif", "preparer": bool, "niveau_max": 1 a 10, "reserve": bois, pierre, nourriture laisses au chateau de depart},
+   "passes":   {"codes": ["MS1"...], "envois": bool, "preparation": bool, "cargos": bool, "cargos_niveau": n},
+   "objectif": points (0 : aucun)}
+
+Choix du joueur (29/12) :
+  - forts coches seulement, les faibles d'abord, puis les plus proches ; l'attaque est choisie par le bot (attaque_auto.py) ;
+  - soldats et engins renvoyes tout seuls depuis le vert ; nourriture aussi ;
+  - chateau prepare comme lui : batiments inutiles demolis, grenier monte, agrandissements, rangement, puis cargos partout ;
+  - objectif atteint : tout s'arrete, et les soldats rentrent si la nourriture ne suffit pas ; sinon les cargos montent au maximum, puis
+    seulement les forts.
+Jamais de rubis : fin gratuite, passe-temps et ressources seulement.
+
+Messages du jeu (capture du 29/12, details dans docs/protocole.md) :
+  carte gaa, type 25 : [25, x, y, 4, espion, type d'ile, notre delai (s), victoires, secondes avant le retour] ; apres 10 victoires le fort
+  coule et revient au meme endroit. adi -> S garnison, gui.I soldats presents ; cra comme une tour ; cat : G butin, "IAP" = points.
+  kpi : UL[4].KRS secondes avant la fin de la saison ; UT / RT envois de soldats / de ressources en route (1 h 36).
+  sii -> AP points ; sce [["IAP", n]] points en direct. Un niveau de cargo REMPLACE les points du niveau d'avant (50, puis 100...).
+  jca {"CID", "KID": 4} entre au chateau (les constructions se font dans le chateau ouvert) ; edo demolit (la moitie du temps de construction),
+  sob range une decoration, ebe agrandit, emo deplace, ebu / eup construit / monte, msb passe-temps, fco fin gratuite, etc coffre.
+"""
+import asyncio
+import json
+import math
+import os
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import attaque_auto as auto   # noqa: E402
+import berimond               # noqa: E402
+import cases                  # noqa: E402
+import combat                 # noqa: E402
+import montee                 # noqa: E402
+import tours                  # noqa: E402
+import transferts             # noqa: E402
+from tours import ArretModule, duree   # noqa: E402
+
+T = tours.T
+RUBRIQUE = "iles"
+KID = 4
+TYPE_FORT = 25
+# type d'ile -> niveau, faible, mur, porte, fosse, aigue-marine et points (environ), butin total au plus (items.json, isles) ; ordre = priorite
+FORTS = {
+    9: {"niveau": 80, "faible": True, "mur": 120, "porte": 110, "fosse": 30, "aqua": 7500, "points": 140, "butin": 11200},
+    8: {"niveau": 70, "faible": True, "mur": 115, "porte": 100, "fosse": 30, "aqua": 5500, "points": 100, "butin": 9500},
+    7: {"niveau": 60, "faible": True, "mur": 110, "porte": 90, "fosse": 30, "aqua": 3000, "points": 50, "butin": 7600},
+    14: {"niveau": 80, "faible": False, "mur": 100, "porte": 100, "fosse": 30, "aqua": 6190, "points": 180, "butin": 9800},
+    13: {"niveau": 70, "faible": False, "mur": 100, "porte": 100, "fosse": 30, "aqua": 4130, "points": 120, "butin": 7900},
+    12: {"niveau": 60, "faible": False, "mur": 100, "porte": 80, "fosse": 20, "aqua": 2060, "points": 60, "butin": 6300},
+    11: {"niveau": 50, "faible": False, "mur": 80, "porte": 80, "fosse": 20, "aqua": 940, "points": 27, "butin": 5700},
+    10: {"niveau": 40, "faible": False, "mur": 60, "porte": 60, "fosse": 20, "aqua": 375, "points": 12, "butin": 6100},
+}
+ORDRE_FORTS = tuple(FORTS)
+FACTEUR_BUTIN = 5              # bonus de butin du joueur (30 556 pour 6 192 le 29/12) : les vagues doivent pouvoir le porter
+DISTANCE_MAX = 100
+CHEVAUX = ("F", "P")
+PASSES, NOMS_PASSES = montee.PASSES, montee.NOMS_PASSES
+PASSES_PERMIS = tuple(c for c in PASSES if c in transferts.PASSES)
+SOLDATS = berimond.SOLDATS_PAIN                # ils mangent du pain : le bot n'envoie pas d'hydromel ni de boeuf aux iles
+ENGINS = tuple(w for w in cases.ENGINS_TOURS if w != 256)
+NB_SOLDATS_MAX = 6
+GARDER_MAX, ENGINS_MAX, POINTS_MAX, RESERVE_MAX = 100000, 100000, 100000000, 100000000
+
+# chateau
+CARGO = tuple(range(35, 45))
+POINTS_CARGO = (50, 100, 150, 250, 400, 750, 1400, 2500, 3500, 4250)
+INUTILES = ("Woodcutter", "Quarry", "Farm", "Mill", "Workshop", "Dworkshop")       # ce que le joueur a demoli le 29/12, rien d'autre
+DONJON, GRENIER, CASERNE, DECORATION = "Keep", "Storehouse", "Barracks", "Deco"
+NIVEAU_GRENIER = 7             # 80 000 de bois et de pierre : le prix du dernier agrandissement
+NIVEAU_GRENIER_LENT = 3        # sans passe-temps : les niveaux suivants (20 a 34 h chacun) bloqueraient la file des cargos plus d'une semaine
+EXTENSIONS = ((105, 88), (162, 146), (3081, 3081), (3258, 3258), (4251, 4251), (5124, 5124), (5914, 5914), (7183, 7183), (9725, 9725),
+              (13285, 13285), (18107, 18107), (23500, 23500), (30798, 32652), (38000, 38000), (58000, 58750), (80000, 80000))
+COIN = {DONJON: (0, 0), GRENIER: (12, 0), CASERNE: (17, 0)}        # rangement dans le coin du terrain, comme le joueur
+COIN_TAILLE = (23, 12)
+FINI, EN_POSE, EN_DEMOLITION, EN_AMELIORATION = 4, 2, 6, 13
+
+LIRE_ETAT = 60
+LIRE_CARTE = 1200              # s entre deux lectures de la carte (retours et niveaux des forts)
+ZONES_PAR_PASSAGE, ZONES_PAR_LOT = 30, 5
+CHERCHER_CHATEAU = 900         # s : pas de chateau sur les iles (nouvelle saison) : regarde de nouveau
+SEUIL_RECHARGE = 0.8           # renfort quand il reste moins de 80 % des soldats voulus (engins : 50 %)
+SEUIL_ENGINS = 0.5
+NOURRITURE_MINI, NOURRITURE_VOULUE = 6, 24     # heures : en dessous, envoi ; quantite envoyee
+PART_NOURRIE = 0.7             # le grenier ne nourrit que ce qu'un envoi (un seul a la fois, 1 h 36) peut remplir : marge comprise
+ARRIVE = 0.9                   # part des ressources qui arrive (taxe du transfert, vue le 29/12)
+TRAJET = 5760
+PAUSE_REFUS = 600
+CODE_AILLEURS = 53             # travaux pas envoyes : le compte est dans un autre chateau (test_envoi.py, DANS_LE_CHATEAU)
+PAUSES_ATTAQUE = (30, 60, 300, 900)
+ESSAIS_PAR_PASSAGE = 3         # forts regardes au plus par passage (une attaque au plus)
+DEFAITES_MAX = 3
+ETAPES_CHATEAU = 10
+MARGE_FIN = 600                # s : un cargo doit etre fini au moins 10 min avant la fin de la saison
+FICHIER_ETAT = os.path.join(tours.DOSSIER_CAPTURES, "etat_iles.json")
+
+entier, fmt = berimond.entier, berimond.fmt
+
+
+def nom_fort(t):
+    f = FORTS.get(t)
+    return "fort ?" if f is None else "fort %d%s" % (f["niveau"], " faible" if f["faible"] else "")
+
+
+# ============================================================================== reglages
+def _liste(l, permis, maxi):
+    return isinstance(l, list) and 1 <= len(l) <= maxi and len(set(l)) == len(l) and all(entier(x) is not None and x in permis for x in l)
+
+
+def config_valide(c):
+    try:
+        a, r, h, p = c["attaque"], c["recharge"], c["chateau"], c["passes"]
+        if not (a["actif"] or h["actif"]) or not 0 <= entier(c.get("objectif", 0)) <= POINTS_MAX:
+            return False
+        if a["actif"] and not (tours.commandants_valides(a["commandants"]) and _liste(a["forts"], FORTS, len(FORTS)) and a["cheval"] in CHEVAUX
+                               and 1 <= entier(a["distance"]) <= DISTANCE_MAX and 1 <= entier(a["pertes_max"]) <= 100):
+            return False
+        if a["actif"] and not _liste(r["soldats"], SOLDATS, NB_SOLDATS_MAX):
+            return False
+        if r["actif"] and not (_liste(r["soldats"], SOLDATS, NB_SOLDATS_MAX) and 1 <= entier(r["garder"]) <= GARDER_MAX
+                               and isinstance(r["engins"], dict) and all(int(w) in ENGINS and 0 <= entier(n) <= ENGINS_MAX for w, n in r["engins"].items())):
+            return False
+        if h["actif"] and not (1 <= entier(h["niveau_max"]) <= len(CARGO) and 0 <= entier(h["reserve"]) <= RESERVE_MAX):
+            return False
+        return all(x in PASSES_PERMIS for x in p["codes"]) and 1 <= entier(p["cargos_niveau"]) <= len(CARGO)
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return False
+
+
+def resume_config(c):
+    a, r, h, p, l = c["attaque"], c["recharge"], c["chateau"], c["passes"], []
+    if a["actif"]:
+        l.append("attaques : %s ; jusqu'a %d cases ; commandants %s ; %s ; pertes prevues au plus %d %%"
+                 % (", ".join(nom_fort(t) for t in ORDRE_FORTS if t in a["forts"]), a["distance"], ";".join(map(str, a["commandants"])),
+                    "cheval a plumes" if a["cheval"] == "F" else "a pied", a["pertes_max"]))
+    else:
+        l.append("attaques : non")
+    l.append("renforts : garder %s soldats sur l'ile (%s)%s" % (
+        fmt(r["garder"]), ", ".join(tours.nom_unite(w) for w in r["soldats"]),
+        " ; engins : " + ", ".join("%s de l'engin %s" % (fmt(n), w) for w, n in r["engins"].items() if n) if any(r["engins"].values()) else "")
+        if r["actif"] else "renforts : non")
+    l.append("chateau : %scargos jusqu'au niveau %d ; %s de chaque ressource laisses au chateau de depart"
+             % ("demolir les batiments inutiles, agrandir, ranger, puis " if h["preparer"] else "", h["niveau_max"], fmt(h["reserve"]))
+             if h["actif"] else "chateau : non")
+    ou = [n for n, k in (("envois", "envois"), ("preparation du chateau", "preparation"), ("cargos jusqu'au niveau %d" % p["cargos_niveau"], "cargos")) if p[k]]
+    l.append("passe-temps : %s pour %s" % (", ".join(NOMS_PASSES[x] for x in p["codes"]), ", ".join(ou)) if p["codes"] and ou else "passe-temps : aucun")
+    l.append("objectif : %s points, puis tout s'arrete" % fmt(c["objectif"]) if c.get("objectif") else "objectif : aucun, jusqu'a la fin de la saison")
+    return l
+
+
+# ============================================================================== le chateau (calculs purs)
+def catalogue(chemin=None):
+    """Batiments du jeu (items.json) : {numero: {"nom", "niveau", "taille", "bois", "pierre", "aqua", "duree", "suivant"}}."""
+    with open(chemin or tours.FICHIER_ITEMS, encoding="utf-8") as f:
+        d = json.load(f)
+    n = lambda b, k: int(float(b.get(k) or 0))                                # noqa: E731
+    return {int(b["wodID"]): {"nom": b.get("name"), "niveau": n(b, "level"), "taille": (n(b, "width"), n(b, "height")), "bois": n(b, "costWood"),
+                              "pierre": n(b, "costStone"), "aqua": n(b, "costAquamarine"), "rubis": n(b, "costC2"), "duree": n(b, "buildDuration"),
+                              "suivant": n(b, "upgradeWodID")} for b in d["buildings"]}
+
+
+def lire_chateau(d, ident):
+    """Reponse jaa du chateau des iles -> batiments, terrains, file de construction, ressources ; None si c'est un autre chateau."""
+    g = (d or {}).get("gca") if isinstance(d, dict) else None
+    try:
+        if g["A"][3] != ident:
+            return None
+        bats = [{"wod": b[0], "oid": b[1], "x": b[2], "y": b[3], "sens": b[4], "fait": b[5], "etat": b[6], "cible": b[16] if len(b) > 16 else -1}
+                for b in g["BD"]]
+        res = {"id": ident, "batiments": bats, "sols": [list(b[:5]) for b in g["BG"]], "emplacements": list((g.get("scl") or {}).get("OIDL") or [])}
+    except (KeyError, TypeError, IndexError):
+        return None
+    grc, gpa = d.get("grc") or {}, d.get("gpa") or {}
+    res.update(bois=float(grc.get("W") or 0), pierre=float(grc.get("S") or 0), aqua=float(grc.get("A") or 0),
+               max_bois=float(gpa.get("MRW") or 0), max_pierre=float(gpa.get("MRS") or 0), max_aqua=float(gpa.get("MRA") or 0))
+    return res
+
+
+def taille(wod, sens, cat):
+    t = (4, 4) if wod in berimond.COFFRES else cat[wod]["taille"] if wod in cat and all(cat[wod]["taille"]) else berimond.TAILLE_INCONNUE
+    return t[::-1] if sens % 2 else t
+
+
+def cases_de(x, y, t):
+    return {(i, j) for i in range(x, x + t[0]) for j in range(y, y + t[1])}
+
+
+def cases_libres(ch, cat, sauf=None):
+    libres = berimond.cases_sol(ch)
+    for b in ch["batiments"]:
+        if b["oid"] != sauf:
+            libres -= cases_de(b["x"], b["y"], taille(b["wod"], b["sens"], cat))
+    return libres
+
+
+def coin(ch):
+    """Coin du terrain complet (60 x 60 autour du terrain de depart), ou None."""
+    s = next((s for s in ch["sols"] if s[0] == berimond.SOL_DEPART), None)
+    return None if s is None else (s[2] - 20, s[3] - 20)
+
+
+def places_cargos(libres, refus=()):
+    """Places de cargos (5 x 10, ou 10 x 5 tournes) dans ces cases : plusieurs facons de remplir, la meilleure -> [(x, y, sens)]. Refait apres
+    chaque pose : chaque facon suit un ordre fixe, le total ne peut donc pas baisser."""
+    formes, mieux = {0: (5, 10), 1: (10, 5)}, []
+    for coins in (sorted(libres), sorted(libres, key=lambda c: (c[1], c[0]))):
+        for passes in ([[0], [1]], [[1], [0]], [[0, 1]], [[1, 0]]):
+            reste, plan = set(libres), []
+            for groupe in passes:
+                for x, y in coins:
+                    if (x, y) not in reste:
+                        continue
+                    for s in groupe:
+                        c = cases_de(x, y, formes[s])
+                        if (x, y, s) not in refus and c <= reste:
+                            reste -= c
+                            plan.append((x, y, s))
+                            break
+            if len(plan) > len(mieux):
+                mieux = plan
+    return mieux
+
+
+def niveau_cargo(b):
+    """Niveau d'un cargo a la fin de ses travaux (0 : pas un cargo)."""
+    w = b["cible"] if b["etat"] == EN_AMELIORATION else b["wod"]
+    return CARGO.index(w) + 1 if w in CARGO else 0
+
+
+def preparation(ch, cat, refus=(), grenier_max=NIVEAU_GRENIER):
+    """Etapes de preparation qui restent, dans l'ordre du joueur : demolir et ranger les decorations, grenier, agrandissements, deplacements.
+    -> [{"genre", ...}] (les agrandissements et le grenier : tout ce qui reste a payer, pour l'envoi des ressources)."""
+    res = []
+    for b in ch["batiments"]:
+        nom = (cat.get(b["wod"]) or {}).get("nom")
+        if b["etat"] == FINI and nom in INUTILES:
+            res.append({"genre": "demolir", "oid": b["oid"], "wod": b["wod"], "bois": 0, "pierre": 0, "file": True})
+        elif b["etat"] == FINI and nom == DECORATION:
+            res.append({"genre": "deco", "oid": b["oid"], "wod": b["wod"], "bois": 0, "pierre": 0})
+    grenier = max((b for b in ch["batiments"] if (cat.get(b["wod"]) or {}).get("nom") == GRENIER), key=lambda b: cat[b["wod"]]["niveau"], default=None)
+    monte = False
+    if grenier is not None:
+        monte = grenier["etat"] != FINI
+        w = grenier["cible"] if grenier["etat"] == EN_AMELIORATION and grenier["cible"] in cat else grenier["wod"]
+        for _ in range(NIVEAU_GRENIER):
+            s = cat.get(cat[w]["suivant"])
+            if s is None or s["niveau"] > grenier_max or s["rubis"] or s["nom"] != GRENIER:
+                break
+            monte = True
+            res.append({"genre": "grenier", "oid": grenier["oid"], "wod": cat[w]["suivant"], "niveau": s["niveau"], "bois": s["bois"],
+                        "pierre": s["pierre"], "file": True, "attend": grenier["etat"] != FINI})
+            w = cat[w]["suivant"]
+    n = berimond.nb_extensions(ch)
+    ou = [e for e in berimond.extensions_possibles(ch) if e not in refus]
+    possibles = [i for i in range(n, len(EXTENSIONS)) if monte or EXTENSIONS[i][0] <= ch["max_bois"] and EXTENSIONS[i][1] <= ch["max_pierre"]]
+    for i in possibles:
+        res.append({"genre": "agrandir", "bois": EXTENSIONS[i][0], "pierre": EXTENSIONS[i][1], "numero": i + 1, "ou": ou[0] if ou and i == n else None})
+    c = coin(ch)
+    if c is not None and not possibles:
+        for nom, (dx, dy) in COIN.items():
+            b = next((b for b in ch["batiments"] if (cat.get(b["wod"]) or {}).get("nom") == nom and b["etat"] == FINI), None)
+            if b is None or (b["x"], b["y"], b["sens"] % 2) == (c[0] + dx, c[1] + dy, 0) or b["oid"] in refus:
+                continue
+            if cases_de(c[0] + dx, c[1] + dy, taille(b["wod"], 0, cat)) <= cases_libres(ch, cat, b["oid"]):
+                res.append({"genre": "deplacer", "oid": b["oid"], "wod": b["wod"], "ou": (c[0] + dx, c[1] + dy, 0), "bois": 0, "pierre": 0})
+    return res
+
+
+def cargos_possibles(ch, cat, niveau_max, refus=(), garder_coin=False, temps=None, avance=0, budget=None):
+    """Prochains cargos a poser ou a monter. Assez de temps pour tout : le moins d'aigue-marine par point d'abord. Sinon (une seule
+    construction a la fois) : le plus de points pour le temps et l'aigue-marine qui restent, niveaux suivants compris.
+    temps : secondes avant la fin de la saison ; avance : secondes de passe-temps utilisables ; budget : aigue-marine attendue d'ici la."""
+    res = [{"genre": "monter", "oid": b["oid"], "wod": CARGO[niveau_cargo(b)], "niveau": niveau_cargo(b) + 1}
+           for b in ch["batiments"] if b["etat"] == FINI and 0 < niveau_cargo(b) < niveau_max]
+    libres = cases_libres(ch, cat)
+    c = coin(ch)
+    if garder_coin and c is not None:
+        libres -= cases_de(c[0], c[1], COIN_TAILLE)
+    places = places_cargos(libres, refus)
+    if places:
+        res.append({"genre": "poser", "wod": CARGO[0], "niveau": 1, "ou": places[0]})
+    for a in res:
+        n = a["niveau"]
+        a.update(aqua=cat[a["wod"]]["aqua"], duree=cat[a["wod"]]["duree"], gain=POINTS_CARGO[n - 1] - (POINTS_CARGO[n - 2] if n > 1 else 0), file=True)
+    duree = lambda i: cat[CARGO[i]]["duree"]                                  # noqa: E731
+    tout = sum(duree(i) for a in res for i in range(a["niveau"] - 1, niveau_max)) + (len(places) - 1) * sum(duree(i) for i in range(niveau_max))
+    if temps is None or tout - avance <= temps:
+        return sorted(res, key=lambda a: (a["aqua"] / a["gain"], a.get("oid", 0)))
+
+    def rythme(a):
+        total, aqua, mieux, depart = 0, 0, 0, POINTS_CARGO[a["niveau"] - 2] if a["niveau"] > 1 else 0
+        for i in range(a["niveau"] - 1, niveau_max):
+            total += duree(i)
+            if total - avance > temps:
+                break
+            aqua += cat[CARGO[i]]["aqua"]
+            mieux = max(mieux, (POINTS_CARGO[i] - depart) / (total / max(1, temps) + aqua / max(1, budget or ch["aqua"])))
+        return mieux
+    return sorted(res, key=lambda a: (-rythme(a), a["aqua"] / a["gain"], a.get("oid", 0)))
+
+
+def points_cargos(ch):
+    return sum(POINTS_CARGO[CARGO.index(b["wod"])] for b in ch["batiments"] if b["wod"] in CARGO and b["etat"] in (FINI, EN_AMELIORATION))
+
+
+# ============================================================================== le module
+class ModuleIles:
+    DUREE_ETAPE = 4
+    NOM_MODULE = "ILES"
+    # memes outils que le module Berimond (messages, demandes au jeu, passe-temps)
+    _noter, _dire, _arret_demande = berimond.ModuleBerimond._noter, berimond.ModuleBerimond._dire, berimond.ModuleBerimond._arret_demande
+    _demander, _accelerer = berimond.ModuleBerimond._demander, berimond.ModuleBerimond._accelerer
+    _demander_suite, _attendre_envoi = berimond.ModuleBerimond._demander_suite, berimond.ModuleBerimond._attendre_envoi
+    _json, _code = staticmethod(berimond.ModuleBerimond._json), staticmethod(berimond.ModuleBerimond._code)
+
+    def __init__(self, jeu, cfg, source, partage=None, sortie=print, horloge=time.time, dormir=None, simulation=False, tables=None, cat=None,
+                 fiches_outils=None, fichier_etat=FICHIER_ETAT):
+        self.jeu, self.cfg, self.source, self.sortie, self.horloge, self.simulation = jeu, cfg, source, sortie, horloge, simulation
+        self.dormir = dormir or asyncio.sleep
+        self.partage = partage or tours.Partage()
+        self.tables = tables or auto.charger(tours.FICHIER_ITEMS)
+        self.cat = cat or catalogue()
+        self.fiches_outils = fiches_outils
+        self.fichier_etat = fichier_etat
+        self.nb_attaques, self.max_attaques, self.fini = 0, None, False
+        self.dits, self.stock_passes, self.passes_refuses = {}, {}, set()
+        self.ile, self.lu_ile, self.fin, self.points = None, float("-inf"), None, None
+        self.niveau_joueur, self.debut = None, horloge()
+        # etat du chateau des iles et du chateau de depart
+        self.stocks, self.lu_etat, self.etat_rate = {}, float("-inf"), 0
+        self.fin_envoi = self.fin_ressources = 0
+        self.pause_recharge = self.pause_ressources = self.pause_engins = 0
+        self.besoin = None                   # (bois, pierre) voulus au chateau pour la preparation ; mini : le prochain achat
+        # chateau
+        self.prochain_chateau, self.gratuit, self.refus, self.refus_places = 0, berimond.GRATUITS[0], {}, set()
+        self.travaux, self.cargos, self.chateau_fini, self.attente_chateau = None, {}, False, None
+        # forts
+        self.forts, self.zones, self.lu_carte, self.carte_ratee = {}, [], float("-inf"), 0      # (x, y) -> {"type", "dispo", "victoires"}
+        self.ecartes, self.en_route, self.rentrent = {}, {}, {}
+        self.pause_attaques, self.refus_suite, self.defaites, self.attaques_arretees = 0, 0, 0, None
+        self.absents, self.sans_bonus, self.sans_cour, self.sans_renforts, self.marges = set(), set(), set(), set(), {}
+        self.butins, self.manque = {}, None       # butins : position -> butin recu / butin normal du fort
+        self.pertes = self.points_gagnes = self.aqua_gagnee = 0
+        self._charger()
+        if isinstance(getattr(jeu, "ecouteurs", None), list):
+            jeu.ecouteurs.append(self._ecouter)
+
+    # ---------------------------------------------------------------- etat garde d'un lancement a l'autre
+    def _charger(self):
+        try:
+            with open(self.fichier_etat, encoding="utf-8") as f:
+                d = json.load(f)
+            t = self.horloge()
+            if float(d.get("fin") or 0) <= t:                 # une autre saison
+                return
+            self.fin = float(d["fin"])
+            self.sans_renforts = {int(p) for p in d.get("sans_renforts") or []}
+            self.marges = {int(k): float(v) for k, v in (d.get("marges") or {}).items()}
+            for p, v in (d.get("libre_a") or {}).items():
+                self.partage.libre_a[int(p)] = max(float(v), self.partage.libre_a.get(int(p), 0))
+            for lid, e in (d.get("en_route") or {}).items():
+                e = dict(e, soldats={int(w): int(q) for w, q in e["soldats"].items()}, fort=tuple(e["fort"]), reprise=True)
+                if float(e["arrivee"]) > t:
+                    self.en_route[int(lid)] = e
+                elif float(e["arrivee"]) + float(e["tt"]) > t:
+                    self.rentrent[int(lid)] = float(e["arrivee"]) + float(e["tt"])
+            for lid, fin in (d.get("rentrent") or {}).items():
+                if float(fin) > t:
+                    self.rentrent[int(lid)] = float(fin)
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+            pass
+
+    def _sauver(self):
+        if not self.fichier_etat:
+            return
+        t = self.horloge()
+        d = {"fin": self.fin, "sans_renforts": sorted(self.sans_renforts), "marges": self.marges,
+             "en_route": {str(k): dict(e, fort=list(e["fort"])) for k, e in self.en_route.items()},
+             "rentrent": {str(k): v for k, v in self.rentrent.items() if v > t},
+             "libre_a": {str(p): v for p, v in self.partage.libre_a.items() if v > t and p in self.cfg["commandants"]}}
+        try:
+            os.makedirs(os.path.dirname(self.fichier_etat), exist_ok=True)
+            with open(self.fichier_etat + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(d, f)
+            os.replace(self.fichier_etat + ".tmp", self.fichier_etat)
+        except OSError:
+            pass
+
+    def reprendre(self, avant):
+        """Relance apres une coupure : attaques arretees apres trop de defaites : toujours arretees."""
+        self.defaites, self.attaques_arretees = avant.defaites, avant.attaques_arretees
+
+    # ---------------------------------------------------------------- messages du jeu
+    def _ecouter(self, msg):
+        try:
+            cmd, code, payload = msg[0], msg[1], msg[2]
+        except (TypeError, IndexError):
+            return
+        if code != 0 or cmd not in ("cat", "sce", "sii", "gcu", "gxp"):
+            return
+        if cmd == "cat":
+            return self._retour(payload)
+        d = T.json_ou_none(payload)
+        if cmd == "sce":
+            for e in d if isinstance(d, list) else []:
+                if isinstance(e, list) and len(e) == 2 and entier(e[1]) is not None:
+                    if e[0] in PASSES:
+                        self.stock_passes[e[0]] = e[1]
+                    elif e[0] == "IAP":
+                        self.points = e[1]
+        elif not isinstance(d, dict):
+            return
+        elif cmd == "sii" and entier(d.get("AP")) is not None:
+            self.points = d["AP"]
+        elif cmd == "gxp" and entier(d.get("LVL")) is not None:
+            self.niveau_joueur = d["LVL"] + (entier(d.get("LL")) or 0)
+        elif cmd == "gcu":
+            if isinstance(d.get("C1"), (int, float)):
+                self.partage.pieces = int(d["C1"])
+            if isinstance(d.get("C2"), (int, float)):
+                self.partage.rubis = int(d["C2"])
+
+    async def _trouver_ile(self):
+        """Notre chateau sur les iles (liste des chateaux du compte)."""
+        self.lu_ile = self.horloge()
+        d = self._json(await self._demander("jca", {"CID": -1, "KID": 0}, "jaa", 15))
+        try:
+            o = d["gca"]["O"]
+            if entier(o.get("L")) is not None:
+                self.niveau_joueur = o["L"] + (entier(o.get("LL")) or 0)
+            lignes = [y for x in o["AP"] if isinstance(x, list) for y in (x if x and isinstance(x[0], list) else [x])]
+            e = next((x for x in lignes if len(x) >= 4 and x[0] == KID), None)
+        except (KeyError, TypeError):
+            self._dire("ile", "le jeu n'a pas donne la liste de tes chateaux ; nouvel essai dans 1 min.")
+            self.lu_ile = self.horloge() - CHERCHER_CHATEAU + 60
+            return False
+        if e is None:
+            self.ile = None
+            self._dire("ile", "pas de chateau sur les iles : pose-le dans le jeu, le bot regarde de nouveau toutes les 15 min.")
+            return False
+        if self.ile is None or self.ile["id"] != e[1]:
+            self.ile, self.forts, self.lu_carte, self.zones = {"id": int(e[1]), "x": int(e[2]), "y": int(e[3])}, {}, float("-inf"), []
+        self._dire("ile", None)
+        return True
+
+    def _noter_envois(self, d):
+        """Reponse kpi / kut / kgt / msk : envois en route vers les iles, fin de la saison."""
+        d = d.get("kpi") if isinstance(d.get("kpi"), dict) else d
+        t = self.horloge()
+        rs = lambda cle: next((e.get("RS") or 0 for e in d.get(cle) or [] if isinstance(e, dict) and e.get("KID") == KID), 0)   # noqa: E731
+        self.fin_envoi, self.fin_ressources = t + rs("UT") if rs("UT") else 0, t + rs("RT") if rs("RT") else 0
+        krs = next((e.get("KRS") for e in d.get("UL") or [] if isinstance(e, dict) and e.get("KID") == KID), None)
+        if isinstance(krs, (int, float)) and krs > 0:
+            if self.fin is not None and t + krs > self.fin + 86400:       # nouvelle saison
+                self.sans_renforts, self.marges = set(), {}
+            self.fin = t + krs
+        return rs
+
+    async def _lire_etat(self):
+        t = self.horloge()
+        arrive = any(self.lu_etat < f <= t for f in (self.fin_envoi, self.fin_ressources))
+        if t < self.lu_etat + LIRE_ETAT and not arrive:
+            return True
+        d = self._json(await self._demander("dcl", {"CD": 1}, delai=15))
+        stocks = {}
+        for k in (d or {}).get("C") or []:
+            for x in (k.get("AI") or []) if isinstance(k, dict) else []:
+                if isinstance(x, dict) and entier(x.get("AID")) is not None:
+                    piles = lambda cle: combat.inventaire_depuis_adi([p for p in x.get(cle) or [] if isinstance(p, list) and len(p) == 2])   # noqa: B023,E731
+                    stocks[x["AID"]] = dict(x, soldats=piles("AC"), dehors=piles("TU"))
+        if not stocks:
+            self._dire("dcl", "le jeu n'a pas donne l'etat des chateaux ; nouvel essai bientot.")
+            self.etat_rate += 1
+            return False
+        self._dire("dcl", None)
+        if self.ile["id"] not in stocks:
+            self.ile = None                                # la saison a change : le chateau n'existe plus
+            self.lu_ile = float("-inf")
+            return False
+        self.stocks, self.lu_etat, self.etat_rate = stocks, self.horloge(), 0
+        self.rentrent = {k: v for k, v in self.rentrent.items() if v > self.lu_etat}
+        d = self._json(await self._demander("kpi", {}))
+        if d is not None:
+            self._noter_envois(d)
+        if self.points is None:
+            self._ecouter(await self._demander("sii", {}) or ())
+        if arrive:
+            self.prochain_chateau = 0
+            self.pause_attaques = min(self.pause_attaques, self.horloge())
+            self.ecartes = {k: v for k, v in self.ecartes.items() if v[1] != "soldats"}
+        return True
+
+    def _ici(self):
+        return self.stocks.get(self.ile["id"]) or {}
+
+    def _source(self):
+        return self.stocks.get(self.source["id"]) if self.source else None
+
+    def _heures_nourriture(self, objectif=False):
+        """Heures de nourriture au chateau des iles (None : pas de baisse), en comptant les renforts prevus ou en route."""
+        g = self._ici().get("gpa") or {}
+        n = lambda v: float(v) if isinstance(v, (int, float)) else 0.0        # noqa: E731
+        mange = n(g.get("DFC")) / 10 * n(g.get("FCR", 100)) / 100
+        if self.cfg["recharge"]["actif"] and not self.fini and not objectif:
+            mange = max(mange, self._a_garder() * self._mange())
+        net = mange - n(g.get("DF")) / 10
+        return (n(self._ici().get("F")) / net, net) if net > 0 else (None, 0)
+
+    def _mange(self):
+        """Nourriture par heure d'un des soldats choisis : le plus gourmand (5 pour les meilleurs ; items.json et capture du 29/12)."""
+        return max([self.tables["unites"][w]["mange"] for w in tours.deplier(self.cfg["recharge"]["soldats"]) if w in self.tables["unites"]] or [0]) or 5
+
+    def _a_garder(self):
+        """Soldats a garder sur l'ile : le reglage, sans depasser ce que le grenier peut nourrir (un envoi de nourriture a la fois)."""
+        voulu, g = self.cfg["recharge"]["garder"], self._ici().get("gpa") or {}
+        if not isinstance(g.get("MRF"), (int, float)) or not g["MRF"]:
+            return voulu
+        maxi = int((g["MRF"] * PART_NOURRIE / (TRAJET / 3600) + float(g.get("DF") or 0) / 10) / self._mange())
+        self._dire("nourris", "renforts limites a %s soldats : le grenier des iles ne peut pas en nourrir plus." % fmt(maxi) if maxi < voulu else None)
+        return min(voulu, maxi)
+
+    # ---------------------------------------------------------------- envois depuis le vert
+    def _vert_bloque(self):
+        return 0 in (getattr(self.partage, "royaumes_bloques", None) or ())
+
+    async def _passe_envoi(self, sorte):
+        async def passe(code, restant):
+            rep = await self._demander("msk", {"MST": code, "KID": str(KID), "TT": sorte})
+            if rep and rep[1] == tours.CODE_PLUS_DE_PASSE:
+                tours.noter_passe_vide(self.jeu, self.stock_passes, code)
+            d = self._json(rep)
+            return None if d is None else self._noter_envois(d)("UT" if sorte == "1" else "RT")
+        return passe
+
+    async def _presser(self, sorte, fin):
+        restant = max(0, fin - self.horloge())
+        if self.cfg["passes"]["envois"] and self.cfg["passes"]["codes"] and restant > 0:
+            restant = await self._accelerer(restant, self.cfg["passes"]["codes"], await self._passe_envoi(sorte))
+        if restant <= 0:                                  # arrive : tout est relu
+            self.lu_etat = float("-inf")
+            self.prochain_chateau = self.pause_attaques = 0
+            self.ecartes = {k: v for k, v in self.ecartes.items() if v[1] != "soldats"}
+        return "arrivee : tout de suite" if restant <= 0 else "arrivee dans %s" % duree(restant)
+
+    async def _recharger(self):
+        """Soldats et engins : ce qui manque pour en garder assez sur l'ile."""
+        r, t = self.cfg["recharge"], self.horloge()
+        if not r["actif"] or t < self.pause_recharge or self.fin_envoi > t or not self._source() or self.lu_etat == float("-inf"):
+            return
+        ici, chez = self._ici(), self._source()["soldats"]
+        total = sum(ici["soldats"].get(w, 0) + ici["dehors"].get(w, 0) for w in r["soldats"])
+        engins = {}
+        for w, n in ((int(w), n) for w, n in r["engins"].items()):
+            la = ici["soldats"].get(w, 0) + ici["dehors"].get(w, 0)
+            if n and la < n and t >= self.pause_engins:
+                engins[w] = (min(n - la, chez.get(w, 0)), la < n * SEUIL_ENGINS)
+        presse = any(q and u for q, u in engins.values())
+        garder = self._a_garder()
+        soldats = total < garder * SEUIL_RECHARGE or self.manque and total < garder
+        if not soldats and not presse:
+            return self._dire("recharge", None)
+        if self._vert_bloque():
+            return self._dire("recharge", "renforts en attente : la defense protege tes chateaux du vert.")
+        if self.fin is not None and self.fin - t < TRAJET * 2 and not (self.cfg["passes"]["envois"] and self.cfg["passes"]["codes"]):
+            return self._dire("recharge", "plus de renforts : la saison finit bientot.")
+        self.pause_recharge = t + 300
+        voulu, envoi = max(1, garder - total), []
+        for w in r["soldats"]:
+            q = min(voulu, chez.get(w, 0))
+            if q > 0:
+                envoi.append([w, q])
+                voulu -= q
+        engins = {w: q for w, (q, _) in engins.items() if q > 0}
+        if not envoi:                                     # le jeu veut au moins un soldat avec les engins
+            return self._dire("recharge", "renforts impossibles : plus aucun des soldats choisis dans le chateau de depart.")
+        texte = ", ".join("%s soldats (%s)" % (fmt(q), tours.nom_unite(w)) for w, q in envoi) + (" et %s engins" % fmt(sum(engins.values())) if engins else "")
+        if self.simulation:
+            self.pause_recharge = t + 3600
+            return self._noter("[SIMULATION] RENFORTS : %s." % texte)
+        demande = {"SCID": self.source["id"], "SKID": 0, "TKID": KID, "CID": -1}
+        rep = await self._demander("kut", dict(demande, A=envoi + [[w, q] for w, q in engins.items()]), delai=15)
+        if engins and rep and rep[1] != 0:
+            self.pause_engins = self.horloge() + berimond.PAUSE_ENGINS
+            self._noter("   le jeu refuse l'envoi avec les engins (%s) : les soldats partent sans." % self._code(rep))
+            rep = await self._demander("kut", dict(demande, A=envoi), delai=15)
+        d = self._json(rep)
+        if d is None:
+            return self._dire("recharge", "renforts refuses par le jeu (%s) : %s ; nouvel essai dans 5 min." % (self._code(rep), texte))
+        self._dire("recharge", None)
+        self._noter_envois(d)
+        self.fin_envoi = self.fin_envoi or self.horloge() + TRAJET
+        self.manque = None
+        self._noter("RENFORTS : %s ; %s." % (texte, await self._presser("1", self.fin_envoi)))
+
+    async def _ravitailler(self):
+        """Nourriture des soldats, bois et pierre de la preparation : un seul envoi a la fois (regle du jeu)."""
+        t, ici, source = self.horloge(), self._ici(), self._source()
+        if t < self.pause_ressources or self.fin_ressources > t or not source or self.lu_etat == float("-inf"):
+            return
+        gpa, reserve = ici.get("gpa") or {}, self.cfg["chateau"]["reserve"]
+        heures, net = self._heures_nourriture()
+        voulus, mini = {}, {}
+        if self.cfg["recharge"]["actif"] and heures is not None and (heures < NOURRITURE_MINI or self.besoin):
+            voulus["F"], mini["F"] = min(float(gpa.get("MRF") or 0), net * NOURRITURE_VOULUE), 0
+        if self.besoin:
+            for cle, maxi, i in (("W", "MRW", 0), ("S", "MRS", 1)):
+                voulus[cle], mini[cle] = min(float(gpa.get(maxi) or 0), self.besoin["voulu"][i]), self.besoin["mini"][i]
+        g, manque = {}, []
+        for cle, v in voulus.items():
+            a = float(ici.get(cle) or 0)
+            if cle == "F":
+                a = max(0, a - net * TRAJET / 3600)       # ce qui sera mange pendant le trajet
+            q = min(math.ceil(max(0, v - a) / ARRIVE), int(max(0, float(source.get(cle) or 0) - reserve)))
+            if a + q * ARRIVE < mini[cle] - 1:
+                manque.append({"W": "de bois", "S": "de pierre"}[cle])
+            if q >= 100:
+                g[cle] = q
+        if manque:                                        # pas de quoi payer la prochaine etape : ni bois ni pierre envoyes pour rien
+            g = {k: q for k, q in g.items() if k == "F"}
+            self._dire("ressources", "pas assez %s au chateau de depart pour la suite (le bot y laisse %s)." % (" et ".join(manque), fmt(reserve)))
+        else:
+            self._dire("ressources", None)
+        if heures is not None and heures < 2 and "F" not in g:
+            self._dire("faim", "ATTENTION : moins de 2 h de nourriture sur l'ile et rien a envoyer : des soldats vont deserter.")
+        elif heures is None or heures > 3:
+            self._dire("faim", None)
+        self.pause_ressources = t + 300
+        if not g:
+            return
+        if self._vert_bloque():
+            return self._dire("ressources", "envoi de ressources en attente : la defense protege tes chateaux du vert.")
+        noms = {"W": "bois", "S": "pierre", "F": "nourriture"}
+        texte = ", ".join("%s %s" % (fmt(g[k]), noms[k]) for k in "WSF" if k in g)
+        if self.simulation:
+            self.pause_ressources = t + 3600
+            return self._noter("[SIMULATION] RESSOURCES : %s." % texte)
+        rep = await self._demander("kgt", {"SCID": self.source["id"], "SKID": 0, "TKID": KID, "G": [[k, g[k]] for k in "WSF" if k in g]}, delai=15)
+        d = self._json(rep)
+        if d is None:
+            return self._dire("ressources", "envoi de ressources refuse par le jeu (%s) : %s ; nouvel essai dans 5 min." % (self._code(rep), texte))
+        self._noter_envois(d)
+        self.fin_ressources = self.fin_ressources or self.horloge() + TRAJET
+        self.pause_ressources = 0
+        for k, q in g.items():
+            source[k] = float(source.get(k) or 0) - q
+        self._noter("RESSOURCES : %s ; %s." % (texte, await self._presser("2", self.fin_ressources)))
+
+    # ---------------------------------------------------------------- le chateau
+    async def _ouvrir(self):
+        rep = await self._demander("jca", {"CID": self.ile["id"], "KID": KID}, "jaa", 15)
+        ch = lire_chateau(self._json(rep), self.ile["id"])
+        self._dire("ouvrir", None if ch else "chateau des iles pas lu (%s) ; nouvel essai dans 1 min." % self._code(rep))
+        if ch:
+            n = [niveau_cargo(b) for b in ch["batiments"] if niveau_cargo(b)]
+            self.cargos = {"nb": len(n), "niveaux": {str(k): n.count(k) for k in sorted(set(n))}, "points": points_cargos(ch), "aqua": int(ch["aqua"])}
+        return ch
+
+    def _passes_pour(self, b):
+        p = self.cfg["passes"]
+        n = niveau_cargo(b)
+        return p["codes"] if (p["cargos"] and n <= p["cargos_niveau"] if n else p["preparation"]) else []
+
+    async def _finir(self, b):
+        """Travaux en cours : passe-temps permis, puis fin gratuite. -> secondes a attendre (0 : fini)."""
+        fiche = self.cat.get(b["cible"] if b["etat"] == EN_AMELIORATION else b["wod"])
+        if fiche is None or self.simulation:
+            return 300
+        restant = max(0, (fiche["duree"] / 2 if b["etat"] == EN_DEMOLITION else fiche["duree"]) - b["fait"])
+
+        async def passe(code, reste):
+            rep = await self._demander("msb", {"OID": b["oid"], "MST": code})
+            if rep and rep[1] == tours.CODE_PLUS_DE_PASSE:
+                tours.noter_passe_vide(self.jeu, self.stock_passes, code)
+            return max(0, reste - PASSES[code]) if rep and rep[1] == 0 else None
+        for _ in range(len(berimond.GRATUITS) + 1):
+            if restant > self.gratuit:
+                restant = await self._accelerer(restant, self._passes_pour(b), passe, self.gratuit)
+                if restant > self.gratuit:
+                    return max(3, restant - self.gratuit + 2)
+            if restant <= 0:
+                return 3
+            if not self.gratuit:
+                return restant + 2
+            avant = self.partage.rubis
+            rep = await self._demander("fco", {"OID": b["oid"], "FS": 1})
+            if rep and rep[1] == 0:
+                if avant is not None and self.partage.rubis is not None and self.partage.rubis < avant:
+                    self.gratuit = 0
+                    self._noter("   ATTENTION : la fin gratuite a coute %d rubis : le bot ne l'utilise plus." % (avant - self.partage.rubis))
+                return 0
+            if rep and rep[1] == berimond.CODE_PAS_GRATUIT:
+                self.gratuit = next((g for g in berimond.GRATUITS if g < min(self.gratuit, restant + 1)), 0)
+                continue
+            return 5
+        return max(3, restant + 2)
+
+    def _aqua_attendue(self, ch):
+        """Aigue-marine d'ici la fin de la saison, au rythme des attaques depuis le lancement (pas encore connu : 30 000 par heure)."""
+        depuis = self.horloge() - self.debut
+        rythme = 0 if not self.cfg["attaque"]["actif"] else self.aqua_gagnee / depuis if depuis > 6 * 3600 else 30000 / 3600
+        return ch["aqua"] + rythme * max(0, (self.fin or self.horloge()) - self.horloge())
+
+    def _temps_en_stock(self):
+        codes = self.cfg["passes"]["codes"]
+        if not codes:
+            return 0
+        tours.stock_passes(self.jeu, self.stock_passes, codes)
+        return sum(PASSES[c] * max(0, self.stock_passes.get(c, 0)) for c in codes)
+
+    def _duree_reelle(self, a):
+        """Duree d'un cargo une fois retires les passe-temps permis et en stock."""
+        p = self.cfg["passes"]
+        if not p["cargos"] or a["niveau"] > p["cargos_niveau"]:
+            return a["duree"]
+        return max(0, a["duree"] - self._temps_en_stock())
+
+    def _choisir(self, ch, libre):
+        """Prochaine action au chateau, ou None ; fixe self.besoin (bois, pierre) et self.attente_chateau."""
+        c, t = self.cfg["chateau"], self.horloge()
+        self.besoin, self.attente_chateau, self.chateau_fini = None, None, False
+        refuse = lambda a: max(self.refus.get((a["genre"], a.get("oid")), 0), self.refus.get(("pause", a["genre"]), 0)) > t      # noqa: E731
+        rapide = self.cfg["passes"]["preparation"] and self._temps_en_stock() > 0
+        etapes = preparation(ch, self.cat, self.refus_places, NIVEAU_GRENIER if rapide else NIVEAU_GRENIER_LENT) if c["preparer"] else []
+        bois, pierre = ch["bois"], ch["pierre"]
+        for i, a in enumerate(etapes):
+            if refuse(a) or a.get("attend") or a["genre"] == "agrandir" and not a["ou"]:
+                continue
+            if a["bois"] > ch["max_bois"] or a["pierre"] > ch["max_pierre"]:
+                continue                                  # il faut d'abord un plus grand grenier
+            if a["bois"] > bois or a["pierre"] > pierre:
+                reste = [e for e in etapes if e["bois"] <= ch["max_bois"] and e["pierre"] <= ch["max_pierre"]]
+                self.besoin = {"mini": (a["bois"] + ch["bois"] - bois, a["pierre"] + ch["pierre"] - pierre),
+                               "voulu": (sum(e["bois"] for e in reste), sum(e["pierre"] for e in reste))}
+                self.attente_chateau = "attend %s bois et %s pierre" % (fmt(a["bois"]), fmt(a["pierre"]))
+                break
+            if a.get("file") and not libre:               # la file est prise : ses ressources lui sont gardees
+                if a["genre"] == "grenier" and bois == ch["bois"]:
+                    bois, pierre = bois - a["bois"], pierre - a["pierre"]
+                continue
+            return a
+        if not libre:
+            return None
+        suite = cargos_possibles(ch, self.cat, c["niveau_max"], self.refus_places, bool(etapes),
+                                 None if self.fin is None else self.fin - t - MARGE_FIN, self._temps_en_stock() if self.cfg["passes"]["cargos"] else 0,
+                                 self._aqua_attendue(ch))
+        a_temps = [a for a in suite if self.fin is None or t + self._duree_reelle(a) + MARGE_FIN < self.fin]
+        a = next((a for a in a_temps if not refuse(a)), None)
+        if a is not None and a["aqua"] <= ch["aqua"]:
+            return a
+        if a is not None:
+            self.attente_chateau = self.attente_chateau or ("attend %s aigues-marines pour un cargo niveau %d" % (fmt(a["aqua"]), a["niveau"])
+                                                            if a["aqua"] <= ch["max_aqua"] else "grenier trop petit pour un cargo niveau %d" % a["niveau"])
+        elif suite and not a_temps:
+            self.attente_chateau = self.attente_chateau or "plus aucun cargo ne serait fini avant la fin de la saison"
+        elif not suite and not etapes:
+            self.chateau_fini = not any(b["etat"] != FINI for b in ch["batiments"])
+        return None
+
+    async def _faire(self, a):
+        """Envoie l'action choisie -> True si le jeu l'accepte."""
+        g, prix = a["genre"], "%s bois et %s pierre" % (fmt(a.get("bois", 0)), fmt(a.get("pierre", 0)))
+        if g == "demolir":
+            cmd, d, quoi = "edo", {"OID": a["oid"]}, "demolition d'un batiment inutile"
+        elif g == "deco":
+            cmd, d, quoi = "sob", {"OID": a["oid"]}, "decoration rangee dans l'inventaire"
+        elif g == "grenier":
+            cmd, d, quoi = "eup", {"OID": a["oid"], "PWR": 0, "PO": -1}, "grenier niveau %d, %s" % (a["niveau"], prix)
+        elif g == "agrandir":
+            cmd, d, quoi = "ebe", {"X": a["ou"][0], "Y": a["ou"][1], "R": a["ou"][2], "CT": 1}, "agrandissement %d sur %d, %s" % (a["numero"], len(EXTENSIONS), prix)
+        elif g == "deplacer":
+            cmd, d, quoi = "emo", {"OID": a["oid"], "X": a["ou"][0], "Y": a["ou"][1], "R": a["ou"][2]}, "batiment deplace pour faire de la place"
+        elif g == "poser":
+            cmd, d = "ebu", {"WID": a["wod"], "X": a["ou"][0], "Y": a["ou"][1], "R": a["ou"][2], "PWR": 0, "PO": -1, "DOID": -1}
+            quoi = "nouveau cargo, %s aigues-marines" % fmt(a["aqua"])
+        else:
+            cmd, d = "eup", {"OID": a["oid"], "PWR": 0, "PO": -1}
+            quoi = "cargo niveau %d, %s aigues-marines" % (a["niveau"], fmt(a["aqua"]))
+        if self.simulation:
+            self._dire("simu", "[SIMULATION] CHATEAU : %s." % quoi)
+            return False
+        rep = await self._demander(cmd, d, delai=15)
+        if rep and rep[1] == 0:
+            self.travaux = quoi if a.get("file") else self.travaux
+            self.refus.pop(("nb", g), None)
+            self._noter("CHATEAU : %s." % quoi)
+            return True
+        if rep and rep[1] == CODE_AILLEURS:               # le joueur regarde un autre de ses chateaux : rien n'est parti, plus tard
+            self._dire("ailleurs", "CHATEAU : tu as ouvert un autre chateau dans le jeu ; le bot reprend celui des iles dans 1 min.")
+            self.prochain_chateau = self.horloge() + 60
+            return None
+        if rep and a.get("ou"):                           # une autre place la prochaine fois
+            self.refus_places.add(a["oid"] if g == "deplacer" else tuple(a["ou"]))
+        n = self.refus[("nb", g)] = self.refus.get(("nb", g), 0) + 1
+        if not a.get("ou") or not rep:
+            self.refus[(g, a.get("oid"))] = self.horloge() + PAUSE_REFUS
+        if n >= 3 or not rep:                             # toujours refuse : de moins en moins souvent, 1 h au plus
+            self.refus[("pause", g)] = self.horloge() + PAUSE_REFUS * min(6, max(1, n - 2))
+        self._noter("   refuse par le jeu (%s) : %s." % (self._code(rep), quoi))
+        return False
+
+    async def _construire(self):
+        for _ in range(ETAPES_CHATEAU):
+            if self._arret_demande():
+                return
+            ch = await self._ouvrir()
+            if ch is None:
+                self.prochain_chateau = self.horloge() + 60
+                return
+            coffre = next((b for b in ch["batiments"] if b["wod"] in berimond.COFFRES and ("coffre", b["oid"]) not in self.refus_places), None)
+            if coffre is not None and not self.simulation:
+                rep = await self._demander("etc", {"OID": coffre["oid"]})
+                if not rep or rep[1] != 0:
+                    self.refus_places.add(("coffre", coffre["oid"]))
+                continue
+            attentes = [await self._finir(b) for b in ch["batiments"] if b["etat"] in (EN_POSE, EN_AMELIORATION, EN_DEMOLITION)]
+            if attentes and min(attentes) <= 5:
+                if min(attentes) > 0:
+                    self.prochain_chateau = self.horloge() + min(attentes)
+                    return
+                self.travaux = None
+                continue
+            a = self._choisir(ch, any(e == -1 for e in ch["emplacements"]))
+            fait = await self._faire(a) if a is not None else False
+            if fait:
+                self._dire("ailleurs", None)
+                continue
+            if fait is None:
+                return
+            if not attentes:
+                self.travaux = None
+            self._dire("chateau", None if a is not None or attentes else "CHATEAU : tous les cargos sont au niveau voulu." if self.chateau_fini
+                       else "CHATEAU : %s." % self.attente_chateau if self.attente_chateau else None)
+            self.prochain_chateau = self.horloge() + min(attentes + [3 if a is not None and not self.simulation else 300])
+            return
+        self.prochain_chateau = self.horloge() + 1
+
+    # ---------------------------------------------------------------- les forts
+    def _distance(self, xy):
+        return math.hypot(xy[0] - self.ile["x"], xy[1] - self.ile["y"])
+
+    def _noter_fort(self, e):
+        """[25, x, y, 4, espion, type, notre delai, victoires, secondes avant le retour]"""
+        try:
+            attente = max(float(e[6]), float(e[8]), 0)
+            self.forts[(e[1], e[2])] = {"type": int(e[5]), "dispo": self.horloge() + attente, "victoires": e[7]}
+        except (TypeError, ValueError, IndexError):
+            pass
+
+    async def _lire_carte(self):
+        """Lecture par petits lots -> False si le jeu ne repond pas."""
+        t, d = self.horloge(), self.cfg["attaque"]["distance"]
+        if not self.zones:
+            if t < self.lu_carte + LIRE_CARTE:
+                return True
+            x0, y0 = self.ile["x"] - d, self.ile["y"] - d
+            self.zones = sorted(((x, y) for x in range(x0, self.ile["x"] + d + 1, 13) for y in range(y0, self.ile["y"] + d + 1, 13) if x >= 0 and y >= 0),
+                                key=lambda z: self._distance((z[0] + 6, z[1] + 6)))
+        for _ in range(ZONES_PAR_PASSAGE // ZONES_PAR_LOT):
+            lot, self.zones[:ZONES_PAR_LOT] = self.zones[:ZONES_PAR_LOT], []
+            if not lot:
+                break
+            for x, y in lot[:-1]:
+                await self.jeu.envoyer("gaa", {"KID": KID, "AX1": x, "AY1": y, "AX2": x + 12, "AY2": y + 12})
+            x, y = lot[-1]
+            rep = await self._demander_suite("gaa", {"KID": KID, "AX1": x, "AY1": y, "AX2": x + 12, "AY2": y + 12}, len(lot))
+            if not rep:
+                self.zones[:0] = lot
+                self.carte_ratee += 1
+                self.pause_attaques = t + (5, 30, 60, 120, 300)[min(self.carte_ratee, 5) - 1]
+                return False
+            self.carte_ratee = 0
+            for r in rep:
+                for e in (r.get("AI") or []) if r.get("KID") == KID else []:
+                    if isinstance(e, list) and len(e) >= 9 and e[0] == TYPE_FORT:
+                        self._noter_fort(e)
+            if self._arret_demande():
+                break
+        if not self.zones:
+            self.lu_carte = self.horloge()
+        return True
+
+    def _candidats(self):
+        """Forts coches et attaquables, les faibles d'abord, puis les plus proches."""
+        a, t = self.cfg["attaque"], self.horloge()
+        vises = {e["fort"] for e in self.en_route.values()}
+        l = [(ORDRE_FORTS.index(f["type"]) if FORTS[f["type"]]["faible"] else len(ORDRE_FORTS), self._distance(xy), xy) for xy, f in self.forts.items()
+             if f["type"] in a["forts"] and f["dispo"] <= t and xy not in vises and self.ecartes.get(xy, (0, ""))[0] <= t]
+        return [xy for _, d, xy in sorted(l) if d <= a["distance"]]
+
+    def _libres(self):
+        t, gardes = self.horloge(), self.partage.gardes_par_les_autres(self.NOM_MODULE)
+        return [p for p in self.cfg["commandants"] if p not in self.absents and p not in gardes and self.partage.libre_a.get(p, 0) <= t]
+
+    def _cheval(self):
+        plumes = self.cfg["attaque"]["cheval"] == "F" and not tours.sans_plumes(self.jeu)
+        self._dire("plumes", "plus de plumes : les armees partent a pied, jusqu'a ce que tu en aies de nouveau."
+                   if self.cfg["attaque"]["cheval"] == "F" and not plumes else None)
+        return {"HBW": -1, "PTT": 1} if plumes else dict(tours.A_PIED)
+
+    def _pause(self, texte):
+        self.refus_suite += 1
+        pause = PAUSES_ATTAQUE[min(self.refus_suite, len(PAUSES_ATTAQUE)) - 1]
+        self.pause_attaques = self.horloge() + pause
+        self._noter("   REFUS : %s ; nouvel essai dans %s." % (texte, duree(pause)))
+        return pause
+
+    async def _attaquer(self):
+        """Une attaque au plus -> secondes avant de repasser."""
+        t, c = self.horloge(), self.cfg["attaque"]
+        if not c["actif"] or self.attaques_arretees or self.partage.limite_atteinte() or self.max_attaques is not None and self.nb_attaques >= self.max_attaques:
+            return 60
+        if t < self.pause_attaques:
+            return self.pause_attaques - t
+        libres = self._libres()
+        if not libres:
+            return max(1, min([r for r in (self.partage.libre_a.get(p, 0) - t for p in self.cfg["commandants"] if p not in self.absents) if r > 0] or [5]))
+        if not await self._lire_carte():
+            self._dire("carte", "le jeu ne donne pas la carte ; le bot reessaie tout seul.")
+            return 5
+        self._dire("carte", None)
+        candidats = self._candidats()
+        if not candidats:
+            if self.zones:
+                return 1
+            suivants = [f["dispo"] for xy, f in self.forts.items() if f["type"] in c["forts"] and self._distance(xy) <= c["distance"]]
+            suivants += [e[0] for e in self.ecartes.values()]
+            if not any(e[1] == "soldats" and e[0] > t for e in self.ecartes.values()):
+                self._dire("forts", "aucun fort attaquable pour l'instant dans la distance choisie.")
+            return max(2, min([s - t for s in suivants if s > t] + [LIRE_CARTE / 4]))
+        self._dire("forts", None)
+        attente = self.partage.dernier_envoi + tours.DELAI_MIN_ATTAQUES - self.horloge()
+        if attente > 0:
+            return attente
+        if self._arret_demande():
+            return 2
+        if self.partage.place_a_laisser(self.NOM_MODULE, self.horloge()):
+            return 1
+        if self.lu_etat > float("-inf") and not any(q for w, q in self._ici()["soldats"].items() if w in tours.deplier(self.cfg["recharge"]["soldats"])):
+            if not self.en_route and not any(v > t for v in self.rentrent.values()):       # sinon : ils sont juste en voyage
+                self.manque = "plus de soldats choisis sur l'ile"
+                self._dire("soldats", "attaques en attente : %s." % self.manque)
+            return 60                                     # l'etat est relu toutes les minutes et a chaque retour d'armee
+        for xy in candidats[:ESSAIS_PAR_PASSAGE]:
+            n, raison = await self._attaquer_fort(xy, libres)
+            if n is not None:
+                self._dire("soldats", None)
+                return n
+            if raison:
+                self.manque = raison
+                self._dire("soldats", "attaques en attente : %s." % raison)
+        return 2
+
+    async def _attaquer_fort(self, xy, libres):
+        """-> (secondes avant de repasser, None) si on s'arrete la, (None, raison) si ce fort ne convient pas."""
+        fort = FORTS[self.forts[xy]["type"]]
+        rep = await self._demander("adi", {"SX": self.ile["x"], "SY": self.ile["y"], "TX": xy[0], "TY": xy[1], "KID": KID}, delai=15)
+        adi = self._json(rep)
+        ai = ((adi or {}).get("gaa") or {}).get("AI")
+        if not isinstance(ai, list) or len(ai) < 9 or ai[0] != TYPE_FORT:
+            self.ecartes[xy] = (self.horloge() + PAUSE_REFUS, "infos")
+            return self._pause("%s (%d,%d) pas lu (%s)" % (nom_fort(self.forts[xy]["type"]), xy[0], xy[1], self._code(rep))), None
+        self._noter_fort(ai)
+        f = self.forts[xy]
+        if f["dispo"] > self.horloge() or f["type"] not in self.cfg["attaque"]["forts"]:
+            return None, None                             # un autre joueur l'a coule, ou il est revenu avec un autre niveau
+        fort = FORTS[f["type"]]
+        cmds = tours.positions_commandants(adi)
+        presents = combat.inventaire_depuis_adi((adi.get("gui") or {}).get("I") or [])
+        libres = [p for p in libres if p <= len(cmds)]
+        if not libres:
+            self.absents |= set(self.cfg["commandants"]) - set(range(1, len(cmds) + 1))
+            return 5, None
+        bonus = {p: auto.bonus(cmds[p - 1], self.tables, adi.get("AE")) for p in libres}
+        # fort bien defendu : un commandant qui amene des renforts ; fort faible : on garde ceux-la pour les autres
+        libres.sort(key=lambda p: (-1 if not fort["faible"] else 1) * (0 if p in self.sans_renforts else bonus[p]["renforts"]))
+        pos = libres[0]
+        b, cmd = bonus[pos], cmds[pos - 1]
+        permis = lambda w: combat.outil_utilisable(self.fiches_outils, w, KID, TYPE_FORT)       # noqa: E731
+        ordre = sorted((w for w in tours.deplier(self.cfg["recharge"]["soldats"]) if w in self.tables["unites"]),
+                       key=lambda w: -self.tables["unites"][w]["attaque"])
+        cour = combat.places_cour(self.niveau_joueur, fort["niveau"]) if self.niveau_joueur else 0
+        for _ in range(4):
+            attaque, texte = auto.choisir(
+                adi, fort, b, self.tables, presents, ordre, self.cfg["vagues_base"] + int(b[auto.VAGUES]), permis,
+                0 if pos in self.sans_cour else cour, self.marges.get(f["type"], auto.MARGE), pos not in self.sans_renforts, pos in self.sans_bonus,
+                fort["butin"] * min(FACTEUR_BUTIN, self.butins.get(pos, FACTEUR_BUTIN) * 1.15), self.cfg["attaque"]["pertes_max"])
+            if attaque is None:
+                self.ecartes[xy] = (self.horloge() + PAUSE_REFUS, "soldats")
+                return None, texte
+            if self.simulation:
+                self._noter("[SIMULATION] commandant %d -> %s (%d,%d) : %d soldats, %s." % (pos, nom_fort(f["type"]), xy[0], xy[1], attaque["envoyes"], texte))
+                self.nb_attaques += 1
+                self.partage.libre_a[pos] = self.horloge() + 120
+                f["dispo"] = self.horloge() + 3600
+                return 5, None
+            if self._arret_demande() or self.partage.limite_atteinte():
+                return 2, None
+            cra = T.construire_cra(self.ile["x"], self.ile["y"], xy[0], xy[1], KID, cmd["ID"], 0, 0, 0)
+            cra["A"] = [combat.vers_paquet(v) for v in attaque["vagues"]]
+            cra["RW"] = attaque["cour"] + [[-1, 0]] * (combat.CASES_COUR - len(attaque["cour"]))
+            cra.update(self._cheval())
+            if tours.pieces_manquantes(self.jeu, self.partage, cra):
+                self._dire("pieces", "pas assez de pieces pour attaquer : rien n'est envoye, les attaques repartent des qu'il y en a assez.")
+                self.pause_attaques = self.horloge() + tours.PAUSE_SANS_PIECES
+                return tours.PAUSE_SANS_PIECES, None
+            self._dire("pieces", None)
+            await self._attendre_envoi()
+            rep = await self._demander("cra", cra, delai=15)
+            self.partage.dernier_envoi = self.horloge()
+            d = T.json_ou_none(rep[2]) if rep else None
+            if rep and rep[1] == 0 and isinstance(d, dict) and "AAM" in d:
+                return self._partie(pos, cmd, xy, f, attaque, texte, ((d["AAM"] or {}).get("M") or {}).get("TT") or 300), None
+            code = rep[1] if rep else None
+            if code == tours.CODE_TROP_DE_SOLDATS and attaque["cour"] and pos not in self.sans_cour:
+                self.sans_cour.add(pos)
+                continue
+            if code == tours.CODE_TROP_DE_SOLDATS and attaque["au_dessus"] and pos not in self.sans_bonus:
+                self.sans_bonus.add(pos)
+                self._noter("   commandant %d : trop de soldats pour le jeu ; ses attaques partent sans compter son bonus de places." % pos)
+                continue
+            if code == tours.CODE_COMMANDANT_PRIS:
+                self.partage.libre_a[pos] = self.horloge() + tours.COMMANDANT_PRIS
+                self._dire("pris-%d" % pos, "   commandant %d : le jeu dit qu'il est deja utilise ; mis de cote %s." % (pos, duree(tours.COMMANDANT_PRIS)))
+                return 1, None
+            if code == tours.CODE_SANS_MONNAIE and cra.get("PTT") and not tours.sans_plumes(self.jeu):
+                tours.noter_sans_plumes(self.jeu)
+                if tours.sans_plumes(self.jeu):
+                    continue
+            self.ecartes[xy] = (self.horloge() + PAUSE_REFUS, "refus")
+            return self._pause("commandant %d -> %s (%d,%d) (%s)" % (pos, nom_fort(f["type"]), xy[0], xy[1], self._code(rep))), None
+        self.ecartes[xy] = (self.horloge() + PAUSE_REFUS, "refus")
+        return self._pause("le jeu refuse encore le nombre de soldats du commandant %d" % pos), None
+
+    def _partie(self, pos, cmd, xy, f, attaque, texte, tt):
+        t, soldats = self.horloge(), {}
+        for v in attaque["vagues"]:
+            for c in auto.COTES:
+                for w, q in v[c]["U"]:
+                    soldats[w] = soldats.get(w, 0) + q
+        for w, q in attaque["cour"]:
+            soldats[w] = soldats.get(w, 0) + q
+        self.nb_attaques += 1
+        self.refus_suite, self.manque = 0, None
+        self._dire("pris-%d" % pos, None)
+        self.partage.libre_a[pos] = t + 2 * tt + 15
+        self.partage.module_du_commandant[pos] = self.NOM_MODULE
+        self.en_route[cmd["ID"]] = {"pos": pos, "arrivee": t + tt, "tt": tt, "soldats": soldats, "bilan": tours.bilan_commandant(cmd), "fort": xy,
+                                    "type": f["type"], "seul": bool(attaque.get("seul"))}
+        self._noter("ATTAQUE %d : commandant %d -> %s (%d,%d), %s soldats en %d vague(s), %s, trajet %s."
+                    % (self.nb_attaques, pos, nom_fort(f["type"]), xy[0], xy[1], fmt(attaque["envoyes"]), len(attaque["vagues"]), texte, duree(tt)))
+        self._sauver()
+        return tours.DELAI_MIN_ATTAQUES
+
+    def _retour(self, payload):
+        """Message cat : notre armee a combattu et rentre (M.D 1). A = soldats restants, G = butin, M.SA = le fort apres le combat."""
+        d = T.json_ou_none(payload)
+        a = d.get("A") if isinstance(d, dict) else None
+        m = a.get("M") if isinstance(a, dict) else None
+        if not isinstance(m, dict) or m.get("KID") != KID or m.get("D") != 1:
+            return
+        chef = (a.get("UM") or {}).get("L") or {}
+        e = self.en_route.pop(chef.get("ID"), None)
+        if e is None:
+            return
+        t, tt = self.horloge(), m.get("TT") if isinstance(m.get("TT"), (int, float)) else e["tt"]
+        sa = m.get("SA")
+        if isinstance(sa, list) and len(sa) >= 9 and sa[0] == TYPE_FORT:
+            self._noter_fort(sa)
+        rentres = sum(p[1] for p in a.get("A") or [] if isinstance(p, list) and len(p) == 2 and p[0] in e["soldats"])
+        partis = sum(e["soldats"].values())
+        butin = {g[0]: int(g[1]) for g in a.get("G") or [] if isinstance(g, list) and len(g) == 2 and isinstance(g[1], (int, float))}
+        self.aqua_gagnee += butin.get("A", 0)
+        if butin.get("A") and e["type"] in FORTS:
+            self.butins[e["pos"]] = max(1, butin["A"] / FORTS[e["type"]]["aqua"])
+        self.points_gagnes += butin.get("IAP", 0)
+        self.pertes += max(0, partis - rentres)
+        self.partage.libre_a[e["pos"]] = t + tt + 1
+        self.rentrent[chef.get("ID")] = t + tt
+        self.lu_etat = min(self.lu_etat, t + tt + 1 - LIRE_ETAT)
+        self.prochain_chateau = min(self.prochain_chateau, t + tt + 2) if butin.get("A") else self.prochain_chateau
+        bilan = tours.bilan_commandant(chef)
+        perdu = rentres == 0 or bool(bilan and e["bilan"] and bilan[2] > e["bilan"][2])
+        self._noter("   commandant %d : %s %s, %s soldats perdus sur %s%s ; retour dans %s."
+                    % (e["pos"], nom_fort(e["type"]), "PAS vaincu" if perdu else "vaincu", fmt(max(0, partis - rentres)), fmt(partis),
+                       ", +%s aigues-marines, +%s points" % (fmt(butin.get("A", 0)), fmt(butin.get("IAP", 0))) if butin.get("A") else "", duree(tt)))
+        self._combat(perdu, e)
+        self._sauver()
+
+    def _combat(self, perdu, e):
+        if not perdu:
+            self.defaites = 0
+            return
+        self.defaites += 1
+        if e.get("seul"):
+            self.sans_renforts.add(e["pos"])
+            self._noter("   commandant %d : ses renforts n'ont pas suffi ; il attaquera avec plus de cotes." % e["pos"])
+        else:
+            self.marges[e["type"]] = min(auto.MARGE_MAX, self.marges.get(e["type"], auto.MARGE) + 0.75)
+            self._noter("   %s : le bot attaquera plus fort la prochaine fois." % nom_fort(e["type"]))
+        if self.defaites >= DEFAITES_MAX and not self.attaques_arretees:
+            self.attaques_arretees = "%d attaques perdues de suite" % self.defaites
+            self._noter("ATTAQUES ARRETEES : %s. Decoche les forts les plus forts ou change les soldats dans la page Iles, puis relance."
+                        % self.attaques_arretees)
+
+    def _armees_perdues(self):
+        t = self.horloge()
+        for lid, e in list(self.en_route.items()):
+            if t > e["arrivee"] + 60:
+                del self.en_route[lid]
+                self.lu_etat = float("-inf")
+                if e.get("reprise"):
+                    self._noter("   commandant %d : combat pas vu a cause de la relance." % e["pos"])
+                    continue
+                self.pertes += sum(e["soldats"].values())
+                self._noter("   commandant %d : pas de retour annonce, l'armee est sans doute perdue (%s soldats)." % (e["pos"], fmt(sum(e["soldats"].values()))))
+                self._combat(True, e)
+
+    def cible_du_joueur(self, env):
+        """Attaque lancee a la main sur un fort : le bot le laisse au joueur."""
+        if env.get("kid") == KID and env.get("type") == TYPE_FORT:
+            self.ecartes[(env.get("x"), env.get("y"))] = (self.horloge() + 2 * (env.get("tt") or 300), "joueur")
+            return True
+        return False
+
+    # ---------------------------------------------------------------- objectif
+    async def _terminer(self):
+        """Objectif atteint : plus rien ne part ; armees rentrees, les soldats quittent l'ile si la nourriture ne suffit pas jusqu'au bout."""
+        t = self.horloge()
+        self._dire("objectif", "OBJECTIF ATTEINT : %s points sur %s. Plus aucune attaque ni construction." % (fmt(self.points), fmt(self.cfg["objectif"])))
+        dehors = [e["arrivee"] + e["tt"] for e in self.en_route.values()] + [v for v in self.rentrent.values() if v > t]
+        if dehors or self.fin_envoi > t:
+            return max(2, min(60, max(dehors + [self.fin_envoi]) - t + 2))
+        if not await self._lire_etat():
+            return 30
+        heures, _ = self._heures_nourriture(True)
+        soldats = [[w, q] for w, q in self._ici()["soldats"].items() if q > 0]
+        reste = (self.fin - t) / 3600 if self.fin else 0
+        fin = "Module arrete."
+        if heures is not None and heures < reste and any(w in self.tables["unites"] for w, _ in soldats) and self.source and not self.simulation:
+            demande, rep = {"SCID": self.ile["id"], "SKID": KID, "TKID": 0, "A": soldats}, None
+            for cid in (self.source["id"], -1):           # au vert, il faut dire quel chateau
+                rep = await self._demander("kut", dict(demande, CID=cid), delai=15)
+                if rep and rep[1] == 0:
+                    break
+            if rep and rep[1] == 0:
+                fin = "Nourriture pour %d h seulement : les soldats rentrent au chateau de depart. Module arrete." % heures
+            else:
+                fin = ("ATTENTION : nourriture pour %d h seulement, et le jeu refuse le retour des soldats (%s) : ramene-les toi-meme. Module arrete."
+                       % (heures, self._code(rep)))
+        self.fini = True
+        self._sauver()
+        raise ArretModule("Objectif des iles atteint (%s points). %s" % (fmt(self.points), fin))
+
+    # ---------------------------------------------------------------- lanceur commun
+    def commandants_gardes(self):
+        if self.fini or self.ile is None or not self.cfg["attaque"]["actif"] or self.attaques_arretees:
+            return set()
+        return set(self.cfg["commandants"]) - self.partage.gardes_de("FORTERESSES")
+
+    def progres(self):
+        t = self.horloge()
+        s = self._ici() if self.ile and self.stocks else {}
+        choisis = self.cfg["recharge"]["soldats"]
+        return {"attend": self.ile is None, "attaques": self.nb_attaques, "points": self.points, "points_gagnes": self.points_gagnes, "aqua": self.aqua_gagnee,
+                "pertes": self.pertes, "soldats": sum(s["soldats"].get(w, 0) for w in choisis) if s else None,
+                "dehors": sum(s["dehors"].get(w, 0) for w in choisis) if s else 0, "cargos": self.cargos, "travaux": self.travaux,
+                "attente_chateau": self.attente_chateau, "chateau_fini": self.chateau_fini, "fin": max(0, self.fin - t) if self.fin else None,
+                "envoi": max(0, self.fin_envoi - t), "ressources": max(0, self.fin_ressources - t), "objectif": self.cfg.get("objectif") or None,
+                "pause": self.attaques_arretees or next((self.dits[k] for k in ("ile", "soldats", "recharge", "faim", "ressources") if k in self.dits), None)}
+
+    async def cycle(self):
+        if self.partage.en_pause(self.NOM_MODULE):
+            return 2
+        self._armees_perdues()
+        t = self.horloge()
+        if self.ile is None:
+            if t < self.lu_ile + CHERCHER_CHATEAU:
+                return min(60, self.lu_ile + CHERCHER_CHATEAU - t)
+            if not await self._trouver_ile():
+                return 60
+        if self.cfg.get("objectif") and self.points is not None and self.points >= self.cfg["objectif"]:
+            return await self._terminer()
+        if not await self._lire_etat():
+            return min(60, 5 * max(1, self.etat_rate))
+        attente = await self._attaquer()
+        if self._arret_demande():
+            return 2
+        await self._recharger()
+        if self.cfg["chateau"]["actif"] and self.horloge() >= self.prochain_chateau and not self._arret_demande():
+            await self._construire()
+        if not self._arret_demande():
+            await self._ravitailler()
+        t = self.horloge()
+        prochains = [attente, self.lu_etat + LIRE_ETAT - t, 60] + [f - t for f in (self.fin_envoi, self.fin_ressources) if f > t]
+        if self.cfg["chateau"]["actif"]:
+            prochains.append(self.prochain_chateau - t)
+        return max(0.5, min(prochains))
+
+    async def preparer(self):
+        if await self._trouver_ile() and await self._lire_etat():
+            fin = "" if self.fin is None else " ; fin de la saison dans %d j %d h" % divmod(int(self.fin - self.horloge()) // 3600, 24)
+            self._noter("ILES : %s points%s." % (fmt(self.points or 0), fin))
+
+
+# ============================================================================== branchement dans le lanceur commun (src/bot.py)
+LANCEUR_NOM = "iles"
+LANCEUR_ETIQUETTE = "ILES"
+LANCEUR_CLE = ModuleIles.NOM_MODULE
+LANCEUR_PRIORITE = 6           # apres Berimond, avant les tours
+
+
+def config_module(tout):
+    c = tout.get(RUBRIQUE) if isinstance(tout, dict) else None
+    if not config_valide(c):
+        raise ArretModule("Module Iles : reglages incomplets. Regle-le dans l'interface (page Iles), puis relance.")
+    cfg = json.loads(json.dumps(c))
+    cfg["commandants"] = list(cfg["attaque"]["commandants"]) if cfg["attaque"]["actif"] else []
+    ct = tout.get("tours") if isinstance(tout.get("tours"), dict) else {}
+    cfg["vagues_base"] = ct.get("vagues_base", tours.NB_VAGUES_BASE)
+    return cfg
+
+
+def lanceur_config(args, lire=None, sortie=print):
+    cfg = config_module(tours.lire_config())
+    sortie("")
+    sortie("CONFIGURATION ENREGISTREE :")
+    for ligne in resume_config(cfg):
+        sortie("  - " + ligne)
+    return cfg
+
+
+def lanceur_ressources(cfg, sortie=print):
+    if not os.path.exists(tours.FICHIER_ITEMS):
+        raise ArretModule("Module Iles : le fichier des donnees du jeu (captures/items.json) est introuvable. Mets le bot a jour, puis relance.")
+    return {"tables": auto.charger(tours.FICHIER_ITEMS), "cat": catalogue(), "fiches_outils": tours.charger_fiches_outils(sortie)}
+
+
+async def lanceur_demarrer(jeu, cfg, ressources, args, partage, sortie=print, lire=None):
+    chateaux = await tours.lire_chateaux(jeu, sortie)
+    if not chateaux:
+        raise ArretModule("Je n'ai pas pu lire la liste de tes chateaux : relance le module Iles.")
+    tours.noter_chateaux(chateaux)
+    source, message = tours.chateau_depart(chateaux, 0, cfg["recharge"].get("depart"), "Iles")
+    if message:
+        sortie(message)
+    sortie("CHATEAU QUI ENVOIE LES SOLDATS ET LES RESSOURCES : %s" % tours.nom_chateau(source))
+    module = ModuleIles(jeu, cfg, source, partage=partage, sortie=sortie, simulation=args.simulation, tables=ressources["tables"], cat=ressources["cat"],
+                        fiches_outils=ressources["fiches_outils"])
+    partage.reservations[LANCEUR_CLE] = module.commandants_gardes
+    await module.preparer()
+    return module
