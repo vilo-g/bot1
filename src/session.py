@@ -102,6 +102,12 @@ class TourConnexion:
             self.f = None
 
 
+ATTENTES_MAX = 3            # 29/12 : « connexions trop rapprochees » (453) : attentes de suite au plus
+ATTENTE_MAX = 900           # s : au-dela, le bot s'arrete et dit pourquoi
+ATTENTE_INCONNUE = 60       # s : le serveur n'a pas donne de delai lisible
+ATTENTE_MARGE = 3           # s de plus que le delai du serveur
+
+
 class ArretDemande(T.ErreurCDP):
     """23/12 : arret demande depuis l'interface pendant la connexion."""
 
@@ -109,7 +115,7 @@ class ArretDemande(T.ErreurCDP):
 class SessionBot:
     def __init__(self, pseudo=None, mdp=None, sortie=print, url=None, delai_total=420, demander_identifiants=None,
                  delai_reprise=60, bloquer_pubs=True, arret=None, serveur=None, econome=False,
-                 compte=None, garder=False):
+                 compte=None, garder=False, prevenir=None):
         """pseudo/mdp : fournis d'avance, ou demandes SEULEMENT si la session enregistree dans Chrome a expire,
         via demander_identifiants() -> (pseudo, mdp). arret() -> True : arret demande, vu aussi pendant la connexion.
         29/12 : compte = pseudo voulu (sinon celui de la page Compte) : la connexion gardee par Chrome pour un autre compte est
@@ -123,6 +129,7 @@ class SessionBot:
         self.bloquer_pubs = bloquer_pubs          # 18/12 : bloqueur de pub dans l'onglet du jeu
         self.econome = econome                    # 29/12 : jeu affiche en petit et au ralenti une fois connecte
         self.arret = arret
+        self.prevenir = prevenir                  # prevenir(heure) : le serveur fait attendre, nouvel essai a cette heure
         self.garder = garder
         self.compte = None if garder else coffre.compte_voulu(compte)      # (relance : meme compte, rien a verifier)
         self.serveur, self.impose = serveur or serveurs.choisi()      # 28/12 ; impose : choisi par le joueur dans la page Compte
@@ -193,17 +200,17 @@ class SessionBot:
             self._armer_filet()
             self.jeu = self._nouveau_jeu()
             self.sortie("[2/4] Chargement du jeu...")
-            if await self._reprise_session():
-                self.sortie("   session reprise, pas de mot de passe necessaire.")
-            else:
-                self.sortie("[2/4] Connexion avec le mot de passe (ne touche pas a Chrome)...")
-                if self.demander_identifiants and not (self.pseudo and self._mdp):
-                    self.tour.rendre()                 # le joueur tape son mot de passe : les autres bots n'attendent pas
-                    self.pseudo, self._mdp = await self._demander()
-                    await self.tour.prendre()
-                if not (self.pseudo and self._mdp):
-                    raise T.ErreurCDP("Session expiree et aucun identifiant fourni.")
-                await asyncio.wait_for(self._connexion(), self.delai_total * 3)
+            attentes = 0
+            while True:
+                try:
+                    await self._entrer()
+                    break
+                except C.ErreurRefus as e:
+                    attentes += 1
+                    if e.code != C.TROP_TOT or attentes > ATTENTES_MAX or (e.attente or 0) > ATTENTE_MAX:
+                        raise
+                    await self._patienter((e.attente or ATTENTE_INCONNUE) + ATTENTE_MARGE)
+                    await self._charger()
             self.sortie("[3/4] Connecte.")
             await self._taille_normale()
             z = await self.jeu.detecter_zone()
@@ -227,6 +234,33 @@ class SessionBot:
         finally:
             self._mdp = None            # le mot de passe ne reste pas en memoire une fois connecte
         return self.jeu
+
+    async def _entrer(self):
+        """Entre dans le compte : session gardee par Chrome, sinon mot de passe."""
+        if await self._reprise_session():
+            self.sortie("   session reprise, pas de mot de passe necessaire.")
+            return
+        self.sortie("[2/4] Connexion avec le mot de passe (ne touche pas a Chrome)...")
+        if self.demander_identifiants and not (self.pseudo and self._mdp):
+            self.tour.rendre()                         # le joueur tape son mot de passe : les autres bots n'attendent pas
+            self.pseudo, self._mdp = await self._demander()
+            await self.tour.prendre()
+        if not (self.pseudo and self._mdp):
+            raise T.ErreurCDP("Session expiree et aucun identifiant fourni.")
+        await asyncio.wait_for(self._connexion(), self.delai_total * 3)
+
+    async def _patienter(self, secondes):
+        """29/12 : connexions trop rapprochees : le serveur dit combien de secondes attendre. Les autres bots passent pendant ce temps."""
+        fin = time.time() + secondes
+        self.sortie("   Connexions trop rapprochees : le jeu demande d'attendre. Nouvel essai tout seul dans %d s." % secondes)
+        self.tour.rendre()
+        while time.time() < fin:
+            if self.nav.fermee:
+                raise T.ConnexionChromePerdue("connexion a Chrome fermee (%s)" % self.nav.fermee)
+            if self.prevenir is not None:
+                self.prevenir(fin)
+            await asyncio.sleep(min(5, max(0.05, fin - time.time())))
+        await self.tour.prendre()
 
     def _nouveau_jeu(self):
         jeu = T.Jeu(self.nav)

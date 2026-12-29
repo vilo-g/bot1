@@ -1387,6 +1387,9 @@ async def principal(args):
             sortie("Relance automatique apres une coupure de connexion : activee (case de l'interface).")
         compteur_premier = [True]                    # verification du test d'internet a la 1re connexion seulement
 
+        def attendre_le_jeu(heure):                  # 29/12 : connexions trop rapprochees : la page dit quand le bot reessaie
+            ecrire_etat({"etat": "connexion", "pid": os.getpid(), "modules": modules, "debut": debut, "maj": time.time(), "reessai": heure})
+
         async def une_connexion(a_lancer):
             """Une connexion au compte et les modules jusqu'a la fin -> None (fin : on s'arrete) ou le diagnostic d'une coupure
             de la connexion internet a relancer."""
@@ -1395,7 +1398,7 @@ async def principal(args):
             entrees = []
             # 29/12 : a l'arret, Chrome oublie le compte ; apres une coupure, il le garde (le bot revient sur le meme)
             connexion = SessionBot(sortie=sortie, bloquer_pubs=not getattr(args, "sans_bloqueur_pub", False), arret=arret, serveur=serveur,
-                                   econome=bool(getattr(args, "econome", False)), compte=args.pseudo, garder=bool(coupures),
+                                   econome=bool(getattr(args, "econome", False)), compte=args.pseudo, garder=bool(coupures), prevenir=attendre_le_jeu,
                                    demander_identifiants=lambda: connexion_bot.demander_identifiants_ecran(args.pseudo))
             async with connexion as jeu:
                 connexion.garder = False
@@ -1572,7 +1575,7 @@ async def principal(args):
             sortie("")
             sortie("RELANCE APRES LA COUPURE DE CONNEXION (coupure de %s, relance %d) : reconnexion au compte..."
                    % (duree(time.time() - t_coupure), len(coupures)))
-            ecrire_etat({"etat": "connexion", "pid": os.getpid(), "modules": modules, "debut": debut, "maj": time.time()})
+            ecrire_etat({"etat": "connexion", "pid": os.getpid(), "modules": modules, "debut": debut, "maj": time.time(), "depuis": time.time()})
     except ArretModule as e:
         sortie("\n" + str(e))
     except ArretDemande:

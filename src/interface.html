@@ -4657,6 +4657,7 @@ function dessinerEtat(){
       + ((b.modules || []).includes("khan") ? " Le Khan continue." : "")
     : marche ? "Depuis " + depuis(b.debut)
     : coupure ? "Internet coupé depuis " + depuis(b.coupure || b.maj) + " : le bot se relance tout seul dès qu'il revient."
+    : attente && b.reessai * 1000 > Date.now() ? "Connexions trop rapprochées : le jeu demande d'attendre. Nouvel essai tout seul dans " + dans(b.reessai) + "."
     : attente ? ((serveur.compte || {}).mdp_enregistre ? "Quelques secondes…" : "Si la fenêtre noire demande ton mot de passe, écris-le dedans.")
     : (b.remarque ? "(" + b.remarque + ") " : "") + "Coche les modules, puis démarre.";
   $("#etat-icone").className = "grand" + (enPause ? " attente" : marche ? " marche" : attente ? " attente" : "");

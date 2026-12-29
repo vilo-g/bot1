@@ -396,7 +396,8 @@ REFUS = {
     "27": ("ce compte est banni par le jeu", None),
     "453": ("trop d'essais de connexion", None),
 }
-REFUS_SANS_MOT_DE_PASSE = ("27", "453")    # session enregistree refusee pour ces raisons : inutile de taper le mot de passe
+TROP_TOT = "453"                           # connexions trop rapprochees : le serveur donne les secondes a attendre (CD), le bot obeit puis reessaie
+REFUS_SANS_MOT_DE_PASSE = ("27", TROP_TOT)    # session enregistree refusee pour ces raisons : inutile de taper le mot de passe
 
 TAILLE = (1920, 880)            # taille de page IMPOSEE = resolution native du jeu (canvas 1920x878)
 FICHIER_CALIB = "calibrage_connexion.json"
@@ -697,7 +698,8 @@ async def calibrer(nav, page, dossier, sortie=print):
 
 
 class ErreurRefus(T.ErreurCDP):
-    """Le serveur a refuse la connexion (mot de passe, compte banni, trop d'essais...) : jamais de nouvel essai automatique."""
+    """Le serveur a refuse la connexion (mot de passe, compte banni, trop d'essais...) : jamais de nouvel essai automatique, sauf TROP_TOT, une fois le delai du
+    serveur passe (session.py)."""
 
     def __init__(self, code, attente=None):
         self.code, self.attente = str(code), attente
@@ -705,7 +707,7 @@ class ErreurRefus(T.ErreurCDP):
         if attente:
             m = int(attente) // 60
             quoi += ", encore %s" % ("%d j %02d h" % (m // 1440, m % 1440 // 60) if m >= 1440 else
-                                     "%d h %02d" % (m // 60, m % 60) if m >= 60 else "%d min" % max(1, m))
+                                     "%d h %02d" % (m // 60, m % 60) if m >= 60 else "%d min" % m if m >= 2 else "%d s" % attente)
         super().__init__("Le serveur a refuse la connexion : %s (code %s).%s" % (quoi, self.code, " Pour corriger : %s." % faire if faire else ""))
 
 
