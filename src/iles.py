@@ -79,6 +79,7 @@ INUTILES = ("Woodcutter", "Quarry", "Farm", "Mill", "Workshop", "Dworkshop")    
 DONJON, GRENIER, CASERNE, DECORATION = "Keep", "Storehouse", "Barracks", "Deco"
 NIVEAU_GRENIER = 7             # 80 000 de bois et de pierre : le prix du dernier agrandissement
 NIVEAU_GRENIER_LENT = 3        # sans passe-temps : les niveaux suivants (20 a 34 h chacun) bloqueraient la file des cargos plus d'une semaine
+ATTENTE_GRENIER = 5 * 3600      # s : ce qui peut rester a attendre apres les passe-temps (seulement ceux de 24 h et 5 h coches)
 EXTENSIONS = ((105, 88), (162, 146), (3081, 3081), (3258, 3258), (4251, 4251), (5124, 5124), (5914, 5914), (7183, 7183), (9725, 9725),
               (13285, 13285), (18107, 18107), (23500, 23500), (30798, 32652), (38000, 38000), (58000, 58750), (80000, 80000))
 COIN = {DONJON: (0, 0), GRENIER: (12, 0), CASERNE: (17, 0)}        # rangement dans le coin du terrain, comme le joueur
@@ -364,7 +365,7 @@ class ModuleIles:
         # etat du chateau des iles et du chateau de depart
         self.stocks, self.lu_etat, self.etat_rate = {}, float("-inf"), 0
         self.fin_envoi = self.fin_ressources = 0
-        self.pause_recharge = self.pause_ressources = self.pause_engins = 0
+        self.pause_presser = self.pause_recharge = self.pause_ressources = self.pause_engins = 0
         self.besoin = None                   # (bois, pierre) voulus au chateau pour la preparation ; mini : le prochain achat
         # chateau
         self.prochain_chateau, self.gratuit, self.refus, self.refus_places = 0, berimond.GRATUITS[0], {}, set()
@@ -372,6 +373,7 @@ class ModuleIles:
         # forts
         self.forts, self.zones, self.lu_carte, self.carte_ratee = {}, [], float("-inf"), 0      # (x, y) -> {"type", "dispo", "victoires"}
         self.ecartes, self.en_route, self.rentrent = {}, {}, {}
+        self.refus_commandant, self.gros_refuses = {}, {}       # commandant -> refus de suite ; passe-temps de 5 h ou 24 h refuse -> nouvel essai
         self.pause_attaques, self.refus_suite, self.defaites, self.attaques_arretees = 0, 0, 0, None
         self.absents, self.sans_bonus, self.sans_cour, self.sans_renforts, self.marges = set(), set(), set(), set(), {}
         self.butins, self.manque = {}, None       # butins : position -> butin recu / butin normal du fort
@@ -584,6 +586,28 @@ class ModuleIles:
     def _codes_envoi(self):
         return [c for c in self.cfg["passes"]["codes"] if c in PASSES_ENVOI] if self.cfg["passes"]["envois"] else []
 
+    def _reste_apres(self, secondes, codes):
+        """Ce qui reste d'une attente une fois utilises les passe-temps `codes` qu'il y a EN STOCK (stock pas connu : aucun)."""
+        tours.stock_passes(self.jeu, self.stock_passes, codes)
+        for c in GROS_PASSES:
+            if c in codes:
+                secondes -= PASSES[c] * min(int(max(0, secondes - self.gratuit) // PASSES[c]), max(0, self.stock_passes.get(c, 0)))
+        return max(0, secondes - sum(PASSES[c] * max(0, self.stock_passes.get(c, 0)) for c in codes if c not in GROS_PASSES))
+
+    def _trop_tard(self, marge=0):
+        """Un envoi parti maintenant arriverait-il apres la fin de la saison (passe-temps en stock compris) ?"""
+        return self.fin is not None and self.horloge() + self._reste_apres(TRAJET, self._codes_envoi()) + marge > self.fin
+
+    async def _presser_en_route(self):
+        """Envoi deja en route (relance du bot, passe-temps recus depuis) : raccourci s'il y a des passe-temps en stock."""
+        t, codes = self.horloge(), self._codes_envoi()
+        if not codes or t < self.pause_presser or self.simulation:
+            return
+        self.pause_presser = t + 300
+        for sorte, fin, nom in (("1", self.fin_envoi, "renforts"), ("2", self.fin_ressources, "ressources")):
+            if fin > t + 60 and self._reste_apres(fin - t, codes) < fin - t:
+                self._noter("PASSE-TEMPS pour les %s en route : %s." % (nom, await self._presser(sorte, fin)))
+
     async def _presser(self, sorte, fin):
         restant, codes = max(0, fin - self.horloge()), self._codes_envoi()
         if codes and restant > 0:
@@ -657,7 +681,7 @@ class ModuleIles:
             return self._dire("recharge", None)
         if self._vert_bloque():
             return self._dire("recharge", "renforts en attente : la defense protege tes chateaux du vert.")
-        if self.fin is not None and self.fin - t < TRAJET * 2 and not self._codes_envoi():
+        if self._trop_tard(TRAJET):
             return self._dire("recharge", "plus de renforts : la saison finit bientot.")
         self.pause_recharge = t + 300
         voulu, envoi = max(1, garder - total), []
@@ -739,6 +763,8 @@ class ModuleIles:
             return
         if self._vert_bloque():
             return self._dire("ressources", "envoi de ressources en attente : la defense protege tes chateaux du vert.")
+        if self._trop_tard():
+            return self._dire("ressources", "plus d'envoi de ressources : il arriverait apres la fin de la saison.")
         noms = {"W": "bois", "S": "pierre", "F": "nourriture"}
         texte = ", ".join("%s %s" % (fmt(g[k]), noms[k]) for k in "WSF" if k in g) + (" depuis : %s" % depart["nom"] if rang else "")
         if self.simulation:
@@ -788,9 +814,12 @@ class ModuleIles:
                 codes = self._passes_pour(b)
                 tours.stock_passes(self.jeu, self.stock_passes, codes)
                 for code in GROS_PASSES:
-                    while code in codes and restant - self.gratuit >= PASSES[code] and self.stock_passes.get(code, 1) > 0:
+                    while code in codes and restant - self.gratuit >= PASSES[code] and self.stock_passes.get(code, 1) > 0 \
+                            and self.gros_refuses.get(code, 0) <= self.horloge():
                         neuf = await passe(code, restant)
-                        if neuf is None:
+                        if neuf is None:                  # plus en stock, ou refuse : pas redemande avant 1 h
+                            self.gros_refuses[code] = self.horloge() + 3600
+                            self._noter("   passe-temps %s refuse par le jeu%s." % (NOMS_PASSES[code], " : plus en stock" if self.stock_passes.get(code, 1) <= 0 else ""))
                             break
                         restant = neuf
                 restant = await self._accelerer(restant, [c for c in codes if c not in GROS_PASSES], passe, self.gratuit)
@@ -831,21 +860,42 @@ class ModuleIles:
         p = self.cfg["passes"]
         if not p["cargos"] or a["niveau"] > p["cargos_niveau"]:
             return a["duree"]
-        reste, codes = a["duree"], p["codes"]
-        self._temps_en_stock()
-        for c in GROS_PASSES:
-            if c in codes:
-                reste -= PASSES[c] * min(int(max(0, reste - self.gratuit) // PASSES[c]), max(0, self.stock_passes.get(c, 0)))
-        return max(0, reste - sum(PASSES[c] * max(0, self.stock_passes.get(c, 0)) for c in codes if c not in GROS_PASSES))
+        return self._reste_apres(a["duree"], p["codes"])
+
+    def _grenier_max(self, ch):
+        """Niveau du grenier a viser : sans passe-temps, le 3e ; plus haut seulement si le stock couvre la duree des travaux (a moins de 5 h pres)."""
+        p, res = self.cfg["passes"], NIVEAU_GRENIER_LENT
+        b = max((b for b in ch["batiments"] if (self.cat.get(b["wod"]) or {}).get("nom") == GRENIER), key=lambda b: self.cat[b["wod"]]["niveau"], default=None)
+        if b is None or not p["preparation"] or not p["codes"]:
+            return res
+        w, total = b["cible"] if b["etat"] == EN_AMELIORATION and b["cible"] in self.cat else b["wod"], 0
+        res = max(res, self.cat[w]["niveau"])
+        while res < NIVEAU_GRENIER and self.cat[w]["suivant"] in self.cat:
+            w = self.cat[w]["suivant"]
+            total += self.cat[w]["duree"]
+            if self.cat[w]["niveau"] > NIVEAU_GRENIER_LENT:
+                if self._reste_apres(total, p["codes"]) > ATTENTE_GRENIER:
+                    break
+                res = self.cat[w]["niveau"]
+        self._dire("grenier", None if res >= NIVEAU_GRENIER else "CHATEAU : pas assez de passe-temps en stock pour monter le grenier plus haut que le "
+                                                                 "niveau %d ; le bot fait les cargos sans attendre." % res)
+        return res
 
     def _choisir(self, ch, libre):
         """Prochaine action au chateau, ou None ; fixe self.besoin (bois, pierre) et self.attente_chateau."""
         c, t = self.cfg["chateau"], self.horloge()
         self.besoin, self.attente_chateau, self.chateau_fini = None, None, False
         refuse = lambda a: max(self.refus.get((a["genre"], a.get("oid")), 0), self.refus.get(("pause", a["genre"]), 0)) > t      # noqa: E731
-        rapide = self.cfg["passes"]["preparation"] and self._temps_en_stock() > 0
-        etapes = preparation(ch, self.cat, self.refus_places, NIVEAU_GRENIER if rapide else NIVEAU_GRENIER_LENT) if c["preparer"] else []
+        etapes = preparation(ch, self.cat, self.refus_places, self._grenier_max(ch)) if c["preparer"] else []
         bois, pierre = ch["bois"], ch["pierre"]
+        codes = self.cfg["passes"]["codes"] if self.cfg["passes"]["preparation"] else []
+
+        def finie_a_temps(a):
+            if not a.get("file") or self.fin is None:
+                return True
+            fiche = self.cat[a["wod"]]["duree"]
+            return t + self._reste_apres(fiche / 2 if a["genre"] == "demolir" else fiche, codes) + MARGE_FIN < self.fin
+        etapes = [a for a in etapes if finie_a_temps(a)]
         for i, a in enumerate(etapes):
             if refuse(a) or a.get("attend") or a["genre"] == "agrandir" and not a["ou"]:
                 continue
@@ -1015,6 +1065,10 @@ class ModuleIles:
         t, gardes = self.horloge(), self.partage.gardes_par_les_autres(self.NOM_MODULE)
         return [p for p in self.cfg["commandants"] if p not in self.absents and p not in gardes and self.partage.libre_a.get(p, 0) <= t]
 
+    def _pris_a_la_main(self, cmd):
+        """Le joueur vient de l'envoyer lui-meme (le lanceur ne l'a pas encore note)."""
+        return any(e.get("lid") == cmd.get("ID") for e in getattr(self.jeu, "envois_joueur", None) or [])
+
     async def _cheval(self):
         """Toujours en plumes ; plus de plumes : en pieces, avec le cheval de l'ecurie des iles s'il y en a une."""
         if not tours.sans_plumes(self.jeu):
@@ -1100,6 +1154,9 @@ class ModuleIles:
         if not libres:
             self.absents |= set(self.cfg["commandants"]) - set(range(1, len(cmds) + 1))
             return 5, None
+        libres = [p for p in libres if p in self._libres() and not self._pris_a_la_main(cmds[p - 1])]       # l'un d'eux a pu partir depuis
+        if not libres:
+            return 1, None
         bonus = {p: auto.bonus(cmds[p - 1], self.tables, adi.get("AE")) for p in libres}
         # fort bien defendu : un commandant qui amene des renforts ; fort faible : on garde ceux-la pour les autres
         libres.sort(key=lambda p: (-1 if not fort["faible"] else 1) * (0 if p in self.sans_renforts else bonus[p]["renforts"]))
@@ -1137,6 +1194,12 @@ class ModuleIles:
                 return tours.PAUSE_SANS_PIECES, None
             self._dire("pieces", None)
             await self._attendre_envoi()
+            # derniere verification : pendant la lecture du fort, le joueur ou un autre module a pu prendre ce commandant
+            if self._arret_demande() or self.partage.limite_atteinte() or self.partage.place_a_laisser(self.NOM_MODULE, self.horloge()):
+                return 2, None
+            if pos not in self._libres() or self._pris_a_la_main(cmd):
+                self._noter("   commandant %d : parti ailleurs entre-temps, rien n'est envoye." % pos)
+                return 1, None
             rep = await self._demander("cra", cra, delai=15)
             self.partage.dernier_envoi = self.horloge()
             d = T.json_ou_none(rep[2]) if rep else None
@@ -1159,6 +1222,11 @@ class ModuleIles:
                 if tours.sans_plumes(self.jeu):
                     continue
             self.ecartes[xy] = (self.horloge() + PAUSE_REFUS, "refus")
+            self.refus_commandant[pos] = self.refus_commandant.get(pos, 0) + 1
+            if rep is None or self.refus_commandant[pos] >= 2:        # pas de reponse : il est peut-etre parti ; 2 refus de suite : pas au chateau
+                self.refus_commandant.pop(pos)
+                self.partage.libre_a[pos] = self.horloge() + tours.COMMANDANT_REFUSE
+                self._noter("   commandant %d : mis de cote %s." % (pos, duree(tours.COMMANDANT_REFUSE)))
             return self._pause("commandant %d -> %s (%d,%d) (%s)" % (pos, nom_fort(f["type"]), xy[0], xy[1], self._code(rep))), None
         self.ecartes[xy] = (self.horloge() + PAUSE_REFUS, "refus")
         return self._pause("le jeu refuse encore le nombre de soldats du commandant %d" % pos), None
@@ -1196,6 +1264,7 @@ class ModuleIles:
             soldats[w] = soldats.get(w, 0) + q
         self.nb_attaques += 1
         self.refus_suite, self.manque = 0, None
+        self.refus_commandant.pop(pos, None)
         self._dire("pris-%d" % pos, None)
         self.partage.libre_a[pos] = t + 2 * tt + 15
         self.partage.module_du_commandant[pos] = self.NOM_MODULE
@@ -1342,6 +1411,7 @@ class ModuleIles:
         attente = await self._attaquer()
         if self._arret_demande():
             return 2
+        await self._presser_en_route()
         await self._recharger()
         if self.cfg["chateau"]["actif"] and self.horloge() >= self.prochain_chateau and not self._arret_demande():
             await self._construire()

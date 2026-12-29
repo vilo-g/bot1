@@ -17,6 +17,8 @@ Jamais de rubis. Le château des îles doit déjà être posé par le joueur : s
   - l'attaque ne part que si elle vaut au moins 1,5 fois la défense estimée, et si les pertes prévues restent sous la limite ;
   - des vagues en plus portent le butin (le bot apprend le butin réel de chaque commandant).
 - **Défaite** : d'un seul côté, ce commandant n'attaque plus ainsi ; sinon le bot attaque ce type de fort plus fort. 3 défaites de suite : attaques arrêtées.
+- **Commandant** : au château, pas gardé pour un autre module, et revérifié juste avant l'envoi (parti à la main, ou pris par un autre module). Le jeu ne
+  répond pas, ou 2 refus de suite : mis de côté 3 min, les autres continuent.
 - Toujours en plumes. Regardé avant chaque attaque : s'il n'y en a plus, cheval en pièces de l'écurie des îles (sans écurie : à pied), jusqu'à ce qu'il y
   ait de nouveau des plumes. Codes 313, 256, 95, 90, 10 et 327 : comme les autres modules.
 
@@ -28,13 +30,15 @@ Jamais de rubis. Le château des îles doit déjà être posé par le joueur : s
   fois, et le dit. Il envoie la nourriture (`kgt`) sous 6 h de réserve. 10 % se perdent en route.
 - **Qui envoie les ressources** : le château de départ, tant qu'il n'est pas en pénurie (il garde 24 h de sa propre nourriture, et 10 % de son grenier) ;
   sinon un autre château du vert qui en a assez.
+- Un envoi qui arriverait après la fin de la saison ne part pas ; les passe-temps comptent seulement s'ils sont en stock. Un envoi déjà en route est
+  raccourci si des passe-temps arrivent entre-temps.
 - Pas d'envoi pendant que la défense protège les châteaux du vert.
 
 ## Château et cargos
 
 - **Préparer** (case à cocher, une démolition ne s'annule pas) : démolit bûcherons, carrières, fermes, moulin et ateliers, range les décorations,
   monte le grenier, achète les agrandissements, range le donjon, le grenier et la caserne dans un coin. Rien d'autre n'est démoli.
-- Sans passe-temps pour la préparation, le grenier s'arrête au niveau 3 (12 agrandissements sur 16) : les niveaux suivants bloqueraient la seule file de
+- Le grenier ne dépasse le niveau 3 que si les passe-temps **en stock** couvrent la durée des travaux (à moins de 5 h près). Sinon il s'arrête au niveau 3 (12 agrandissements sur 16) : les niveaux suivants bloqueraient la seule file de
   construction plus d'une semaine.
 - **Cargos** : posés partout où il y a la place, puis améliorés. Assez de temps : le moins d'aigue-marine par point d'abord. Sinon : le plus de points pour
   le temps et l'aigue-marine qui restent. Un cargo qui finirait après la saison n'est pas commencé.
