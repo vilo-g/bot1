@@ -578,16 +578,17 @@ body.sans-defilement{overflow:hidden}
 .lien-page{all:unset;cursor:pointer;color:var(--accent);text-decoration:underline;text-underline-offset:3px}
 .lien-page:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:calc(3px*var(--rk))}
 /* page « Mes châteaux » */
-.chx-haut p{margin:0}.chx-calme{color:var(--ok);margin-top:6px!important}
-.chx-alertes{margin:10px 0 0;padding:10px 14px 10px 30px;border:1px solid color-mix(in srgb,var(--errtx) 35%,transparent);border-radius:calc(10px*var(--rk));background:var(--errbg);color:var(--errtx)}
-.chx-cartes{columns:380px;column-gap:16px}
-.chx-carte{margin:0 0 16px;break-inside:avoid;border-top:3px solid var(--ici)}
-.chx-tete{display:flex;align-items:center;gap:10px;margin-bottom:12px}.chx-tete>i{width:11px;height:11px;border-radius:var(--rond);background:var(--ici);flex:none}
-.chx-tete>div{flex:1;min-width:0}.chx-tete h2{margin:0;overflow-wrap:anywhere}.chx-tete small{color:var(--muted);font-size:12.5px}
+.chx-haut p{margin:0}
+.chx-cartes{display:grid;gap:10px}.chx-carte{margin:0;padding:0;border-left:4px solid var(--ici);overflow:hidden}
+.chx-tete{display:flex;align-items:center;gap:12px;width:100%;padding:13px 16px;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}.chx-tete:hover{background:var(--voile)}.chx-tete:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}
+.chx-tete .rond{width:11px;height:11px;border-radius:var(--rond);background:var(--ici);flex:none}.chx-tete small{color:var(--muted);font-size:12.5px;font-weight:400}
+.chx-tete .nom{min-width:0;flex:0 1 230px}.chx-tete .nom b{display:block;font-size:15px;overflow-wrap:anywhere}.chx-tete .chx-al{margin:0;flex:1;display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+.chx-tete .ici{text-align:right;flex:none;font-variant-numeric:tabular-nums}.chx-tete .ici b{font-size:17px;display:block;line-height:1.2}
+.chx-tete .fleche{width:9px;height:9px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg) translate(-2px,-2px);flex:none;margin:0 4px}.ouverte .chx-tete .fleche{transform:rotate(-135deg) translate(-2px,-2px)}
+.chx-corps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:18px 26px;padding:14px 16px 18px;border-top:1px solid var(--line)}.chx-corps>div{min-width:0}.chx-detail>.chx-groupe:first-child h4{margin-top:0}
 .chx-canto{margin:0 0 12px;padding:8px 12px;border-radius:calc(9px*var(--rk));background:var(--infobg);color:var(--info)}.chx-canto.parti{background:var(--okbg);color:var(--ok)}.chx-canto.calme{background:none;padding:0;color:var(--muted)}
 .chx-chiffres{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.chx-chiffres>div{padding:8px 10px;border:1px solid var(--line);border-radius:calc(9px*var(--rk));background:var(--panel2);min-width:0}
 .chx-chiffres small,.chx-autres small{display:block;color:var(--muted);font-size:12px;white-space:nowrap}.chx-chiffres b{font-size:16px;font-variant-numeric:tabular-nums;white-space:nowrap}.chx-chiffres .blesses b{color:var(--orange)}
-.chx-plus{width:100%;justify-content:center;margin-top:10px}
 .chx-groupe h4{margin:14px 0 6px;font-size:13px;color:var(--doux)}.chx-unites{display:grid;grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:6px}
 .chx-unite{display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:calc(8px*var(--rk));background:var(--panel2);min-width:0}.chx-unite img{width:34px;height:38px;object-fit:contain;flex:none}
 .chx-unite div{min-width:0}.chx-unite small{display:block;color:var(--muted);font-size:12px;line-height:1.25;overflow-wrap:anywhere}.chx-unite b{font-variant-numeric:tabular-nums}
@@ -595,8 +596,8 @@ body.sans-defilement{overflow:hidden}
 .chx-vivre .kd-barre{grid-column:1/-1;grid-row:2;margin:0}.chx-vivre .kd-barre i{background:var(--ok)}.chx-vivre.baisse .kd-barre i{background:var(--orange)}.chx-vivre .gain{color:var(--ok)}.chx-vivre small{color:var(--muted);font-weight:400}.chx-vivre .reste{grid-column:1/-1;grid-row:3;color:var(--muted);font-size:12.5px;margin-top:-1px}.chx-vivre .reste:empty{display:none}
 .chx-vivre.baisse .gain{color:var(--orange)}.chx-vivre.mal .gain,.chx-vivre.mal .reste{color:var(--errtx);font-weight:600}.chx-vivre.mal .kd-barre i{background:var(--err)}
 .chx-autres{margin-top:14px;display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px;font-variant-numeric:tabular-nums}.chx-autres span{display:block;color:var(--muted);font-size:12px;min-height:1.2em}
-.chx-trajets{margin-top:14px;border-top:1px solid var(--line);padding-top:10px;display:grid;gap:8px}.chx-trajet{display:grid;grid-template-columns:auto 1fr auto;gap:4px 10px;align-items:center;font-size:13px}.chx-trajet .ou{min-width:0;overflow-wrap:anywhere;color:var(--doux)}.chx-trajet b{font-variant-numeric:tabular-nums;white-space:nowrap}
-@media(max-width:560px){.chx-chiffres{grid-template-columns:repeat(2,1fr)}.chx-trajet{grid-template-columns:1fr auto}.chx-trajet .ou{grid-column:1/-1;grid-row:2}}
+.chx-trajets{margin-top:14px;border-top:1px solid var(--line);padding-top:10px;display:grid;gap:8px}.chx-trajet{display:grid;grid-template-columns:auto 1fr auto;gap:4px 10px;align-items:center;font-size:13px}.chx-trajet .puce{justify-self:start}.chx-trajet .ou{min-width:0;overflow-wrap:anywhere;color:var(--doux)}.chx-trajet b{font-variant-numeric:tabular-nums;white-space:nowrap}
+@media(max-width:560px){.chx-tete{flex-wrap:wrap;gap:8px 10px}.chx-tete .nom{flex:1}.chx-tete .chx-al{order:5;flex-basis:100%}.chx-tete .chx-al:empty{display:none}.chx-chiffres{grid-template-columns:repeat(2,1fr)}.chx-trajet{grid-template-columns:1fr auto}.chx-trajet .ou{grid-column:1/-1;grid-row:2}}
 /* journal */
 .journal{background:var(--journal);display:flex;flex-direction:column;min-height:0;border-left:1px solid var(--line)}
 .journal .tete{padding:14px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
@@ -3731,33 +3732,31 @@ function cantoChx(k){
   if(k.etat === "attente") return el("p",{class:"chx-canto"}, "Canto commencé, fin " + h(k.canto) + ".");
   return k.prochain ? el("p",{class:"chx-canto calme"}, "Prochain canto " + (k.prochain - heureChx() > 86400 ? h(k.prochain) : h(k.prochain).replace(/^le .* à/, "demain à")) + ".") : null;
 }
-function carteChx(c, t){
-  const detail = chx.ouverts.has("d" + c.id), tous = chx.ouverts.has("t" + c.id), traj = c.trajets || [], vus = tous ? traj : traj.slice(0, 3);
-  const chiffre = (titre, n, cls="") => el("div",{class:cls}, el("small",{}, titre), el("b",{title:fmtN(n)}, n >= 1e6 ? courtN(n) : fmtN(n)));
-  const res = c.res || {}, autres = AUTRES_CHX.filter(([k]) => res[k] && (res[k][0] > 0 || res[k][2] > 0));
-  const blesses = compteUnites(c.blesses, "s"), porte = c.porte && c.porte > t;
-  return el("article",{class:"carte chx-carte", style:"--ici:" + (COULEURS[c.kid] || "var(--accent)")},
-    el("div",{class:"chx-tete"}, el("i",{}), el("div",{}, el("h2",{}, nomChx(c)), el("small",{}, (MONDES_CHX[c.kid] || "Royaume " + c.kid) + (c.type === 4 && c.nom ? ", avant-poste" : "") + (c.x == null ? "" : " (" + c.x + "," + c.y + ")"))),
-      porte ? el("span",{class:"puce info"}, "Porte ouverte ", el("b",{"data-chx":String(c.porte)}, "")) : null),
-    cantoChx(c.canto),
-    el("div",{class:"chx-chiffres"}, chiffre("Soldats ici", compteUnites(c.ici, "s")), chiffre("Dehors", compteUnites(c.dehors, "s")), chiffre("Blessés", blesses, blesses ? "blesses" : ""), chiffre("Engins", compteUnites(c.ici, "e"))),
-    el("button",{class:"bouton chx-plus", type:"button", id:"chx-d" + c.id, "aria-expanded":String(detail), onclick:() => basculerChx("d" + c.id)}, detail ? "Cacher le détail" : "Voir le détail des soldats"),
-    detail ? detailChx(c) : null,
-    el("div",{class:"chx-vivres"}, VIVRES_CHX.filter(([k]) => res[k] && (res[k][0] > 0 || res[k][2])).map(([k, nom]) => vivreChx(nom, res[k], t))),
-    autres.length ? el("div",{class:"chx-autres"}, autres.map(([k, nom]) => el("div",{title:fmtN(res[k][0]) + (res[k][1] ? " sur " + fmtN(res[k][1]) : "")}, el("small",{}, nom), el("b",{}, courtN(res[k][0])),
-      el("span",{}, res[k][1] && res[k][0] >= res[k][1] ? "plein" : res[k][2] ? "+" + courtN(res[k][2]) + " /h" : "")))) : null,
-    traj.length ? el("div",{class:"chx-trajets"}, vus.map(trajetChx), traj.length > 3 ? el("button",{class:"bouton chx-plus", type:"button", id:"chx-t" + c.id, "aria-expanded":String(tous), onclick:() => basculerChx("t" + c.id)},
-      tous ? "En montrer moins" : "Voir les " + traj.length + " trajets") : null) : null);
-}
-function alertesChx(l, t){
-  const res = [];
-  for(const c of l){
-    const m = (c.trajets || []).filter(x => x.quoi === "menace");
-    if(m.length) res.push(el("li",{}, el("b",{}, nomChx(c)), " : " + (m.length > 1 ? m.length + " attaques arrivent, la première dans " : "une attaque arrive dans "), el("b",{"data-chx":String(m[0].arrivee)}, "")));
-    for(const [k, nom] of VIVRES_CHX.slice(0, 2).concat([VIVRES_CHX[3]])){ const r = (c.res || {})[k], v = videDans(r, t);
-      if(v !== null && v < PENURIE) res.push(el("li",{}, el("b",{}, nomChx(c)), " : " + nom.toLowerCase() + (v > 0 ? " vide dans " + longTxt(v) : " vide"))); }
-  }
+// fermée : soldats au château, pénurie, attaque qui arrive ; ouverte : tout le reste
+function alertesChx(c, t){
+  const m = (c.trajets || []).filter(x => x.quoi === "menace"), res = [];
+  if((serveur.bot || {}).etat !== "en_marche") return res;             // relevé trop vieux pour alerter
+  if(m.length) res.push(el("span",{class:"puce err"}, (m.length > 1 ? m.length + " attaques, dans " : "Attaque dans "), el("b",{"data-chx":String(m[0].arrivee)}, "")));
+  for(const [k, nom] of VIVRES_CHX){ const v = k === "HONEY" ? null : videDans((c.res || {})[k], t);
+    if(v !== null && v < PENURIE) res.push(el("span",{class:"puce err"}, nom + (v > 0 ? " vide dans " + longTxt(v) : " vide"))); }
   return res;
+}
+function carteChx(c, t){
+  const ouvert = chx.ouverts.has(c.id), traj = c.trajets || [], res = c.res || {}, ici = compteUnites(c.ici, "s"), blesses = compteUnites(c.blesses, "s");
+  const chiffre = (titre, n, cls="") => el("div",{class:cls}, el("small",{}, titre), el("b",{title:fmtN(n)}, n >= 1e6 ? courtN(n) : fmtN(n)));
+  const autres = AUTRES_CHX.filter(([k]) => res[k] && (res[k][0] > 0 || res[k][2] > 0));
+  const tete = el("button",{class:"chx-tete", type:"button", id:"chx-" + c.id, "aria-expanded":String(ouvert), onclick:() => basculerChx(c.id)}, el("i",{class:"rond"}),
+    el("span",{class:"nom"}, el("b",{}, nomChx(c)), el("small",{}, (MONDES_CHX[c.kid] || "Royaume " + c.kid) + (c.type === 4 && c.nom ? ", avant-poste" : "") + (c.x == null ? "" : " (" + c.x + "," + c.y + ")"))),
+    el("span",{class:"chx-al"}, alertesChx(c, t)),
+    el("span",{class:"ici", title:fmtN(ici)}, el("b",{}, ici >= 1e6 ? courtN(ici) : fmtN(ici)), el("small",{}, ici > 1 ? "soldats ici" : "soldat ici")), el("i",{class:"fleche"}));
+  return el("article",{class:"carte chx-carte" + (ouvert ? " ouverte" : ""), style:"--ici:" + (COULEURS[c.kid] || "var(--accent)")}, tete, !ouvert ? null : el("div",{class:"chx-corps"},
+    el("div",{}, cantoChx(c.canto), c.porte && c.porte > t ? el("p",{class:"chx-canto"}, "Porte ouverte encore ", el("b",{"data-chx":String(c.porte)}, ""), ".") : null,
+      el("div",{class:"chx-chiffres"}, chiffre("Soldats ici", ici), chiffre("Dehors", compteUnites(c.dehors, "s")), chiffre("Blessés", blesses, blesses ? "blesses" : ""), chiffre("Engins", compteUnites(c.ici, "e"))),
+      el("div",{class:"chx-vivres"}, VIVRES_CHX.filter(([k]) => res[k] && (res[k][0] > 0 || res[k][2])).map(([k, nom]) => vivreChx(nom, res[k], t))),
+      autres.length ? el("div",{class:"chx-autres"}, autres.map(([k, nom]) => el("div",{title:fmtN(res[k][0]) + (res[k][1] ? " sur " + fmtN(res[k][1]) : "")}, el("small",{}, nom), el("b",{}, courtN(res[k][0])),
+        el("span",{}, res[k][1] && res[k][0] >= res[k][1] ? "plein" : res[k][2] ? "+" + courtN(res[k][2]) + " /h" : "")))) : null,
+      traj.length ? el("div",{class:"chx-trajets"}, traj.map(trajetChx)) : null),
+    detailChx(c)));
 }
 function dessinerChateaux(){
   const zone = $("#page-chateaux"), d = chx.d; if(!zone.classList.contains("visible") || !d) return;
@@ -3770,11 +3769,10 @@ function dessinerChateaux(){
       el("p",{class:"aide"}, marche ? "Ils s'affichent ici dès son premier moment calme." : "Lance le bot : tes châteaux s'afficheront ici.")));
     return;
   }
-  const t = heureChx(), garder = zone.contains(document.activeElement) && document.activeElement.id, al = marche ? alertesChx(l, t) : [];
+  const t = heureChx(), garder = zone.contains(document.activeElement) && document.activeElement.id;
   const rang = c => [c.kid, c.type === 4 ? 1 : 0, c.id], tri = [...l].sort((a, b) => { const x = rang(a), y = rang(b); return x[0] - y[0] || x[1] - y[1] || x[2] - y[2]; });
   zone.replaceChildren(el("div",{class:"carte chx-haut"},
-      el("p",{}, marche ? "Soldats et ressources relevés " : "Bot arrêté. Dernier relevé ", el("b",{"data-chx-vu":String(d.vu)}, quandChx(d.vu)), "."),
-      al.length ? el("ul",{class:"chx-alertes"}, al) : marche ? el("p",{class:"chx-calme"}, "Aucune attaque vue, aucune pénurie avant 24 h.") : null),
+      el("p",{}, marche ? "Soldats et ressources relevés " : "Bot arrêté. Dernier relevé ", el("b",{"data-chx-vu":String(d.vu)}, quandChx(d.vu)), ".")),
     el("div",{class:"chx-cartes"}, tri.map(c => carteChx(marche ? c : Object.assign({}, c, {trajets:[], canto:null}), t))));      // bot arrêté : les trajets ne sont plus suivis
   if(garder && document.getElementById(garder)) document.getElementById(garder).focus({preventScroll:true});
   compterChx();
