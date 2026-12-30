@@ -296,7 +296,9 @@ button.rarete{font:inherit;color:inherit;text-align:left}button.rarete:focus-vis
 .etat-modules .attend>i{background:var(--dim)}.etat-modules .repos>i{background:var(--orange)}.etat-modules .arrete>i{background:var(--errtx)}.etat-modules .arrete span{color:var(--errtx)}
 .alertes{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:8px;font-size:13px}.alertes:empty{display:none}
 .alertes li{border:1px solid color-mix(in srgb,var(--errtx) 40%,transparent);background:var(--errbg);color:var(--errtx);border-radius:calc(10px*var(--rk));padding:9px 12px;overflow-wrap:anywhere}
-.erreurs{margin:10px 0 0;padding-left:18px;color:var(--errtx);font-size:13px}.erreurs:empty,.chiffres:empty,.aide:empty{display:none}.carte>.aide:last-child{margin-bottom:0}
+.erreurs{margin:10px 0 0;padding-left:18px;color:var(--errtx);font-size:13px}
+/* 30/12 : liste sous « Enregistrer » : fond des cartes et bord rouge (avant : rouge fonce sur le fond de la page, illisible en bois) */
+.page>.erreurs:not(:empty){background:linear-gradient(var(--errbg),var(--errbg)),var(--panel);border:2px solid color-mix(in srgb,var(--errtx) 60%,transparent);border-radius:calc(12px*var(--rk));padding:12px 16px 12px 34px;font-size:14px;font-weight:600;line-height:1.55}.erreurs:empty,.chiffres:empty,.aide:empty{display:none}.carte>.aide:last-child{margin-bottom:0}
 /* tableau de bord */
 .etat{display:flex;align-items:center;gap:18px}
 .etat .grand{width:56px;height:56px;border-radius:calc(16px*var(--rk));display:grid;place-items:center;background:var(--panel3)}
@@ -680,7 +682,7 @@ header{flex-wrap:wrap;gap:8px 12px;padding:12px 16px}header>div:first-child{flex
 :root[data-fond][data-style]{--fd-nav:color-mix(in srgb,var(--nav) 90%,transparent);--fd-tete:color-mix(in srgb,var(--tete) 88%,transparent)}
 :root[data-fond] nav{background:var(--fd-nav)}:root[data-fond] header{background:var(--fd-tete)}
 :root[data-fond] .carte{background:color-mix(in srgb,var(--panel) 92%,transparent)}:root[data-fond=perso] .carte{background:color-mix(in srgb,var(--panel) 95%,transparent)}:root[data-fond] .journal-page{background:color-mix(in srgb,var(--journal) 93%,transparent)}
-:root[data-fond] :is(.outils-journal,.page>.erreurs:not(:empty)){background:color-mix(in srgb,var(--bg) 90%,transparent);border-radius:calc(12px*var(--rk));padding:12px 16px}:root[data-fond] .page>.erreurs:not(:empty){padding-left:34px}
+:root[data-fond] .outils-journal{background:color-mix(in srgb,var(--bg) 90%,transparent);border-radius:calc(12px*var(--rk));padding:12px 16px}
 .mini-style{background-position:right top;background-size:cover}:root[data-fond] .mini-style .mc{background:color-mix(in srgb,var(--panel) 90%,transparent)}
 .fond-choix input{display:none}.fond-choix .aide{margin:0;flex-basis:100%}.fond-choix .aide.err{color:var(--errtx)}.fond-choix .couleur-style{padding:7px 14px}
 </style>
@@ -893,7 +895,7 @@ header{flex-wrap:wrap;gap:8px 12px;padding:12px 16px}header>div:first-child{flex
             <label class="champ">Coordonnée Y<input type="number" id="mt-y" min="0" max="2000"></label>
           </div>
           <div class="grille g3" style="margin-top:12px">
-            <label class="champ">Commandants<input type="text" id="mt-cmd" placeholder="ex. 20;21;22;23"></label>
+            <label class="champ">Commandants<input type="text" id="mt-cmd" placeholder="ex. 20;21;22;23"><span class="msg-champ" id="mt-cmd-err"></span></label>
             <label class="champ">Niveau voulu<input type="number" id="mt-niveau" min="1" max="81"></label>
           </div>
           <div id="mt-depart"></div>
@@ -1190,7 +1192,7 @@ function choixCotes(valeur, choisir){
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
 const nomCheval = c => (CHEVAL.find(x => x[0] === c) || ["", "?"])[1].toLowerCase();
-const VERSION = "2026-12-30-hopital";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2026-12-30-erreurs";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
 const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null, berimond:null, iles:null};      // formulaires en cours
 const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false, berimond:false, iles:false};
@@ -1284,6 +1286,7 @@ function marquer(mod, texte, classe){
     const m = $("#" + id + "-msg"); if(!m) continue;
     m.className = "msg " + (classe || (sale[mod] ? "sale" : ""));
     m.textContent = texte || (sale[mod] ? "Modifications non enregistrées." : "Aucune modification.");
+    if(classe === "err") setTimeout(() => $("#" + id + "-erreurs").scrollIntoView({block:"end"}), 0);     // 30/12 : la liste était cachée plus bas que l'écran
   }
 }
 function changer(mod, redessiner=true){ sale[mod] = true; marquer(mod); if(redessiner){ ({tours:dessinerTours, forteresses:dessinerFort, achats:dessinerAchats, defense:dessinerDefense, transferts:dessinerTransferts, recrutement:dessinerRecrutement, materiaux:dessinerMateriaux, montee:dessinerMontee, evenements:dessinerEvenements, khan:dessinerEvenements, berimond:dessinerBerimond, iles:dessinerIles})[mod](); } pastilles(); }
@@ -1669,6 +1672,19 @@ function erreurCommandants(texte){
     vus.add(n);
   }
   return "";
+}
+/* 30/12 : l'erreur est écrite sous le champ pendant la frappe (commandants, nombres) ; champ vide : rien (dit à l'enregistrement) */
+function erreurChamp(i, commandants){
+  if(commandants) return i.value.trim() ? erreurCommandants(i.value) : "";
+  const v = i.validity, a = i.min !== "", b = i.max !== "";
+  if(v.badInput) return "Écris un nombre.";
+  if(v.rangeUnderflow || v.rangeOverflow) return a && b ? "Écris un nombre de " + fmtN(+i.min) + " à " + fmtN(+i.max) + "." : a ? "Écris au moins " + fmtN(+i.min) + "." : "Écris au plus " + fmtN(+i.max) + ".";
+  return v.stepMismatch ? "Écris un nombre entier." : "";
+}
+function verifie(i, titre){
+  const cmd = titre === "Commandants"; if(!cmd && i.type !== "number") return [i];
+  const m = el("div",{class:"msg-champ", role:"status"}), voir = () => { const e = erreurChamp(i, cmd); i.classList.toggle("faux", !!e); m.textContent = e; };
+  i.addEventListener("input", voir); voir(); return [i, m];
 }
 function verifierCommandants(id){
   const err = erreurCommandants($("#" + id).value);
@@ -2766,12 +2782,12 @@ function dessinerDefense(){
   if(!zc.children.length) for(const k of CLES_CANTO){
     const i = el("input",{type:"text", id:"d-cmd-"+k, autocomplete:"off", placeholder: k.startsWith("ap") ? "ceux du vert" : "au choix du bot"});
     i.addEventListener("input", e => { etat.defense.cmds[k] = e.target.value; changer("defense", false); dessinerDefense(); });
-    zc.append(el("label",{class:"champ"}, el("span",{}), i));
+    zc.append(el("label",{class:"champ"}, el("span",{}), i, el("div",{class:"msg-champ"})));
   }
   for(const k of CLES_CANTO){
     const i = $("#d-cmd-"+k), a = (connus || []).find(x => "ap" + x.n === k), err = d.cmds[k].trim() ? erreurCommandants(d.cmds[k]) : "";
     if(document.activeElement !== i) i.value = d.cmds[k];
-    i.classList.toggle("faux", !!err); i.title = err;
+    i.classList.toggle("faux", !!err); i.nextSibling.textContent = err;
     i.previousSibling.textContent = majuscule(nomCanto(k)) + (a ? " (" + a.x + "," + a.y + ")" : k.startsWith("ap") && connus ? " (pas sur le compte)" : "");
   }
   $("#d-seuil-rapide").replaceChildren(...[100, 500, 1000, 5000].map(v => el("button",{type:"button", class: +d.seuil === v ? "on" : "",
@@ -2852,7 +2868,7 @@ function ouvrirCanto(cle){
         el("button",{type:"button", class:"fermer", title:"Fermer", "aria-label":"Fermer", onclick:fermer}, "×")),
       bloc("1er envoi", champs[0]), bloc("2e envoi (facultatif)", champs[1]),
       el("h3",{}, "Commandants (facultatif)"),
-      el("label",{class:"champ"}, "Leurs numéros, séparés par des ;", cmd),
+      el("label",{class:"champ"}, "Leurs numéros, séparés par des ;", ...verifie(cmd, "Commandants")),
       el("p",{class:"aide", style:"margin:8px 0 0"}, "Ils emmènent les soldats les plus nombreux. S'ils sont tous en route, les soldats les attendent."),
       erreurs,
       el("div",{class:"pied"}, actuel ? el("button",{type:"button", class:"bouton danger", id:"dc-retirer", onclick:() => { delete c.chateaux[cle]; delete c.commandants[cle]; changer("defense"); fermer(); }}, "Désactiver") : null,
@@ -3184,7 +3200,7 @@ function lignesAutoCorbeaux(n, M){
 }
 function dessinerCorbeaux(){
   const n = etat.evenements.corbeaux, M = "evenements";
-  const champ = (titre, k, attrs) => el("label",{class:"champ"}, titre, el("input", Object.assign({value:n[k], oninput:e => { n[k] = e.target.value.trim(); changer(M, false); }}, attrs)));
+  const champ = (titre, k, attrs) => el("label",{class:"champ"}, titre, ...verifie(el("input", Object.assign({value:n[k], oninput:e => { n[k] = e.target.value.trim(); changer(M, false); }}, attrs)), titre));
   const lignes = [el("div",{class:"grille g3"}, champ("Commandants", "commandants", {type:"text", placeholder:"ex. 1;2;3"})), ligneDepartEv("corbeaux")];
   lignes.push(...lignesCommunes(M, n, false, "corbeaux", "Attaque des Corbeaux de sang"));
   if(n.mode === "auto") lignes.push(...lignesAutoCorbeaux(n, M));
@@ -3331,7 +3347,7 @@ function dessinerEvenements(){
 function dessinerCamp(genre){
   const ev = etat.evenements, khan = genre === "khan";
   const n = ev[genre], info = infoCamp(genre), M = genre === "khan" ? "khan" : "evenements", gain = GAINS[genre];
-  const champ = (titre, k, attrs) => el("label",{class:"champ"}, titre, el("input", Object.assign({value:n[k], oninput:e => { n[k] = e.target.value.trim(); changer(M, false); }}, attrs)));
+  const champ = (titre, k, attrs) => el("label",{class:"champ"}, titre, ...verifie(el("input", Object.assign({value:n[k], oninput:e => { n[k] = e.target.value.trim(); changer(M, false); }}, attrs)), titre));
   const lignes = [khan ? el("div",{class:"grille g3"}, champ("Commandants", "commandants", {type:"text", placeholder:"ex. 4;5"}))
     : el("div",{class:"grille g3"}, champ("Camp : coordonnée X", "x", {type:"number", min:0, max:2000}), champ("Camp : coordonnée Y", "y", {type:"number", min:0, max:2000}),
     champ("Commandants", "commandants", {type:"text", placeholder:"ex. 1;2;3"}))];
@@ -3776,6 +3792,7 @@ function dessinerMontee(){
   if(!$("#mt-kid").options.length) $("#mt-kid").replaceChildren(...[3,1,2,0].map(k => el("option",{value:String(k)}, NOMS[k][0].toUpperCase() + NOMS[k].slice(1))));
   $("#mt-kid").value = String(m.kid);
   for(const [id, k] of [["mt-x","x"],["mt-y","y"],["mt-cmd","commandants"],["mt-niveau","niveau_vise"]]) if(document.activeElement !== $("#" + id)) $("#" + id).value = m[k];
+  const errCmd = erreurChamp($("#mt-cmd"), true); $("#mt-cmd").classList.toggle("faux", !!errCmd); $("#mt-cmd-err").textContent = errCmd;
   $("#mt-passes").replaceChildren(...(info.passes || []).map(([c, t]) => el("label",{class:"passe" + (m.passes.includes(c) ? " on" : "")},
     el("input",{type:"checkbox", checked:m.passes.includes(c), onchange:e => { m.passes = e.target.checked ? [...m.passes, c] : m.passes.filter(x => x !== c); changer("montee"); }}), t)));
   $("#mt-ordre").replaceChildren(segment([["forts","Les plus forts d'abord"],["faibles","Les plus faibles d'abord"]], m.ordre_passes,
@@ -4287,7 +4304,7 @@ function dessinerBerimond(){
   const M = "berimond", c = s.camp, r = s.recharge, a = s.attaque, vu = info.camp;
   // la page est redessinée à chaque choix : le champ où tu écris garde sa place
   const actif = document.activeElement && document.activeElement.id && /^be2?-/.test(document.activeElement.id) ? document.activeElement.id : null;
-  const champ = (id, titre, o, k, attrs, apres) => el("label",{class:"champ"}, titre, el("input", Object.assign({id, value:o[k], oninput:e => { o[k] = e.target.value.trim(); changer(M, false); if(apres) apres(); }}, attrs)));
+  const champ = (id, titre, o, k, attrs, apres) => el("label",{class:"champ"}, titre, ...verifie(el("input", Object.assign({id, value:o[k], oninput:e => { o[k] = e.target.value.trim(); changer(M, false); if(apres) apres(); }}, attrs)), titre));
   const tete = (o, titre, texte) => [el("div",{style:"display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap"}, el("h2",{style:"margin:0"}, titre),
     el("label",{class:"interrupteur"}, el("input",{type:"checkbox", checked:o.actif, "aria-label":titre, onchange:e => { o.actif = e.target.checked; changer(M); }}), el("i"), o.actif ? "Le bot s'en occupe" : "Le bot n'y touche pas")),
     el("p",{class:"aide"}, texte)];
@@ -4414,7 +4431,7 @@ const maxVagueBe = w => (infoBe().engins.find(e => e[0] === w) || [])[5];
 // réglages d'une armée (celle des rubis, ou celle des points) ; id : début des identifiants des champs ; avant : champ à mettre sur la même ligne que les vagues
 function armeeBe(b, id, avant){
   const M = "berimond", info = infoBe(), unites = [...(info.soldats_camp || []), ...(serveur.unites_tours || [])], l = [];
-  const champ = (cle, titre, nom, opt) => el("label",{class:"champ"}, titre, el("input",{id:id + "-" + cle, value:b[nom], ...opt, oninput:e => { b[nom] = e.target.value.trim(); changer(M, false); }}));
+  const champ = (cle, titre, nom, opt) => el("label",{class:"champ"}, titre, ...verifie(el("input",{id:id + "-" + cle, value:b[nom], ...opt, oninput:e => { b[nom] = e.target.value.trim(); changer(M, false); }}), titre));
   l.push(el("div",{class:"ligne"}, el("span",{}, "Mode d'attaque"), segment([["auto","Remplissage automatique"],["vagues","Case par case"],["presets","Présélections du jeu"]], b.mode, v => { b.mode = v; changer(M); })));
   if(b.mode === "presets"){
     l.push(el("div",{class:"ligne"}, el("span",{}, "Présélection par vague"), el("div",{class:"presets"}, [0,1,2,3].map(i => el("label",{class:"champ"}, i === 3 ? "Vague 4 et +" : "Vague " + (i + 1),
@@ -4524,7 +4541,7 @@ function dessinerIles(){
   const s = etat.iles, info = infoIl(); if(!s || !info.forts) return;
   const M = "iles", a = s.attaque, r = s.recharge, h = s.chateau, p = s.passes;
   const actif = document.activeElement && document.activeElement.id && document.activeElement.id.startsWith("il-") ? document.activeElement.id : null;
-  const champ = (id, titre, o, k, attrs) => el("label",{class:"champ"}, titre, el("input", Object.assign({id, value:o[k], oninput:e => { o[k] = e.target.value.trim(); changer(M, false); }}, attrs)));
+  const champ = (id, titre, o, k, attrs) => el("label",{class:"champ"}, titre, ...verifie(el("input", Object.assign({id, value:o[k], oninput:e => { o[k] = e.target.value.trim(); changer(M, false); }}, attrs)), titre));
   const oui = (id, o, k, texte, apres) => el("label",{class:"interrupteur"}, el("input",{type:"checkbox", id, checked:o[k], onchange:e => { o[k] = e.target.checked; changer(M); if(apres) apres(); }}), el("i"), texte);
   const tete = (id, o, titre, texte) => [el("div",{style:"display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap"}, el("h2",{style:"margin:0"}, titre),
     oui(id, o, "actif", o.actif ? "Le bot s'en occupe" : "Le bot n'y touche pas")), el("p",{class:"aide"}, texte)];
