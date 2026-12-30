@@ -49,6 +49,7 @@ import khan         # noqa: E402,F401
 import khan_defense  # noqa: E402
 import berimond     # noqa: E402
 import iles         # noqa: E402
+import chateaux_direct  # noqa: E402
 import limite_attaques  # noqa: E402
 
 ICI = os.path.dirname(os.path.abspath(__file__))
@@ -60,7 +61,7 @@ NOMS_UNITES = {215: "Vierge à bouclier", 2069: "Guerrier à arc court relique",
                10: "Horreur mortelle vétéran", 9: "Horreur démoniaque vétéran", 545: "Gardien écaille-lige",
                556: "Tireur de la dure écaille", 523: "Archer ailé de verre", 484: "Pisteuse esseulée", 277: "Loup féroce",
                753: "Tueur de démons"}     # noms avec accents pour la page
-VERSION = "2026-12-30-erreurs"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
+VERSION = "2026-12-30-chateaux"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
 ETAT_PERIME = 30            # secondes : sans nouvelle du bot depuis plus longtemps, on le considere arrete
 JOURNAUX = {"bot": lambda: bot.FICHIER_CONSOLE, "tours": lambda: tours.FICHIER_JOURNAL,
             "forteresses": lambda: forteresses.FICHIER_JOURNAL}
@@ -1202,6 +1203,22 @@ def catalogue_recrutement():
     return res
 
 
+_unites = {}
+
+
+def chateaux_en_direct():
+    """Page « Mes chateaux » (30/12) : dernier releve ecrit par le bot, avec le nom et la vignette des unites presentes. Demander cette page
+    dit au bot qu'elle est ouverte (chateaux_direct.Vue.passer)."""
+    chateaux_direct.signaler_page()
+    if not _unites:
+        _unites.update(chateaux_direct.lire_unites())
+    d = chateaux_direct.lire()
+    if d is None or d.get("compte") != str((tours.lire_config() or {}).get("pseudo") or ""):
+        return {"maintenant": time.time(), "chateaux": None}              # rien de lu, ou releve d'un autre compte
+    ids = {e[0] for c in d["chateaux"] for k in ("ici", "dehors", "blesses") for e in c.get(k) or []}
+    return {"maintenant": time.time(), "vu": d.get("vu"), "chateaux": d["chateaux"], "unites": {str(w): _unites[w] for w in ids if w in _unites}}
+
+
 def chateaux_connus():
     """Chateaux du vert vus par le bot (captures/chateaux.json, ecrit au lancement des modules) : {"principal": {"x","y","id"}
     ou None, "avant_postes": [{"n","x","y","id"}]}, ou None avant le premier lancement."""
@@ -1891,18 +1908,20 @@ class Gestionnaire(BaseHTTPRequestHandler):
         if u.path.startswith("/images/"):
             nom = u.path[len("/images/"):]
             chemin = os.path.normpath(os.path.join(DOSSIER_IMAGES, nom))
-            if not chemin.startswith(DOSSIER_IMAGES + os.sep) or not chemin.endswith(".png") or not os.path.isfile(chemin):
+            if not chemin.startswith(DOSSIER_IMAGES + os.sep) or not chemin.endswith((".png", ".webp")) or not os.path.isfile(chemin):
                 return self._json(404, {"erreurs": ["Image inconnue."]})
             with open(chemin, "rb") as f:
                 corps = f.read()
             self.send_response(200)
-            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Type", "image/webp" if chemin.endswith(".webp") else "image/png")
             self.send_header("Cache-Control", "max-age=3600")
             self.send_header("Content-Length", str(len(corps)))
             self.end_headers()
             return self.wfile.write(corps)
         if u.path == "/api/etat":
             return self._json(200, tout_etat())
+        if u.path == "/api/chateaux":
+            return self._json(200, chateaux_en_direct())
         if u.path == "/api/maj":
             return self._json(200, etat_maj(forcer=parse_qs(u.query).get("forcer") == ["1"]))
         if u.path == "/api/carte-forteresses":

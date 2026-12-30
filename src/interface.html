@@ -577,6 +577,26 @@ body.sans-defilement{overflow:hidden}
 .choix-module label.bloque input{cursor:not-allowed}
 .lien-page{all:unset;cursor:pointer;color:var(--accent);text-decoration:underline;text-underline-offset:3px}
 .lien-page:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:calc(3px*var(--rk))}
+/* page « Mes châteaux » */
+.chx-haut p{margin:0}.chx-calme{color:var(--ok);margin-top:6px!important}
+.chx-alertes{margin:10px 0 0;padding:10px 14px 10px 30px;border:1px solid color-mix(in srgb,var(--errtx) 35%,transparent);border-radius:calc(10px*var(--rk));background:var(--errbg);color:var(--errtx)}
+.chx-cartes{columns:380px;column-gap:16px}
+.chx-carte{margin:0 0 16px;break-inside:avoid;border-top:3px solid var(--ici)}
+.chx-tete{display:flex;align-items:center;gap:10px;margin-bottom:12px}.chx-tete>i{width:11px;height:11px;border-radius:var(--rond);background:var(--ici);flex:none}
+.chx-tete>div{flex:1;min-width:0}.chx-tete h2{margin:0;overflow-wrap:anywhere}.chx-tete small{color:var(--muted);font-size:12.5px}
+.chx-canto{margin:0 0 12px;padding:8px 12px;border-radius:calc(9px*var(--rk));background:var(--infobg);color:var(--info)}.chx-canto.parti{background:var(--okbg);color:var(--ok)}.chx-canto.calme{background:none;padding:0;color:var(--muted)}
+.chx-chiffres{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.chx-chiffres>div{padding:8px 10px;border:1px solid var(--line);border-radius:calc(9px*var(--rk));background:var(--panel2);min-width:0}
+.chx-chiffres small,.chx-autres small{display:block;color:var(--muted);font-size:12px;white-space:nowrap}.chx-chiffres b{font-size:16px;font-variant-numeric:tabular-nums;white-space:nowrap}.chx-chiffres .blesses b{color:var(--orange)}
+.chx-plus{width:100%;justify-content:center;margin-top:10px}
+.chx-groupe h4{margin:14px 0 6px;font-size:13px;color:var(--doux)}.chx-unites{display:grid;grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:6px}
+.chx-unite{display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:calc(8px*var(--rk));background:var(--panel2);min-width:0}.chx-unite img{width:34px;height:38px;object-fit:contain;flex:none}
+.chx-unite div{min-width:0}.chx-unite small{display:block;color:var(--muted);font-size:12px;line-height:1.25;overflow-wrap:anywhere}.chx-unite b{font-variant-numeric:tabular-nums}
+.chx-vivres{margin-top:14px;display:grid;gap:9px}.chx-vivre{display:grid;grid-template-columns:82px 1fr auto;gap:3px 10px;align-items:baseline;font-variant-numeric:tabular-nums}
+.chx-vivre .kd-barre{grid-column:1/-1;grid-row:2;margin:0}.chx-vivre .kd-barre i{background:var(--ok)}.chx-vivre.baisse .kd-barre i{background:var(--orange)}.chx-vivre .gain{color:var(--ok)}.chx-vivre small{color:var(--muted);font-weight:400}.chx-vivre .reste{grid-column:1/-1;grid-row:3;color:var(--muted);font-size:12.5px;margin-top:-1px}.chx-vivre .reste:empty{display:none}
+.chx-vivre.baisse .gain{color:var(--orange)}.chx-vivre.mal .gain,.chx-vivre.mal .reste{color:var(--errtx);font-weight:600}.chx-vivre.mal .kd-barre i{background:var(--err)}
+.chx-autres{margin-top:14px;display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px;font-variant-numeric:tabular-nums}.chx-autres span{display:block;color:var(--muted);font-size:12px;min-height:1.2em}
+.chx-trajets{margin-top:14px;border-top:1px solid var(--line);padding-top:10px;display:grid;gap:8px}.chx-trajet{display:grid;grid-template-columns:auto 1fr auto;gap:4px 10px;align-items:center;font-size:13px}.chx-trajet .ou{min-width:0;overflow-wrap:anywhere;color:var(--doux)}.chx-trajet b{font-variant-numeric:tabular-nums;white-space:nowrap}
+@media(max-width:560px){.chx-chiffres{grid-template-columns:repeat(2,1fr)}.chx-trajet{grid-template-columns:1fr auto}.chx-trajet .ou{grid-column:1/-1;grid-row:2}}
 /* journal */
 .journal{background:var(--journal);display:flex;flex-direction:column;min-height:0;border-left:1px solid var(--line)}
 .journal .tete{padding:14px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
@@ -715,6 +735,7 @@ header{flex-wrap:wrap;gap:8px 12px;padding:12px 16px}header>div:first-child{flex
       <div class="titre">Suivi</div>
       <button data-page="bilan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20h16M7 16v-5M12 16V5M17 16V9"/></svg>Bilan</button>
       <button data-page="journal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h7M9 16h7"/></svg>Journal</button>
+      <button data-page="chateaux"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 21V5h3v3h3V5h4v3h3V5h3v16z"/><path d="M10 21v-5a2 2 0 0 1 4 0v5"/></svg>Mes châteaux</button>
       <button data-page="khan-direct"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M12 8v5l3 2"/></svg>Khan en direct</button>
     </div>
     <div class="pied"><span class="point" id="pied-point"></span><span id="pied-texte">Bot arrêté</span></div>
@@ -1135,6 +1156,7 @@ header{flex-wrap:wrap;gap:8px 12px;padding:12px 16px}header>div:first-child{flex
 
       <!-- ===================== BILAN -->
       <section class="page" id="page-bilan"></section>
+      <section class="page" id="page-chateaux"></section>
 
       <!-- ===================== JOURNAL -->
       <section class="page" id="page-journal">
@@ -1192,7 +1214,7 @@ function choixCotes(valeur, choisir){
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
 const nomCheval = c => (CHEVAL.find(x => x[0] === c) || ["", "?"])[1].toLowerCase();
-const VERSION = "2026-12-30-erreurs";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2026-12-30-chateaux";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
 const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null, berimond:null, iles:null};      // formulaires en cours
 const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false, berimond:false, iles:false};
@@ -1224,7 +1246,7 @@ const TITRES = {accueil:["Tableau de bord","Lance le bot et suis ce qu'il fait"]
   montee:["Tours lev max","Monte une tour au niveau voulu"], evenements:["Événements","Nomades, corbeaux de sang ou samouraïs"], khan:["Khan","Attaque le camp du Khan et défend ton château"],
   iles:["Îles","Attaque les forts et construit tes cargos"], berimond:["Bérimond","Construit ton camp et attaque les tours"], forteresses:["Forteresses","Attaque les forteresses les plus proches"], achats:["Achats","Dépense tes pièces en trop en engins"],
   defense:["Défense","Met tes soldats à l'abri quand on t'attaque"], transferts:["Transferts","Partage les ressources entre tes royaumes"], recrutement:["Recrutement","Remplit la caserne et l'atelier"],
-  materiaux:["Matériaux","Fabrique les matériaux des engins"], bilan:["Bilan","Ce que le bot a fait et rapporté"], journal:["Journal","Ce que fait le bot, en direct"], "khan-direct":["Khan en direct","La défense de ton château, relue chaque minute"]};
+  materiaux:["Matériaux","Fabrique les matériaux des engins"], bilan:["Bilan","Ce que le bot a fait et rapporté"], journal:["Journal","Ce que fait le bot, en direct"], chateaux:["Mes châteaux","Soldats, ressources et armées en route"], "khan-direct":["Khan en direct","La défense de ton château, relue chaque minute"]};
 /* 26/12 : petite fenêtre : le menu tient sur une ligne qui défile ; la page ouverte y reste visible */
 function bordsMenu(){ const m = $("#menu"), reste = m.scrollWidth - m.clientWidth, g = m.scrollLeft > 4, d = m.scrollLeft < reste - 4;
   m.dataset.suite = !matchMedia("(max-width:820px)").matches || reste < 5 ? "" : g && d ? "deux" : g ? "gauche" : "droite"; }
@@ -1243,6 +1265,7 @@ function aller(page){
   majFond(page);                                           // chaque module a son paysage
   if(page === "journal") rafraichirJournal(true);
   if(page === "khan-direct") dessinerKhanDirect();
+  if(page === "chateaux"){ chx.cle = ""; dessinerChateaux(); lireChateaux(); }
   if(page === "bilan" && serveur) dessinerBilan();
   if(page === "accueil" && serveur) dessinerModules();       // réglages changés dans une autre page : étiquettes à jour
   dessinerLancer();
@@ -3648,6 +3671,120 @@ function resumeCamps(){
       + (Object.keys(p.passes || {}).length ? ", passe-temps : " + Object.entries(p.passes).map(([c, q]) => q + " × " + nomPasse(c)).join(", ") : "") + (p.pause ? ". En pause : " + p.pause : "."))] : []));
   }
 }
+/* ------------------------------------------------------------------ page « Mes châteaux » (30/12) : soldats, ressources, cantos et trajets en direct */
+// le bot écrit ce qu'il reçoit (chateaux_direct.py) ; lire cette page lui dit qu'elle est ouverte : il redemande un relevé seulement s'il a plus de 5 min
+const chx = {d:null, cle:"", ouverts:new Set(), recu:0, occupe:false};
+const MONDES_CHX = {0:"Royaume vert", 1:"Sables", 2:"Glacier", 3:"Pics de feu", 4:"Îles", 10:"Bérimond"};
+const LIEUX_CHX = {2:"une tour", 11:"une forteresse", 27:"un camp nomade", 29:"un camp samouraï", 21:"un camp des corbeaux", 34:"un camp des corbeaux", 35:"le camp du Khan", 25:"un fort des îles", 15:"Bérimond", 17:"Bérimond"};
+const VIVRES_CHX = [["F","Nourriture"],["MEAD","Hydromel"],["HONEY","Miel"],["BEEF","Bœuf"]];
+const AUTRES_CHX = [["W","Bois"],["S","Pierre"],["I","Fer"],["C","Charbon"],["O","Huile"],["G","Verre"],["A","Aigue-marine"]];
+const PENURIE = 24 * 3600;                 // vide dans moins de 24 h : en rouge
+function heureChx(){ return chx.d.maintenant + (Date.now() - chx.recu) / 1000; }      // l'heure du bot, pas celle du téléphone
+function courtN(n){ const a = Math.abs(n), f = (v, u) => v.toLocaleString("fr-FR", {maximumFractionDigits: v < 10 ? 2 : v < 100 ? 1 : 0}) + " " + u;
+  return (n < 0 ? "-" : "") + (a >= 999500 ? f(a / 1e6, "M") : a >= 10000 ? f(a / 1e3, "k") : fmtN(a)); }
+function longTxt(s){ return s >= 172800 ? Math.floor(s / 86400) + " jours" : dureeTxt(s); }
+function quandChx(t){ const d = new Date(t * 1000), h = d.toLocaleTimeString("fr-FR", {hour:"2-digit", minute:"2-digit"});
+  return d.toDateString() === new Date().toDateString() ? "à " + h : "le " + d.toLocaleDateString("fr-FR", {day:"numeric", month:"short"}) + " à " + h; }
+function nomChx(c){ return c.nom || ({1:"Château principal", 4:"Avant-poste"})[c.type] || "Château"; }
+async function lireChateaux(){
+  if(chx.occupe || document.hidden || !$("#page-chateaux").classList.contains("visible")) return;
+  chx.occupe = true;
+  try{ chx.d = await api("/api/chateaux"); chx.recu = Date.now(); dessinerChateaux(); }catch(e){}
+  chx.occupe = false;
+}
+function videDans(r, t){                   // secondes avant que ce soit vide, ou null
+  return r && r[2] < 0 ? Math.max(0, r[0] / -r[2] * 3600 - (t - chx.d.vu)) : null; }
+function basculerChx(cle){ chx.ouverts.has(cle) ? chx.ouverts.delete(cle) : chx.ouverts.add(cle); chx.cle = ""; dessinerChateaux(); }
+function compteUnites(l, sorte){ return (l || []).reduce((s, [w, n]) => s + (((chx.d.unites[w] || [])[2] || "s")[0] === sorte ? n : 0), 0); }
+function uniteChx(w, n){
+  const u = chx.d.unites[w] || ["Unité " + w, 0, "sa", 0], nom = u[0] + (u[3] ? " (niveau " + u[3] + ")" : "");
+  return el("div",{class:"chx-unite", title:nom + " : " + fmtN(n)}, u[1] ? el("img",{src:"images/vignettes/" + u[1] + ".webp", alt:"", loading:"lazy"}) : null,
+    el("div",{}, el("small",{}, nom), el("b",{}, fmtN(n))));
+}
+function detailChx(c){
+  const groupe = (titre, l, genres) => { const x = (l || []).filter(([w]) => genres.includes((chx.d.unites[w] || [0, 0, "sa"])[2])).sort((a, b) => b[1] - a[1]);
+    return x.length ? el("div",{class:"chx-groupe"}, el("h4",{}, titre), el("div",{class:"chx-unites"}, x.map(([w, n]) => uniteChx(w, n)))) : null; };
+  const l = [groupe("Au château : attaque", c.ici, ["sa"]), groupe("Au château : défense", c.ici, ["sd"]), groupe("Dehors", c.dehors, ["sa","sd"]),
+    groupe("Blessés", c.blesses, ["sa","sd"]), groupe("Engins d'attaque", c.ici, ["ea"]), groupe("Engins de défense", c.ici, ["ed"])].filter(Boolean);
+  return el("div",{class:"chx-detail"}, l.length ? l : el("p",{class:"aide"}, "Aucun soldat ni engin ici."));
+}
+function vivreChx(nom, r, t){
+  const vide = videDans(r, t), pct = r[1] ? Math.min(100, Math.round(100 * r[0] / r[1])) : 0, mal = vide !== null && vide < PENURIE;
+  return el("div",{class:"chx-vivre" + (mal ? " mal" : r[2] < 0 ? " baisse" : "")}, el("span",{}, nom),
+    el("b",{title:fmtN(r[0]) + (r[1] ? " sur " + fmtN(r[1]) : "")}, courtN(r[0]), r[1] ? el("small",{}, " / " + courtN(r[1])) : null),
+    el("div",{class:"kd-barre"}, el("i",{style:"width:" + pct + "%"})),
+    el("span",{class:"gain", title:r[2] === null ? "" : fmtN(r[2]) + " par heure, soldats nourris"}, r[2] === null ? "" : (r[1] && r[0] >= r[1] && r[2] >= 0 ? "plein, " : "") + (r[2] > 0 ? "+" : "") + courtN(r[2]) + " /h"),
+    el("span",{class:"reste"}, vide !== null ? (vide > 0 ? "vide dans " + longTxt(vide) : "vide") : ""));
+}
+const QUOI_CHX = {menace:["Attaque contre toi","err"], khan:["Attaque du Khan","or"], renfort:["Soutien reçu","ok"], attaque:["Ton attaque","or"], retour:["Armée qui rentre","info"], envoi:["Soldats envoyés",""]};
+function trajetChx(x){
+  const [quoi, puce] = QUOI_CHX[x.quoi], lieu = x.qui || LIEUX_CHX[x.lieu] || "un château";
+  return el("div",{class:"chx-trajet"}, el("span",{class:"puce " + puce}, quoi),
+    el("span",{class:"ou"}, (["menace","khan","renfort","retour"].includes(x.quoi) ? "depuis " : "vers ") + lieu + " (" + x.x + "," + x.y + ")" + (x.soldats ? ", " + pl(x.soldats, "soldat") : "")),
+    el("b",{"data-chx":String(x.arrivee)}, ""));
+}
+function cantoChx(k){
+  if(!k) return null;
+  const h = t => quandChx(t);
+  if(k.etat === "abri") return el("p",{class:"chx-canto parti"}, k.canto ? "Canto en cours : soldats à l'abri, fin " + h(k.canto) + "." : "Soldats mis à l'abri d'une attaque.");
+  if(k.etat === "retour") return el("p",{class:"chx-canto"}, "Les soldats rentrent : là dans ", el("b",{"data-chx":String(k.a)}, ""), ".");
+  if(k.etat === "attente") return el("p",{class:"chx-canto"}, "Canto commencé, fin " + h(k.canto) + ".");
+  return k.prochain ? el("p",{class:"chx-canto calme"}, "Prochain canto " + (k.prochain - heureChx() > 86400 ? h(k.prochain) : h(k.prochain).replace(/^le .* à/, "demain à")) + ".") : null;
+}
+function carteChx(c, t){
+  const detail = chx.ouverts.has("d" + c.id), tous = chx.ouverts.has("t" + c.id), traj = c.trajets || [], vus = tous ? traj : traj.slice(0, 3);
+  const chiffre = (titre, n, cls="") => el("div",{class:cls}, el("small",{}, titre), el("b",{title:fmtN(n)}, n >= 1e6 ? courtN(n) : fmtN(n)));
+  const res = c.res || {}, autres = AUTRES_CHX.filter(([k]) => res[k] && (res[k][0] > 0 || res[k][2] > 0));
+  const blesses = compteUnites(c.blesses, "s"), porte = c.porte && c.porte > t;
+  return el("article",{class:"carte chx-carte", style:"--ici:" + (COULEURS[c.kid] || "var(--accent)")},
+    el("div",{class:"chx-tete"}, el("i",{}), el("div",{}, el("h2",{}, nomChx(c)), el("small",{}, (MONDES_CHX[c.kid] || "Royaume " + c.kid) + (c.type === 4 && c.nom ? ", avant-poste" : "") + (c.x == null ? "" : " (" + c.x + "," + c.y + ")"))),
+      porte ? el("span",{class:"puce info"}, "Porte ouverte ", el("b",{"data-chx":String(c.porte)}, "")) : null),
+    cantoChx(c.canto),
+    el("div",{class:"chx-chiffres"}, chiffre("Soldats ici", compteUnites(c.ici, "s")), chiffre("Dehors", compteUnites(c.dehors, "s")), chiffre("Blessés", blesses, blesses ? "blesses" : ""), chiffre("Engins", compteUnites(c.ici, "e"))),
+    el("button",{class:"bouton chx-plus", type:"button", id:"chx-d" + c.id, "aria-expanded":String(detail), onclick:() => basculerChx("d" + c.id)}, detail ? "Cacher le détail" : "Voir le détail des soldats"),
+    detail ? detailChx(c) : null,
+    el("div",{class:"chx-vivres"}, VIVRES_CHX.filter(([k]) => res[k] && (res[k][0] > 0 || res[k][2])).map(([k, nom]) => vivreChx(nom, res[k], t))),
+    autres.length ? el("div",{class:"chx-autres"}, autres.map(([k, nom]) => el("div",{title:fmtN(res[k][0]) + (res[k][1] ? " sur " + fmtN(res[k][1]) : "")}, el("small",{}, nom), el("b",{}, courtN(res[k][0])),
+      el("span",{}, res[k][1] && res[k][0] >= res[k][1] ? "plein" : res[k][2] ? "+" + courtN(res[k][2]) + " /h" : "")))) : null,
+    traj.length ? el("div",{class:"chx-trajets"}, vus.map(trajetChx), traj.length > 3 ? el("button",{class:"bouton chx-plus", type:"button", id:"chx-t" + c.id, "aria-expanded":String(tous), onclick:() => basculerChx("t" + c.id)},
+      tous ? "En montrer moins" : "Voir les " + traj.length + " trajets") : null) : null);
+}
+function alertesChx(l, t){
+  const res = [];
+  for(const c of l){
+    const m = (c.trajets || []).filter(x => x.quoi === "menace");
+    if(m.length) res.push(el("li",{}, el("b",{}, nomChx(c)), " : " + (m.length > 1 ? m.length + " attaques arrivent, la première dans " : "une attaque arrive dans "), el("b",{"data-chx":String(m[0].arrivee)}, "")));
+    for(const [k, nom] of VIVRES_CHX.slice(0, 2).concat([VIVRES_CHX[3]])){ const r = (c.res || {})[k], v = videDans(r, t);
+      if(v !== null && v < PENURIE) res.push(el("li",{}, el("b",{}, nomChx(c)), " : " + nom.toLowerCase() + (v > 0 ? " vide dans " + longTxt(v) : " vide"))); }
+  }
+  return res;
+}
+function dessinerChateaux(){
+  const zone = $("#page-chateaux"), d = chx.d; if(!zone.classList.contains("visible") || !d) return;
+  const marche = (serveur.bot || {}).etat === "en_marche", l = d.chateaux;
+  const cle = JSON.stringify([l, d.vu, marche, Math.floor(d.maintenant / 60)]);
+  if(cle === chx.cle) return;
+  chx.cle = cle;
+  if(!l || !l.length){
+    zone.replaceChildren(el("div",{class:"carte vide-kd"}, el("b",{}, marche ? "Le bot lit tes châteaux…" : "Rien à montrer pour l'instant."),
+      el("p",{class:"aide"}, marche ? "Ils s'affichent ici dès son premier moment calme." : "Lance le bot : tes châteaux s'afficheront ici.")));
+    return;
+  }
+  const t = heureChx(), garder = zone.contains(document.activeElement) && document.activeElement.id, al = marche ? alertesChx(l, t) : [];
+  const rang = c => [c.kid, c.type === 4 ? 1 : 0, c.id], tri = [...l].sort((a, b) => { const x = rang(a), y = rang(b); return x[0] - y[0] || x[1] - y[1] || x[2] - y[2]; });
+  zone.replaceChildren(el("div",{class:"carte chx-haut"},
+      el("p",{}, marche ? "Soldats et ressources relevés " : "Bot arrêté. Dernier relevé ", el("b",{"data-chx-vu":String(d.vu)}, quandChx(d.vu)), "."),
+      al.length ? el("ul",{class:"chx-alertes"}, al) : marche ? el("p",{class:"chx-calme"}, "Aucune attaque vue, aucune pénurie avant 24 h.") : null),
+    el("div",{class:"chx-cartes"}, tri.map(c => carteChx(marche ? c : Object.assign({}, c, {trajets:[], canto:null}), t))));      // bot arrêté : les trajets ne sont plus suivis
+  if(garder && document.getElementById(garder)) document.getElementById(garder).focus({preventScroll:true});
+  compterChx();
+}
+function compterChx(){
+  if(!chx.d || !$("#page-chateaux").classList.contains("visible")) return;
+  const t = heureChx();
+  document.querySelectorAll("#page-chateaux [data-chx]").forEach(x => { const r = +x.dataset.chx - t; x.textContent = r > 0 ? dureeTxt(r) : "maintenant"; });
+  if((serveur.bot || {}).etat === "en_marche") document.querySelectorAll("#page-chateaux [data-chx-vu]").forEach(x => { x.textContent = "il y a " + dureeTxt(t - +x.dataset.chxVu); });
+}
 /* ------------------------------------------------------------------ page Khan en direct (16/11) */
 function majComptesKhan(){
   // compte à rebours des attaques du Khan, sans attendre la prochaine lecture de l'état
@@ -5124,6 +5261,7 @@ async function debut(){
   setInterval(() => verifierMaj(false), 30 * 60 * 1000);
   setInterval(() => rafraichirJournal(false), 1500);
   setInterval(majEtat, 4000);
+  setInterval(lireChateaux, 5000); setInterval(compterChx, 1000);
   setInterval(() => { if($("#page-khan-direct").classList.contains("visible")) majComptesKhan(); }, 1000);
   setInterval(() => { if((serveur.sessions || []).some(s => s.en_cours)) dessinerSessions(); }, 1000);   // duree en direct
 }

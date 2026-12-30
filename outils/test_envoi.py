@@ -635,6 +635,7 @@ class Jeu:
         self.places = None           # {"equipement": (libres, total), "gemmes": (libres, total)} ; None = pas donne par le jeu
         self.dernier_message = time.time()   # 26/12 : heure du dernier message du jeu (connexion ouverte mais jeu muet : voir src/bot.py)
         self._trames_lues = 0
+        self.liste_chateaux = None   # 30/12 : gcl de la connexion : nom et place des chateaux du compte (chateaux_direct.py)
         self.nb_jca = 0              # change a chaque chateau ouvert par le bot ou rouvert pour le joueur, et a chaque carte lue
                                      # (26/12) : un module qui croit "son" chateau encore ouvert (achats) le rouvre s'il a change
 
@@ -653,6 +654,8 @@ class Jeu:
         stock = d if cmd == "sce" else d.get("sce") if isinstance(d, dict) and cmd in ("gbd", "gdr") else None
         if cmd == "gbd" and isinstance(stock, list):
             self.monnaies, self.compte_lu = {}, True
+        if cmd == "gbd" and isinstance(d, dict) and isinstance(d.get("gcl"), dict):
+            self.liste_chateaux = d["gcl"]
         for e in stock if isinstance(stock, list) else []:
             if isinstance(e, list) and len(e) == 2 and isinstance(e[0], str) and nombre(e[1]):
                 self.monnaies[e[0]] = int(e[1])

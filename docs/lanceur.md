@@ -624,3 +624,15 @@ Puis l'ajouter à la liste `MODULES` en haut de `src/bot.py` : il apparaît dans
   est relue, puis nouvel essai dans 1 min (10 min au 3e de suite).
 - **Achats** (Achats, échelles, Khan) : seulement si la réponse `jaa` est bien celle du château choisi (`gca.A[3]`).
 - Testé sur un faux jeu, pas encore vu sur le vrai.
+
+## Page « Mes châteaux » (30/12)
+
+Sous Journal : pour chaque château, soldats présents / dehors / blessés (détail avec images au clic), nourriture, hydromel, miel et bœuf avec
+le gain par heure et le temps avant pénurie, autres ressources, porte ouverte, canto, armées en route et attaques qui arrivent.
+
+- **Aucune demande en plus** tant que la page est fermée : le bot garde ce qu'il reçoit (`src/chateaux_direct.py`). `dcl {"CD":1}` donne tous les
+  châteaux en un message ; Transferts et Matériaux le demandent déjà toutes les 5 min. Page ouverte et relevé de plus de 5 min : une seule
+  demande `dcl`, dans un moment calme, jamais pendant que le joueur joue.
+- `AC` = au château, `TU` = dehors, `HI` = blessés. Vérifié sur 6 châteaux : ce que mangent `AC` + `TU` = la consommation du jeu, exactement.
+- Trajets : `gam`, `cra`, `cat`, `cds`, `mcm`, `mrm`. Sans le module Défense, une armée partie avant le lancement du bot peut manquer.
+- `captures/chateaux_direct.json` : dernier relevé (privé) ; `src/unites.json` : nom, vignette et genre des unités ; `src/images/vignettes/`.

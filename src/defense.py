@@ -1039,6 +1039,22 @@ class ModuleDefense:
         n = sum(1 for a in list(self.attaques.values()) if a["arrivee"] > t)
         return {"texte": "%d attaque%s vers toi" % (n, "s" if n > 1 else "") if n else "surveille : rien en vue"}
 
+    def cantos_vus(self):
+        """Page « Mes chateaux » (30/12) : {chateau: {"etat", "canto", "a", "prochain"}}. etat : "abri" (soldats partis), "retour" (rappeles,
+        rentres a l'heure "a"), "attente" (canto commence, soldats pas encore partis) ou None ; canto : fin du canto en cours."""
+        t, res = self.horloge(), {}
+        c = canto_cfg(self.cfg)
+        for k in creneaux(c) if c is not None else []:
+            debut = prochain_canto([k], t)
+            for cid in chateaux_canto(k, self.chateaux.values()):
+                res.setdefault(cid, {})["prochain"] = min(debut, res.get(cid, {}).get("prochain", debut))
+        for cid in self.chateaux:
+            fin, retour = (self.cantos.get(cid) or {}).get("fin"), self.retours.get(cid, 0)
+            etat = "abri" if self.envois.get(cid) else "retour" if retour > t else "attente" if fin and fin > t else None
+            if etat:
+                res.setdefault(cid, {}).update(etat=etat, canto=fin if etat != "retour" else None, a=round(retour) if etat == "retour" else None)
+        return res
+
     def reprend_la_main(self):
         """Lanceur, pendant que le joueur joue : True si le bot doit quand meme passer (attaque apparue au dernier moment :
         envoi, porte ou rappel des soldats sur ce chateau)."""

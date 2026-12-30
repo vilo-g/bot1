@@ -59,6 +59,7 @@ import evenements   # noqa: E402
 import khan         # noqa: E402
 import berimond     # noqa: E402
 import iles         # noqa: E402
+import chateaux_direct  # noqa: E402
 import limite_attaques  # noqa: E402
 import connexion_auto  # noqa: E402  (dossier outils, mis dans le chemin par tours)
 from tours import ArretModule, demander, duree  # noqa: E402
@@ -706,11 +707,12 @@ class MenagePage:
 
 
 async def ordonnancer(entrees, horloge=time.time, dormir=asyncio.sleep, vivante=None, duree_max=None, max_attaques=None,
-                      sortie=print, arret=None, battement=None, pause=None, menage=None):
+                      sortie=print, arret=None, battement=None, pause=None, menage=None, vue=None):
     """Fait tourner les modules chacun a son tour jusqu'a Ctrl+C, la duree demandee, le nombre d'attaques demande,
     ou l'arret de tous les modules. Un module qui s'arrete (plus de soldat, refus du serveur...) n'arrete pas les autres.
     pause (PauseJoueur, 04/12) : quand le joueur joue dans la fenetre du jeu, seuls le Khan et un module qui reprend la main
-    (defense : attaque apparue au dernier moment) passent. menage (MenagePage) : fait seulement quand aucun module n'a rien a faire.
+    (defense : attaque apparue au dernier moment) passent. menage (MenagePage) et vue (fonction, page
+    « Mes chateaux ») : faits seulement quand aucun module n'a rien a faire.
     Renvoie la raison de la fin : "arret", "duree", "max_attaques" ou "plus_de_module" (connexion coupee : ArretModule
     "SESSION COUPEE ...")."""
     fin = horloge() + duree_max if duree_max else None
@@ -771,9 +773,11 @@ async def ordonnancer(entrees, horloge=time.time, dormir=asyncio.sleep, vivante=
         retenus = [x for x in prets if retenu(x)]
         prets = [x for x in prets if x not in retenus]
         if not prets:
-            if menage is not None and not en_pause and not retenus and not any(x.occupe_bientot(t) for x in actives):
-                await menage.passer(min(x.prochain for x in actives) - t)
-                t = horloge()
+            if not en_pause and not retenus and not any(x.occupe_bientot(t) for x in actives):
+                for calme in (menage and menage.passer, vue):
+                    if calme:
+                        await calme(min(x.prochain for x in actives) - t)
+                        t = horloge()
             prochain = min((x.prochain for x in possibles if x not in retenus), default=t + REGARD_PAUSE)
             sommeil = min([prochain - t, VERIF_SESSION if arret is None else PAUSE_MAX_ARRET] + [0.5] * bool(retenus))
             if pause is not None:
@@ -1153,9 +1157,11 @@ def ecrire_etat(etat, fichier=None):
         pass
 
 
-def battement_etat(modules, debut, horloge=time.time, fichier=None, tous_les=3, compteur=None, rates=None, du_jour=None):
+def battement_etat(modules, debut, horloge=time.time, fichier=None, tous_les=3, compteur=None, rates=None, du_jour=None,
+                   vue=None):
     """Fonction appelee a chaque tour de l'ordonnanceur : met a jour captures/bot_etat.json (au plus toutes les 3 s)
-    et l'historique des sessions (pieces et rubis gagnes) ; du_jour : bilan de la journee (bilan.py, 30/12)."""
+    et l'historique des sessions (pieces et rubis gagnes) ; du_jour : bilan de la journee (bilan.py, 30/12) ;
+    vue : page « Mes chateaux » (chateaux_direct.py)."""
     dernier, connus = [float("-inf")], {}
 
     def lire(e, nom):
@@ -1184,6 +1190,8 @@ def battement_etat(modules, debut, horloge=time.time, fichier=None, tous_les=3, 
         if t - dernier[0] < tous_les:
             return
         dernier[0] = t
+        if vue is not None:
+            vue.sauver(next((lire(e, "cantos_vus") for e in entrees if hasattr(e.module, "cantos_vus") and not e.arrete), None))
         pieces = next((getattr(e.module.partage, "pieces", None) for e in entrees if getattr(e.module, "partage", None)), None)
         partage = next((e.module.partage for e in entrees if getattr(e.module, "partage", None) is not None), None)
         try:
@@ -1398,7 +1406,7 @@ async def principal(args):
     debut = time.time()
     fin_voulue = debut + args.duree if args.duree else None
     eveille = None
-    compteur = du_jour = None
+    compteur = du_jour = vue = None
     coupures = []                                    # heures des coupures suivies d'une relance
     pause_avant = None                               # attaques et soutiens a la main de la connexion precedente (PauseJoueur)
     anciennes = []                                   # modules de la connexion precedente (leurs compteurs continuent)
@@ -1425,7 +1433,7 @@ async def principal(args):
         async def une_connexion(a_lancer):
             """Une connexion au compte et les modules jusqu'a la fin -> None (fin : on s'arrete) ou le diagnostic d'une coupure
             de la connexion internet a relancer."""
-            nonlocal compteur, du_jour, anciennes, relancer, pause_avant
+            nonlocal compteur, du_jour, vue, anciennes, relancer, pause_avant
             veilleur = None
             entrees = []
             # 29/12 : a l'arret, Chrome oublie le compte ; apres une coupure, il le garde (le bot revient sur le meme)
@@ -1451,10 +1459,13 @@ async def principal(args):
                     if compteur is None:                      # une seule session, meme apres une relance
                         pseudo = str(tours.lire_config().get("pseudo") or "")
                         compteur = sessions.Compteur(debut, pseudo)
+                        vue = chateaux_direct.Vue(pseudo)
                         du_jour = bilan.Compteur(pseudo, os.path.join(tours.DOSSIER_CAPTURES, bilan.NOM), lambda: bilan.lire_soldats(tours.FICHIER_ITEMS))
                     if isinstance(getattr(jeu, "ecouteurs", None), list):
                         jeu.ecouteurs.append(compteur.ecouter)     # pieces et rubis du compte a chaque changement (gcu)
                         jeu.ecouteurs.append(du_jour.ecouter)      # attaques, butin et pertes de la journee
+                        jeu.ecouteurs.append(vue.ecouter)          # chateaux et armees en route (page « Mes chateaux »)
+                        vue.apprendre(chateaux_direct.lire_noms(getattr(jeu, "liste_chateaux", None)))
                     try:
                         await jeu.envoyer("gcu", {})              # valeurs du compte (apres une coupure : gains pendant la coupure)
                     except Exception:
@@ -1473,7 +1484,7 @@ async def principal(args):
                     entrees = await demarrer(jeu, a_lancer, args, sortie, lire_async)
                     if anciennes:
                         reprendre_compteurs(anciennes, entrees)
-                    battre = battement_etat(modules, debut, compteur=compteur, rates=rates, du_jour=du_jour)
+                    battre = battement_etat(modules, debut, compteur=compteur, rates=rates, du_jour=du_jour, vue=vue)
                     if entrees:
                         entrees[0].module.partage.signe_de_vie = lambda: battre(entrees)   # aussi pendant un long passage
                     pause = None
@@ -1504,7 +1515,8 @@ async def principal(args):
                             return None
                     raison = await ordonnancer(entrees, vivante=vivante, duree_max=reste, max_attaques=args.max_attaques,
                                                sortie=sortie, arret=arret, battement=battre, pause=pause,
-                                               menage=MenagePage(jeu) if hasattr(jeu, "nav") else None)
+                                               menage=MenagePage(jeu) if hasattr(jeu, "nav") else None,
+                                               vue=(lambda calme: vue.passer(jeu, calme)) if vue is not None else None)
                     if raison != "plus_de_module" or arret() or await vivante():
                         return None
                     coupee = "SESSION COUPEE : plus aucun module en marche et la connexion au jeu est fermee."
