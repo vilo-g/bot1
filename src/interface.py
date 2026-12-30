@@ -38,6 +38,7 @@ import serveurs     # noqa: E402
 import maj          # noqa: E402
 import achats       # noqa: E402
 import sessions     # noqa: E402
+import bilan        # noqa: E402
 import recrutement  # noqa: E402
 import materiaux    # noqa: E402
 import defense      # noqa: E402
@@ -59,7 +60,7 @@ NOMS_UNITES = {215: "Vierge à bouclier", 2069: "Guerrier à arc court relique",
                10: "Horreur mortelle vétéran", 9: "Horreur démoniaque vétéran", 545: "Gardien écaille-lige",
                556: "Tireur de la dure écaille", 523: "Archer ailé de verre", 484: "Pisteuse esseulée", 277: "Loup féroce",
                753: "Tueur de démons"}     # noms avec accents pour la page
-VERSION = "2026-12-29-deconnexion"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
+VERSION = "2026-12-30-bilan"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
 ETAT_PERIME = 30            # secondes : sans nouvelle du bot depuis plus longtemps, on le considere arrete
 JOURNAUX = {"bot": lambda: bot.FICHIER_CONSOLE, "tours": lambda: tours.FICHIER_JOURNAL,
             "forteresses": lambda: forteresses.FICHIER_JOURNAL}
@@ -1783,6 +1784,7 @@ def tout_etat():
                        for w in achats.ENGINS],
             "seuil_min": achats.SEUIL_MIN, "pieces_max": achats.PIECES_MAX, "part_budget": achats.PART_BUDGET,
             "pseudo": tout.get("pseudo"), "bot": etat_bot(), "sessions": sessions.pour_interface(etat_perime=ETAT_PERIME),
+            "bilan": bilan.resume(os.path.join(tours.DOSSIER_CAPTURES, bilan.NOM), str(tout.get("pseudo") or "")),
             "modules": [{"nom": m.LANCEUR_NOM, "priorite": getattr(m, "LANCEUR_PRIORITE", bot.PRIORITE_DEFAUT),
                          "incompatibles": list(getattr(m, "LANCEUR_INCOMPATIBLES", ()))} for m in bot.a_choisir()],
             "royaumes": {str(k): v for k, v in tours.ROYAUMES.items()}, "soldat_tours": tours.ID_SOLDAT,

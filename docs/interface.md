@@ -14,11 +14,25 @@ coupe pas le bot.
 | Forteresses | commandants, réservation des commandants communs (secondes, maximum), royaumes (sables, glacier, feu) et pour chacun : mode, côtés, présélections ou case par case, cheval, vagues à remplir, distance maximale, ou **distance par direction** (02/12 : 4 quarts autour du château, arcs à faire glisser sur un dessin avec les forteresses déjà lues, taux de réussite par quart) |
 | Îles | (29/12) objectif de points, puis **attaques** (clic sur un fort : le bot choisit, attaque réglée case par case, ou pas d'attaque ; commandants, distance, pertes au plus), **soldats et renforts** (château de départ, soldats à garder), **château et cargos** (préparer ou non, niveau) et **passe-temps** ; voir `docs/module-iles.md` |
 | Bérimond | (22/12) **entrer dans l'événement** (camp de départ), puis trois parties avec un interrupteur chacune : **camp** (au choix, **par nombre et niveau** : tentes normales et premium, autres bâtiments, agrandir ; ou **avec mon dessin** : fenêtre « Camp fictif » où l'on pose les bâtiments comme dans le jeu, à la case près, avec « Ranger au mieux » qui emboîte tout pour regrouper la place libre ; passe-temps, **total de rubis** calculé pendant la saisie), **recharge** (château de départ, soldats, soldats pain du départ choisis dans une fenêtre, seuil, passe-temps, rachat des engins en pièces), **attaques** (début de l'événement en haut ou en bas jusqu'à 700 soldats, auxiliaires ; objectif : toujours les mêmes tours, ou « Rubis, puis un nombre de points » avec deux armées ; commandants ; par armée : remplissage automatique, **case par case** (grille comme dans le jeu : clic sur une case pour choisir l'engin ou le soldat et sa quantité, copier une vague, ajouter, retirer, cour) ou présélections du jeu, vagues, soldats, engins, cheval). En haut : le camp vu par le bot et ce qu'il fait en ce moment. Le total de rubis affiché est envoyé avec les réglages : si le camp a changé entre-temps et que le vrai prix est plus haut, rien n'est enregistré et le nouveau total s'affiche. Voir `docs/module-berimond.md` |
+| Bilan | (30/12) ce que le bot a fait **aujourd'hui, hier ou en 7 jours** : attaques (dont perdues), pièces et rubis gagnés et dépensés, soldats perdus, temps de travail, butin des attaques, attaques par cible (voir plus bas) |
 | Journal | (26/12) un bouton par module, **Tout** et **Problèmes** (erreurs, refus, coupures, modules arrêtés) ; filtre par mot, suivi automatique. Les pauses « tu joues » sont montrées dans chaque module (27/12). Toutes les lignes `[DEFENSE]` sont en bleu clair (04/12) |
 
 Le journal (attaques en or, erreurs en rouge, réservation / priorité en bleu ; étiquettes `TOURS` / `FORT`) est dans la
 page **Journal**. En haut à droite : l'état du bot (**Arrêté**, **Connexion**, **Travaille**, **Pause** quand tu joues dans
 la fenêtre du jeu : heure de reprise prévue, le délai choisi après ton dernier clic).
+
+## Bilan (30/12)
+
+Le programme `src/bilan.py` écoute les messages du jeu pendant que le bot tourne et garde 31 jours dans `captures/bilan.json`, un par pseudo.
+
+- **Attaques et cibles** : chaque départ (`cra` accepté), rangé selon le type de la cible.
+- **Soldats perdus** : soldats partis (vagues et cour) moins ceux qui reviennent (`cat`, trajet du retour, même commandant, même cible). Les
+  engins ne comptent pas. Les renforts gratuits du commandant ne sont pas vus : le rapport du jeu peut compter quelques soldats de plus.
+- **Butin** : ce que l'armée rapporte (`cat.A.G`). **Perdue** : le commandant a une défaite de plus au retour.
+- **Pièces et rubis** : hausses et baisses du compte (`gcu`), butin compris ; ce que tu fais toi-même dans le jeu pendant ce temps compte aussi.
+- Une armée partie avant une relance du bot est retrouvée à son retour. Changer de serveur du jeu met le fichier de côté, comme les autres.
+
+Le tableau de bord montre la journée en une ligne sous l'état du bot.
 
 ## Des textes courts (23/12)
 

@@ -66,7 +66,7 @@ PAR_ID = {s.id: s for s in LISTE}
 DEFAUT = PAR_ID[3]                    # France
 
 MARQUE = "serveur_donnees.json"       # serveur auquel appartiennent les fichiers ci-dessous
-FICHIERS = ("attaques_jour.json", "carte_*.json", "chateaux.json", "corbeaux_bonus.json", "effets.json", "etat_*.json",
+FICHIERS = ("attaques_jour.json", "bilan.json", "carte_*.json", "chateaux.json", "corbeaux_bonus.json", "effets.json", "etat_*.json",
             "khan_*.json", "recrutement.json")
 
 

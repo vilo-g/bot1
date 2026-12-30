@@ -1153,9 +1153,9 @@ def ecrire_etat(etat, fichier=None):
         pass
 
 
-def battement_etat(modules, debut, horloge=time.time, fichier=None, tous_les=3, compteur=None, rates=None):
+def battement_etat(modules, debut, horloge=time.time, fichier=None, tous_les=3, compteur=None, rates=None, du_jour=None):
     """Fonction appelee a chaque tour de l'ordonnanceur : met a jour captures/bot_etat.json (au plus toutes les 3 s)
-    et l'historique des sessions (pieces et rubis gagnes)."""
+    et l'historique des sessions (pieces et rubis gagnes) ; du_jour : bilan de la journee (bilan.py, 30/12)."""
     dernier, connus = [float("-inf")], {}
 
     def lire(e, nom):
@@ -1178,8 +1178,9 @@ def battement_etat(modules, debut, horloge=time.time, fichier=None, tous_les=3, 
     def battre(entrees):
         entrees_vues[0] = entrees
         t = horloge()
-        if compteur is not None:
-            compteur.sauver()
+        for c in (compteur, du_jour):
+            if c is not None:
+                c.sauver()
         if t - dernier[0] < tous_les:
             return
         dernier[0] = t
@@ -1397,7 +1398,7 @@ async def principal(args):
     debut = time.time()
     fin_voulue = debut + args.duree if args.duree else None
     eveille = None
-    compteur = None
+    compteur = du_jour = None
     coupures = []                                    # heures des coupures suivies d'une relance
     pause_avant = None                               # attaques et soutiens a la main de la connexion precedente (PauseJoueur)
     anciennes = []                                   # modules de la connexion precedente (leurs compteurs continuent)
@@ -1424,7 +1425,7 @@ async def principal(args):
         async def une_connexion(a_lancer):
             """Une connexion au compte et les modules jusqu'a la fin -> None (fin : on s'arrete) ou le diagnostic d'une coupure
             de la connexion internet a relancer."""
-            nonlocal compteur, anciennes, relancer, pause_avant
+            nonlocal compteur, du_jour, anciennes, relancer, pause_avant
             veilleur = None
             entrees = []
             # 29/12 : a l'arret, Chrome oublie le compte ; apres une coupure, il le garde (le bot revient sur le meme)
@@ -1445,11 +1446,15 @@ async def principal(args):
                                                            % duree(time.time() - jeu.dernier_message))
                     return ok
                 if not args.simulation:
+                    import bilan
                     import sessions
                     if compteur is None:                      # une seule session, meme apres une relance
-                        compteur = sessions.Compteur(debut, str(tours.lire_config().get("pseudo") or ""))
+                        pseudo = str(tours.lire_config().get("pseudo") or "")
+                        compteur = sessions.Compteur(debut, pseudo)
+                        du_jour = bilan.Compteur(pseudo, os.path.join(tours.DOSSIER_CAPTURES, bilan.NOM), lambda: bilan.lire_soldats(tours.FICHIER_ITEMS))
                     if isinstance(getattr(jeu, "ecouteurs", None), list):
                         jeu.ecouteurs.append(compteur.ecouter)     # pieces et rubis du compte a chaque changement (gcu)
+                        jeu.ecouteurs.append(du_jour.ecouter)      # attaques, butin et pertes de la journee
                     try:
                         await jeu.envoyer("gcu", {})              # valeurs du compte (apres une coupure : gains pendant la coupure)
                     except Exception:
@@ -1468,7 +1473,7 @@ async def principal(args):
                     entrees = await demarrer(jeu, a_lancer, args, sortie, lire_async)
                     if anciennes:
                         reprendre_compteurs(anciennes, entrees)
-                    battre = battement_etat(modules, debut, compteur=compteur, rates=rates)
+                    battre = battement_etat(modules, debut, compteur=compteur, rates=rates, du_jour=du_jour)
                     if entrees:
                         entrees[0].module.partage.signe_de_vie = lambda: battre(entrees)   # aussi pendant un long passage
                     pause = None
@@ -1623,6 +1628,7 @@ async def principal(args):
     finally:
         if compteur is not None:
             compteur.sauver(fin=True)
+            du_jour.sauver(fin=True)
             s = compteur.session
             sortie("SESSION : %s, +%s pieces, +%s rubis%s." % (
                 tours.duree(s["fin"] - s["debut"]), f"{s['pieces']:,}".replace(",", " "), s["rubis"],

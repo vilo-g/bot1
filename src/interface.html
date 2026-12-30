@@ -546,6 +546,13 @@ body.sans-defilement{overflow:hidden}
 .chiffre .par-royaume .quarts{padding-left:15px;font-size:11.5px;gap:4px 12px;flex-wrap:wrap;font-variant-numeric:tabular-nums}
 .chiffre .note-fort{display:block;margin-top:6px;font-size:11.5px;font-style:italic}
 @media (min-width:560px){ .chiffre.large{grid-column:span 2} }
+/* bilan (30/12) : une carte par compte, un segment pour la période */
+.tete-bilan{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}.tete-bilan h2{margin:0}
+.carte-bilan h3{margin:20px 0 10px;font-size:14px}.carte-bilan .chiffre small.attention{color:var(--orange)}
+.butin{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:6px 22px}
+.butin li{display:flex;justify-content:space-between;gap:12px;padding:5px 0;border-bottom:1px solid var(--line);color:var(--muted);font-size:13px}.butin b{color:var(--text);font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.bilan-jour{margin:12px 0 0;font-size:13px;color:var(--muted)}.bilan-jour:empty{display:none}.bilan-jour b{color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
+.bilan-jour button{all:unset;cursor:pointer;color:var(--accent);text-decoration:underline;text-underline-offset:3px;margin-left:8px}.bilan-jour button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 /* 04/12 : cases des modules compactes (nom + état), ce que fait le module en info-bulle */
 .choix-module{display:grid;grid-template-columns:repeat(auto-fill,minmax(205px,1fr));gap:8px}
 .choix-module label{cursor:pointer;display:flex;align-items:center;gap:10px;min-height:44px;padding:8px 12px;border:1px solid var(--line2);border-radius:calc(10px*var(--rk));background:var(--panel2);transition:border-color .15s,background .15s;user-select:none}
@@ -704,6 +711,7 @@ header{flex-wrap:wrap;gap:8px 12px;padding:12px 16px}header>div:first-child{flex
       <button data-page="recrutement"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.900 1.900 6.500 5.500"/><path d="M18.500 7v6M15.500 10h6"/></svg>Recrutement<span class="pastille" id="p-recrutement">-</span></button>
       <button data-page="materiaux"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/></svg>Matériaux<span class="pastille" id="p-materiaux">-</span></button>
       <div class="titre">Suivi</div>
+      <button data-page="bilan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20h16M7 16v-5M12 16V5M17 16V9"/></svg>Bilan</button>
       <button data-page="journal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h7M9 16h7"/></svg>Journal</button>
       <button data-page="khan-direct"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M12 8v5l3 2"/></svg>Khan en direct</button>
     </div>
@@ -732,6 +740,7 @@ header{flex-wrap:wrap;gap:8px 12px;padding:12px 16px}header>div:first-child{flex
           </div>
           <ul class="alertes" id="etat-alertes"></ul>
           <ul class="etat-modules" id="etat-modules"></ul>
+          <p class="bilan-jour" id="etat-bilan"></p>
           <div class="chiffres" id="chiffres"></div>
         </div>
         <div class="carte">
@@ -1113,6 +1122,9 @@ header{flex-wrap:wrap;gap:8px 12px;padding:12px 16px}header>div:first-child{flex
         <ul class="erreurs" id="rc-erreurs"></ul>
       </section>
 
+      <!-- ===================== BILAN -->
+      <section class="page" id="page-bilan"></section>
+
       <!-- ===================== JOURNAL -->
       <section class="page" id="page-journal">
         <div class="outils-journal">
@@ -1169,7 +1181,7 @@ function choixCotes(valeur, choisir){
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
 const nomCheval = c => (CHEVAL.find(x => x[0] === c) || ["", "?"])[1].toLowerCase();
-const VERSION = "2026-12-29-deconnexion";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2026-12-30-bilan";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
 const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null, berimond:null, iles:null};      // formulaires en cours
 const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false, berimond:false, iles:false};
@@ -1201,7 +1213,7 @@ const TITRES = {accueil:["Tableau de bord","Lance le bot et suis ce qu'il fait"]
   montee:["Tours lev max","Monte une tour au niveau voulu"], evenements:["Événements","Nomades, corbeaux de sang ou samouraïs"], khan:["Khan","Attaque le camp du Khan et défend ton château"],
   iles:["Îles","Attaque les forts et construit tes cargos"], berimond:["Bérimond","Construit ton camp et attaque les tours"], forteresses:["Forteresses","Attaque les forteresses les plus proches"], achats:["Achats","Dépense tes pièces en trop en engins"],
   defense:["Défense","Met tes soldats à l'abri quand on t'attaque"], transferts:["Transferts","Partage les ressources entre tes royaumes"], recrutement:["Recrutement","Remplit la caserne et l'atelier"],
-  materiaux:["Matériaux","Fabrique les matériaux des engins"], journal:["Journal","Ce que fait le bot, en direct"], "khan-direct":["Khan en direct","La défense de ton château, relue chaque minute"]};
+  materiaux:["Matériaux","Fabrique les matériaux des engins"], bilan:["Bilan","Ce que le bot a fait et rapporté"], journal:["Journal","Ce que fait le bot, en direct"], "khan-direct":["Khan en direct","La défense de ton château, relue chaque minute"]};
 /* 26/12 : petite fenêtre : le menu tient sur une ligne qui défile ; la page ouverte y reste visible */
 function bordsMenu(){ const m = $("#menu"), reste = m.scrollWidth - m.clientWidth, g = m.scrollLeft > 4, d = m.scrollLeft < reste - 4;
   m.dataset.suite = !matchMedia("(max-width:820px)").matches || reste < 5 ? "" : g && d ? "deux" : g ? "gauche" : "droite"; }
@@ -1220,6 +1232,7 @@ function aller(page){
   majFond(page);                                           // chaque module a son paysage
   if(page === "journal") rafraichirJournal(true);
   if(page === "khan-direct") dessinerKhanDirect();
+  if(page === "bilan" && serveur) dessinerBilan();
   if(page === "accueil" && serveur) dessinerModules();       // réglages changés dans une autre page : étiquettes à jour
   dessinerLancer();
 }
@@ -4954,7 +4967,7 @@ $("#maj-installer").addEventListener("click", installerMaj);
 
 async function majEtat(){
   const nBe = affichageBe.n;
-  try{ const d = await api("/api/etat"); serveur.bot = d.bot; serveur.config.lanceur = d.config.lanceur; serveur.sessions = d.sessions;
+  try{ const d = await api("/api/etat"); serveur.bot = d.bot; serveur.config.lanceur = d.config.lanceur; serveur.sessions = d.sessions; serveur.bilan = d.bilan;
     if(!sale.montee && JSON.stringify(d.config.montee) !== JSON.stringify(serveur.config.montee)){ serveur.config.montee = d.config.montee; etat.montee = etatMontee(d.config.montee); }
     if(JSON.stringify(d.config.evenements) !== JSON.stringify(serveur.config.evenements)){ serveur.config.evenements = d.config.evenements;
       if(!sale.evenements) for(const g of PARTIES_EV.evenements) remettrePartie(g, d.config.evenements);
@@ -4964,7 +4977,7 @@ async function majEtat(){
     if(nBe === affichageBe.n){ serveur.berimond = d.berimond; serveur.config.berimond = d.config.berimond; }     // réponse demandée avant ton enregistrement : dépassée
     if(vuBe() !== affichageBe.vu && !$("#page-berimond").contains(document.activeElement)){ if(!sale.berimond) etat.berimond = etatBerimond(serveur.config.berimond); dessinerBerimond(); }
     progresBerimond(); progresIles();
-    dessinerEtat(); dessinerSessions(); dessinerMontee(); progresEvenements(); dessinerKhanDirect(); }catch(e){}
+    dessinerEtat(); dessinerSessions(); dessinerBilan(); dessinerMontee(); progresEvenements(); dessinerKhanDirect(); }catch(e){}
 }
 function dureeTxt(s){ s = Math.max(0, Math.round(s)); const h = Math.floor(s/3600), m = Math.floor(s%3600/60);
   return h ? h + " h " + String(m).padStart(2,"0") + " min" : m ? m + " min" : s + " s"; }
@@ -4986,6 +4999,52 @@ function dessinerSessions(){
       }}, "✕"));
   }));
 }
+/* ------------------------------------------------------------------ bilan (30/12) : src/bilan.py ; le site donne la liste de tous les comptes du joueur */
+let comptesBilan = () => [{nom:"", bilan:serveur.bilan}];
+let periodeBilan = "jour", bilanVu = "";
+const PERIODES_BILAN = [["jour", "Aujourd'hui", "aujourd'hui"], ["hier", "Hier", "hier"], ["semaine", "7 jours", "ces 7 derniers jours"]];
+const NOMS_BUTIN = [["C1","Pièces"], ["C2","Rubis"], ["F","Nourriture"], ["W","Bois"], ["S","Pierre"], ["I","Fer"], ["C","Charbon"], ["O","Huile"], ["G","Verre"], ["HONEY","Miel"], ["MEAD","Hydromel"], ["BEEF","Bœuf"],
+  ["KT","Tablettes"], ["ST","Jetons de samouraïs"], ["A","Aigues-marines"], ["IAP","Points des îles"]];
+const NOMS_CIBLES = {tours:"Tours", forteresses:"Forteresses", nomades:"Nomades", samourais:"Samouraïs", corbeaux:"Corbeaux de sang", khan:"Khan", iles:"Îles", berimond:"Bérimond", autres:"Autres"};
+const bilanVide = b => !b || !b.attaques && !b.pieces && !b.pieces_depensees && !b.rubis && !b.rubis_depenses && !b.partis && !(b.secondes >= 60);
+function sommeBilans(l){
+  const r = {cibles:{}, butin:{}};
+  for(const b of l) for(const [k, v] of Object.entries(b)) if(typeof v === "object") for(const [n, x] of Object.entries(v)) r[k][n] = (r[k][n] || 0) + x; else r[k] = (r[k] || 0) + v;
+  return r;
+}
+/* la journée en une ligne : tableau de bord */
+function phraseBilan(b, nom){
+  if(bilanVide(b)) return [];
+  const l = [[b.attaques, b.attaques > 1 ? " attaques" : " attaque"], [b.pieces, " pièces gagnées", "+"], [b.soldats, b.soldats > 1 ? " soldats perdus" : " soldat perdu"]];
+  return ["Aujourd'hui : ", ...l.flatMap(([n, t, signe], k) => [k ? ", " : "", el("b",{}, (signe || "") + fmtN(n)), t]), el("button",{type:"button", "aria-label":"Voir le bilan" + (nom ? " : " + nom : ""), onclick:() => aller("bilan")}, "Voir le bilan")];
+}
+function carteBilan(titre, b){
+  const quand = PERIODES_BILAN.find(p => p[0] === periodeBilan)[2], tuile = (t, v, ...plus) => el("div",{class:"chiffre"}, el("small",{}, t), el("b",{}, v), ...plus);
+  const butin = b ? NOMS_BUTIN.filter(([k]) => b.butin[k]) : [], cibles = b ? Object.entries(b.cibles).sort((x, y) => y[1] - x[1]) : [];
+  return el("div",{class:"carte carte-bilan"}, titre ? el("h2",{}, titre) : null,
+    ...(bilanVide(b) ? [el("p",{class:"aide", style:"margin:0"}, "Rien " + quand + ".")] : [
+      el("div",{class:"chiffres", style:"margin-top:0"},
+        tuile("Attaques", fmtN(b.attaques), b.perdues ? el("small",{class:"attention"}, pl(b.perdues, "perdue")) : null),
+        tuile("Pièces gagnées", "+" + fmtN(b.pieces), el("small",{}, fmtN(b.pieces_depensees) + " dépensées")),
+        tuile("Rubis gagnés", "+" + fmtN(b.rubis), el("small",{}, fmtN(b.rubis_depenses) + (b.rubis_depenses > 1 ? " dépensés" : " dépensé"))),
+        tuile("Soldats perdus", fmtN(b.soldats), b.partis ? el("small",{}, "sur " + fmtN(b.partis) + " envoyés") : null),
+        tuile("Temps de travail", dureeTxt(b.secondes))),
+      ...(butin.length ? [el("h3",{}, "Butin des attaques"), el("ul",{class:"butin"}, butin.map(([k, t]) => el("li",{}, t, el("b",{}, fmtN(b.butin[k])))))] : []),
+      ...(cibles.length ? [el("h3",{}, "Attaques par cible"), el("ul",{class:"butin"}, cibles.map(([k, n]) => el("li",{}, NOMS_CIBLES[k] || NOMS_CIBLES.autres, el("b",{}, fmtN(n)))))] : [])]));
+}
+function dessinerBilan(){
+  const l = comptesBilan(), cle = JSON.stringify([periodeBilan, l]);
+  $("#etat-bilan").replaceChildren(...phraseBilan((serveur.bilan || {}).jour));
+  if(cle === bilanVu) return;                              // rien de neuf : les boutons gardent le focus
+  bilanVu = cle;
+  const zone = $("#page-bilan"), garder = zone.contains(document.activeElement);
+  zone.replaceChildren(el("div",{class:"carte"}, el("div",{class:"tete-bilan"}, el("h2",{}, l.length > 1 ? "Tes " + l.length + " comptes" : "Ton compte"),
+      el("div",{class:"segment", role:"group", "aria-label":"Période"}, PERIODES_BILAN.map(([k, t]) => el("button",{type:"button", class: k === periodeBilan ? "on" : "", "aria-pressed":String(k === periodeBilan), onclick:() => { periodeBilan = k; dessinerBilan(); }}, t)))),
+      el("p",{class:"aide", style:"margin:10px 0 0"}, "Ce que tu fais toi-même dans le jeu pendant que le bot tourne compte aussi pour les pièces et les rubis.")),
+    l.length > 1 ? carteBilan("Tous ensemble", sommeBilans(l.map(c => (c.bilan || {})[periodeBilan]).filter(Boolean))) : "",
+    ...l.map(c => carteBilan(c.nom, (c.bilan || {})[periodeBilan])));
+  if(garder) zone.querySelector(".segment .on").focus();
+}
 async function debut(){
   serveur = await api("/api/etat");
   if(serveur.version !== VERSION){
@@ -5002,7 +5061,7 @@ async function debut(){
   $("#l-duree").value = l.duree || ""; $("#l-ecran").checked = l.ecran_allume !== false; $("#l-relance").checked = l.relancer_coupure !== false; $("#l-pub").checked = l.bloqueur_pub !== false; $("#l-econome").checked = l.econome === true; $("#l-pause").checked = l.pause_joueur !== false;
   $("#l-pause-sec").value = l.pause_secondes || 60; $("#l-pause-sec").disabled = !$("#l-pause").checked;
   $("#l-limite").value = l.limite_attaques || "";
-  chargerFormulaires(); dessinerModules(); dessinerEtat(); dessinerCompte(); dessinerSessions();
+  chargerFormulaires(); dessinerModules(); dessinerEtat(); dessinerCompte(); dessinerSessions(); dessinerBilan();
   let page = "accueil"; try{ page = localStorage.getItem("gge-page") || "accueil"; }catch(e){}
   aller(TITRES[page] ? page : "accueil");
   rafraichirJournal(true);
