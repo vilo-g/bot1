@@ -46,6 +46,22 @@ Jamais de rubis. Le château des îles doit déjà être posé par le joueur : s
   raccourci si des passe-temps arrivent entre-temps.
 - Pas d'envoi pendant que la défense protège les châteaux du vert.
 
+## Soldats à l'hydromel (30/12)
+
+Case « Attaquer avec eux d'abord », dans Soldats et renforts. Il faut les attaques et les renforts.
+
+- **Le bailli** : la place pour l'hydromel aux îles (`gpa.MRMEAD`) est à 0 sans un héros de bailli qui en stocke (effet « capacité d'hydromel », 50 000 à
+  200 000 sur un héros relique). Le bot lit cette place, pas le nom du héros. À 0 : il le dit et continue avec les soldats pain.
+- **L'hydromel d'abord** : le bot remplit la réserve (`kgt`, `MEAD` seul dans l'envoi), puis envoie les soldats quand elle est arrivée. Les passe-temps
+  cochés pour les envois servent à chaque fois.
+- **Combien de soldats** : pas plus que la réserve ne peut en nourrir entre deux envois (2 d'hydromel par heure et par soldat). Les soldats pain complètent.
+- **Réserve renvoyée** sous le pourcentage choisi (20 % au départ), ou plus tôt si elle ne tient pas le trajet. Nourriture et hydromel partent l'un après
+  l'autre (un seul envoi à la fois) : quand il y a les deux sortes de soldats, le bot s'y prend deux trajets à l'avance.
+- **Qui l'envoie** : le château de départ, un autre château du vert, puis un autre monde. Chacun garde 10 % de sa place et 24 h de sa propre consommation.
+- **Plus personne pour en envoyer**, ou héros retiré : les soldats restent tant qu'il y a de l'hydromel, et rentrent au château de départ quand il en reste
+  moins de 3 h. Ils repartent quand un château peut les nourrir une journée.
+- **Attaques** : ces soldats remplissent les cases en premier. Un fort réglé case par case garde les soldats choisis par le joueur.
+
 ## Château et cargos
 
 - **Préparer** (case à cocher, une démolition ne s'annule pas) : démolit bûcherons, scierie, carrières, tailleur de pierre, fermes, moulin, ateliers,
@@ -73,5 +89,7 @@ la fin de la saison, et le module s'arrête. Sans objectif : cargos au maximum, 
 
 - Vu le 29/12 au soir : démolitions, décorations, grenier, agrandissements, cargos, renforts et ressources. Pas encore : une attaque, un déplacement.
 - Le **retour des soldats** vers le vert (`kut` avec `SKID` 4) : lu dans le code du jeu, jamais capturé. Refusé : le bot le dit et te laisse les ramener.
+- **L'hydromel aux îles** : l'envoi (`MEAD` vers le royaume 4, permis d'après le code du jeu), la place avec le héros, les soldats. Refusé : le bot le dit et
+  continue au pain.
 - Un fort coulé (10 victoires) puis revenu avec un autre niveau ; le changement de saison.
 - Une attaque d'un seul côté avec des renforts gratuits, une attaque payée en pièces, un passe-temps de 5 h ou 24 h sur un cargo.

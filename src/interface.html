@@ -1181,7 +1181,7 @@ function choixCotes(valeur, choisir){
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
 const nomCheval = c => (CHEVAL.find(x => x[0] === c) || ["", "?"])[1].toLowerCase();
-const VERSION = "2026-12-30-bilan";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2026-12-30-hydromel";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
 const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null, berimond:null, iles:null};      // formulaires en cours
 const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false, berimond:false, iles:false};
@@ -4457,14 +4457,16 @@ $("#be-enregistrer").addEventListener("click", async () => {
   }
 });
 /* ------------------------------------------------------------------ Iles (29/12) */
-function etatIles(c){ c = copie(c) || {}; const a = c.attaque || {}, r = c.recharge || {}, h = c.chateau || {}, p = c.passes || {};
+function etatIles(c){ c = copie(c) || {}; const a = c.attaque || {}, r = c.recharge || {}, h = c.chateau || {}, p = c.passes || {}, y = c.hydromel || {};
   return {objectif:c.objectif || "",
     attaque:{actif:a.actif !== false, commandants:cmdTexte(a.commandants), forts:a.forts || [9,8,7,14], manuel:a.manuel || [], distance:a.distance ?? 40,
       grilles:Object.fromEntries(Object.entries(a.grilles || {}).map(([t, g]) => [t, grilleIl(g)])), pertes_max:a.pertes_max ?? 40},
     recharge:{actif:r.actif !== false, depart:r.depart || "principal", soldats:r.soldats || [], garder:r.garder ?? 1500},
+    hydromel:{actif:y.actif === true, soldats:y.soldats || [], seuil:y.seuil ?? 20},
     chateau:{actif:h.actif !== false, preparer:h.preparer === true, niveau_max:h.niveau_max || 10, par_niveau:h.par_niveau !== false},
     passes:{codes:p.codes || [], envois:p.envois === true, preparation:p.preparation === true, cargos:p.cargos === true, cargos_niveau:p.cargos_niveau || 3}}; }
 const infoIl = () => (serveur && serveur.iles) || {};
+const hydroIl = () => { const s = etat.iles; return s.attaque.actif && s.recharge.actif && s.hydromel.actif; };
 const grilleIl = g => Object.assign(etatGrille(g), {cour:casesAtt((g || {}).cour, 8)});
 // clic sur un fort : le bot choisit l'attaque, le joueur la règle case par case, ou pas d'attaque
 function ouvrirFort(f){
@@ -4484,7 +4486,7 @@ function ouvrirFort(f){
     if(!main) return;
     const g = a.grilles[t] = a.grilles[t] || grilleIl();
     ouvrirAttaque("iles", g, {titre, places:(info.places || {})[t], secours:g.secours, cour:g.cour, engins:info.engins.map(e => ({id:e[0], nom:e[1], effet:e[2], image:e[3], centre:((serveur.cases || {}).beliers || []).includes(e[0]), max:e[4]})),
-      soldats:(serveur.unites_tours || []).filter(u => info.soldats.includes(u.id)).map(u => ({id:u.id, nom:u.nom, effet:u.type, image:u.image})), fini:refocus});
+      soldats:(serveur.unites_tours || []).filter(u => info.soldats.includes(u.id) || hydroIl() && info.hydromel.includes(u.id)).map(u => ({id:u.id, nom:u.nom, effet:u.type, image:u.image})), fini:refocus});
   };
   const choix = (on, nom, texte, action) => el("button",{type:"button", class:"choix-fort" + (on ? " on" : ""), "aria-pressed":String(on), onclick:action}, el("b",{}, nom), el("small",{}, texte));
   const fond = el("div",{class:"fond-modal", onclick:e => { if(e.target === fond) fermer(); }},
@@ -4540,6 +4542,20 @@ function dessinerIles(){
     ls.push(el("p",{class:"aide"}, "Le bot envoie tout seul les engins qu'il faut. Ils sont pris dans le château de départ, jamais achetés."));
     ls.push(el("p",{class:"aide"}, "Nourriture : envoyée sous 20 % du grenier de l'île, ou plus tôt si elle ne tient pas le trajet, assez pour le remplir. Si le château de départ en manque, un autre château du vert l'envoie."));
     ls.push(el("p",{class:"aide"}, "Un petit grenier nourrit peu de soldats. S'il peut être agrandi dans l'heure, le bot attend et envoie tout d'un coup. Sinon il en envoie moins."));
+    if(a.actif){
+      const y = s.hydromel;
+      ls.push(el("div",{class:"ligne haut"}, el("span",{}, "Soldats à l'hydromel"), el("div",{}, oui("il-hydro", y, "actif", "Attaquer avec eux d'abord"),
+        el("p",{class:"aide", style:"margin:8px 0 0"}, "Il faut sur l'île un bailli avec le héros qui stocke l'hydromel. Le bot le vérifie : sans lui, il continue avec les autres soldats."))));
+      if(y.actif){
+        ls.push(el("div",{class:"ligne haut"}, el("span",{}, "Lesquels"), choixSoldats({mode:"auto", soldats:y.soldats, vide_ok:true, max:info.soldats_max,
+          unites:(serveur.unites_tours || []).filter(u => info.hydromel.includes(u.id))}, M)));
+        ls.push(el("div",{class:"grille g2"}, champ("il-seuil", "Renvoyer de l'hydromel sous (% de la réserve)", y, "seuil", {type:"number", min:1, max:info.seuil_max})));
+        ls.push(el("p",{class:"aide"}, "L'hydromel part d'abord, les soldats quand il est arrivé. Il vient du château de départ, sinon d'un autre château du vert ou d'un autre monde. "
+          + (p.codes.length && p.envois ? "Les passe-temps cochés plus bas raccourcissent le trajet." : "Pour raccourcir le trajet, coche des passe-temps plus bas, pour les envois.")));
+        ls.push(el("p",{class:"aide"}, "Plus assez d'hydromel nulle part : quand il en reste moins de 3 h sur l'île, ces soldats rentrent au château de départ. Les autres soldats prennent la suite."));
+        if(a.manuel.some(t => a.forts.includes(t))) ls.push(el("p",{class:"aide"}, "Les forts que tu règles gardent leurs soldats : clique sur le fort pour y mettre ceux à l'hydromel."));
+      }
+    }
   }else if(a.actif) ls.push(el("p",{class:"aide", style:"color:var(--orange)"}, "Sans renforts, c'est à toi d'envoyer les soldats, les engins et la nourriture."));
   $("#il-soldats").replaceChildren(...ls);
 
@@ -4571,6 +4587,7 @@ function texteIles(p){
   if(p.attend) return ["pas de château sur les îles : pose-le dans le jeu"];
   const c = p.cargos || {}, niv = Object.entries(c.niveaux || {}).map(([n, q]) => q + " au niveau " + n).join(", ");
   return [pl(p.attaques, "attaque") + (p.aqua ? ", +" + fmtN(p.aqua) + " aigues-marines" : ""), p.soldats != null ? fmtN(p.soldats) + " soldats sur l'île" + (p.dehors ? " et " + fmtN(p.dehors) + " dehors" : "") : null,
+    p.hydromel ? (p.hydromel.place ? "hydromel : " + fmtN(p.hydromel.reste) + " sur " + fmtN(p.hydromel.place) + (p.hydromel.heures != null ? " (" + dureeTxt(p.hydromel.heures * 3600) + ")" : "") : "pas de place pour l'hydromel") : null,
     p.envoi > 0 ? "renfort dans " + dureeTxt(p.envoi) : null, p.ressources > 0 ? "ressources dans " + dureeTxt(p.ressources) : null,
     c.nb ? pl(c.nb, "cargo") + " (" + niv + ")" : null, p.travaux ? "travaux : " + p.travaux : p.chateau_fini ? "cargos terminés" : p.attente_chateau ? "château : " + p.attente_chateau : null,
     p.fin ? "fin de la saison dans " + (p.fin > 172800 ? Math.floor(p.fin / 86400) + " jours" : dureeTxt(p.fin)) : null].filter(Boolean);

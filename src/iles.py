@@ -6,6 +6,7 @@ Reglages (interface, page Iles) : rubrique "iles" de config.json
   {"attaque":  {"actif", "commandants": [n], "forts": [types d'ile], "manuel": [types regles case par case], "grilles": {type: grille de cases.py
                 + "cour": [[soldat, nombre]]}, "distance": cases, "pertes_max": %},
    "recharge": {"actif", "depart": chateau du vert, "soldats": [ids, le prefere d'abord], "garder": soldats sur l'ile},
+   "hydromel": {"actif", "soldats": [ids], "seuil": % de la reserve sous lequel de l'hydromel est renvoye},
    "chateau":  {"actif", "preparer": bool, "niveau_max": 1 a 10},
    "passes":   {"codes": ["MS1"... "MS7"], "envois": bool, "preparation": bool, "cargos": bool, "cargos_niveau": n},
    "objectif": points (0 : aucun)}
@@ -18,6 +19,8 @@ Choix du joueur (29/12) :
   - chateau prepare comme lui : batiments inutiles demolis, grenier monte, agrandissements, rangement, puis cargos partout ;
   - objectif atteint : tout s'arrete, et les soldats rentrent si la nourriture ne suffit pas ; sinon les cargos montent au maximum, puis
     seulement les forts.
+Choix du joueur (30/12), soldats a l'hydromel : la place pour l'hydromel (MRMEAD) vient du heros du bailli de l'ile, 0 sans lui. L'hydromel part
+d'abord, les soldats une fois qu'il est arrive ; ils servent avant les soldats pain, qui completent. Plus d'hydromel nulle part : ils rentrent au vert.
 Jamais de rubis : fin gratuite, passe-temps et ressources seulement.
 
 Messages du jeu (capture du 29/12, details dans docs/protocole.md) :
@@ -67,7 +70,13 @@ PASSES, NOMS_PASSES = montee.PASSES, montee.NOMS_PASSES
 PASSES_PERMIS = tuple(PASSES)
 PASSES_ENVOI = tuple(c for c in PASSES if c in transferts.PASSES)      # le jeu ne propose pas 5 h et 24 h pour un envoi (1 h 36)
 GROS_PASSES = ("MS7", "MS6")   # 24 h, 5 h : seulement s'ils servent en entier
-SOLDATS = berimond.SOLDATS_PAIN                # ils mangent du pain : le bot n'envoie pas d'hydromel ni de boeuf aux iles
+SOLDATS = berimond.SOLDATS_PAIN                # ils mangent du pain
+HYDROMEL = tuple(w for w in tours.IDS_UNITES_TOURS if berimond.REGIMES.get(w, ("", 0))[0] == "MEAD")      # seulement si le joueur l'a active
+A_HYDROMEL = frozenset(tours.deplier(HYDROMEL))         # tous leurs niveaux
+BOIT = 2                       # hydromel par soldat et par heure (items.json : meadSupply)
+SEUIL_HYDROMEL_MAX = 80        # %
+RETOUR_HYDROMEL = 3            # h : plus personne ne peut en envoyer et il en reste moins que ca : ces soldats rentrent
+REPRISE_HYDROMEL = 24          # h : apres une penurie, ils repartent quand un chateau peut les nourrir une journee
 ENGINS = tuple(w for w in cases.ENGINS_TOURS if w != 256)
 NB_SOLDATS_MAX = 6
 GARDER_MAX, POINTS_MAX = 100000, 100000000
@@ -110,6 +119,7 @@ ESSAIS_PAR_PASSAGE = 3         # forts regardes au plus par passage (une attaque
 DEFAITES_MAX = 3
 ETAPES_CHATEAU = 10
 MARGE_FIN = 600                # s : un cargo doit etre fini au moins 10 min avant la fin de la saison
+NOMS_MONDES = {1: "les sables", 2: "le glacier", 3: "les pics du feu"}
 FICHIER_ETAT = os.path.join(tours.DOSSIER_CAPTURES, "etat_iles.json")
 
 entier, fmt = berimond.entier, berimond.fmt
@@ -130,9 +140,18 @@ def automatiques(a):
     return [t for t in a["forts"] if t not in (a.get("manuel") or [])]
 
 
-def grille_valide(g):
-    return cases.valide(g, SOLDATS, ENGINS) and isinstance(g.get("cour", []), list) and len(g.get("cour", [])) <= combat.CASES_COUR and all(
-        isinstance(p, list) and len(p) == 2 and p[0] in SOLDATS and entier(p[1]) is not None and 0 <= p[1] <= cases.NOMBRE_MAX for p in g.get("cour", []))
+def hydromel_actif(c):
+    """Les soldats a l'hydromel ont besoin des envois du bot : seulement avec les attaques et les renforts."""
+    return bool((c.get("hydromel") or {}).get("actif") and c["attaque"]["actif"] and c["recharge"]["actif"])
+
+
+def soldats_permis(c):
+    return SOLDATS + HYDROMEL if hydromel_actif(c) else SOLDATS
+
+
+def grille_valide(g, permis=SOLDATS):
+    return cases.valide(g, permis, ENGINS) and isinstance(g.get("cour", []), list) and len(g.get("cour", [])) <= combat.CASES_COUR and all(
+        isinstance(p, list) and len(p) == 2 and p[0] in permis and entier(p[1]) is not None and 0 <= p[1] <= cases.NOMBRE_MAX for p in g.get("cour", []))
 
 
 def grilles(a):
@@ -147,7 +166,9 @@ def config_valide(c):
             return False
         if a["actif"] and not (tours.commandants_valides(a["commandants"]) and _liste(a["forts"], FORTS, len(FORTS))
                                and 1 <= entier(a["distance"]) <= DISTANCE_MAX and 1 <= entier(a["pertes_max"]) <= 100
-                               and all(grille_valide(g) for g in grilles(a).values())):
+                               and all(grille_valide(g, soldats_permis(c)) for g in grilles(a).values())):
+            return False
+        if hydromel_actif(c) and not (_liste(c["hydromel"]["soldats"], HYDROMEL, NB_SOLDATS_MAX) and 1 <= entier(c["hydromel"]["seuil"]) <= SEUIL_HYDROMEL_MAX):
             return False
         # tout est regle case par case : les soldats sont ceux des grilles
         if (r["actif"] or a["actif"]) and not _liste(r["soldats"], SOLDATS, NB_SOLDATS_MAX) and (r["soldats"] or not a["actif"] or automatiques(a)):
@@ -172,6 +193,9 @@ def resume_config(c):
         l.append("attaques : non")
     l.append("renforts : garder %s soldats sur l'ile (%s), avec les engins qu'il faut" % (
         fmt(r["garder"]), ", ".join(tours.nom_unite(w) for w in r["soldats"]) or "ceux des attaques reglees") if r["actif"] else "renforts : non")
+    if hydromel_actif(c):
+        l.append("hydromel : %s d'abord, si le bailli de l'ile peut en stocker ; reserve remplie sous %d %%" % (
+            ", ".join(tours.nom_unite(w) for w in c["hydromel"]["soldats"]), c["hydromel"]["seuil"]))
     l.append("chateau : %scargos jusqu'au niveau %d, %s"
              % ("demolir les batiments inutiles, agrandir, ranger, puis " if h["preparer"] else "", h["niveau_max"],
                 "tous au niveau 1, puis tous au niveau 2, etc." if h.get("par_niveau", True) else "un seul a la fois jusqu'au bout")
@@ -454,6 +478,14 @@ class ModuleIles:
         self.fin_envoi = self.fin_ressources = 0
         self.ressources_pressees = False     # l'envoi de ressources en route merite des passe-temps (bois et pierre des travaux)
         self.pause_presser = self.pause_recharge = self.pause_ressources = self.pause_engins = 0
+        # soldats a l'hydromel
+        self.hydro = cfg.get("hydromel") if hydromel_actif(cfg) else None
+        self.hydro_attendu = 0               # hydromel qu'il faut sur l'ile avant d'envoyer les soldats
+        self.hydro_sec = self.hydro_refuse = self.hydro_retour = False      # plus personne ne peut en envoyer ; le jeu refuse ; ils rentrent
+        self.envoi_hydro, self.envoi_pain = 0, None      # soldats en route vers l'ile (None : pas connu, bot relance)
+        self.ressources_hydromel = False     # l'envoi de ressources en route est de l'hydromel
+        self.pause_hydro = self.pause_retour = 0
+        self.nourriture_avant = False        # la nourriture ne tiendrait pas jusqu'apres un envoi d'hydromel : elle part d'abord
         self.besoin = None                   # (bois, pierre) voulus au chateau pour la preparation ; mini : le prochain achat
         # chateau
         self.prochain_chateau, self.gratuit, self.refus, self.refus_places = 0, berimond.GRATUITS[0], {}, set()
@@ -579,6 +611,11 @@ class ModuleIles:
         t = self.horloge()
         rs = lambda cle: next((e.get("RS") or 0 for e in d.get(cle) or [] if isinstance(e, dict) and e.get("KID") == KID), 0)   # noqa: E731
         self.fin_envoi, self.fin_ressources = t + rs("UT") if rs("UT") else 0, t + rs("RT") if rs("RT") else 0
+        if not self.fin_envoi:
+            self.envoi_hydro = self.envoi_pain = 0
+        g = next((e.get("G") for e in d.get("RT") or [] if isinstance(e, dict) and e.get("KID") == KID), None)
+        if isinstance(g, list) or not self.fin_ressources:
+            self.ressources_hydromel = any(isinstance(x, list) and x and x[0] == "MEAD" for x in g or [])
         krs = next((e.get("KRS") for e in d.get("UL") or [] if isinstance(e, dict) and e.get("KID") == KID), None)
         if isinstance(krs, (int, float)) and krs > 0:
             if self.fin is not None and t + krs > self.fin + 86400:       # nouvelle saison
@@ -597,7 +634,7 @@ class ModuleIles:
             for x in (k.get("AI") or []) if isinstance(k, dict) else []:
                 if isinstance(x, dict) and entier(x.get("AID")) is not None:
                     piles = lambda cle: combat.inventaire_depuis_adi([p for p in x.get(cle) or [] if isinstance(p, list) and len(p) == 2])   # noqa: B023,E731
-                    stocks[x["AID"]] = dict(x, soldats=piles("AC"), dehors=piles("TU"))
+                    stocks[x["AID"]] = dict(x, royaume=k.get("KID"), soldats=piles("AC"), dehors=piles("TU"))
         if not stocks:
             self._dire("dcl", "le jeu n'a pas donne l'etat des chateaux ; nouvel essai bientot.")
             self.etat_rate += 1
@@ -656,7 +693,7 @@ class ModuleIles:
         n = lambda v: float(v) if isinstance(v, (int, float)) else 0.0        # noqa: E731
         mange = n(g.get("DFC")) / 10 * n(g.get("FCR", 100)) / 100
         if self.cfg["recharge"]["actif"] and self.fin_envoi > self.horloge() and not self.fini and not objectif:
-            mange = max(mange, self._a_garder() * self._mange())
+            mange = max(mange, (self._a_garder() if not self.hydro or self.envoi_pain is None else self._la(False) + self.envoi_pain) * self._mange())
         net = mange - n(g.get("DF")) / 10
         return (n(self._ici().get("F")) / net, net) if net > 0 else (None, 0)
 
@@ -666,8 +703,9 @@ class ModuleIles:
         produit (en dessous, il est en penurie : 0)."""
         g, n = c.get("gpa") or {}, lambda v: float(v) if isinstance(v, (int, float)) else 0.0
         garde = GARDER_PART * n(g.get("MR" + cle))
-        if cle == "F":
-            garde = max(garde, PENURIE * (n(g.get("DFC")) / 10 * n(g.get("FCR", 100)) / 100 - n(g.get("DF")) / 10))
+        if cle in ("F", "MEAD"):
+            gagne, mange, taux = ("DF", "DFC", "FCR") if cle == "F" else ("DMEAD", "DMEADC", "MEADCR")
+            garde = max(garde, PENURIE * (n(g.get(mange)) / 10 * n(g.get(taux, 100)) / 100 - n(g.get(gagne)) / 10))
         return max(0, int(n(c.get(cle)) - garde))
 
     def _mange(self):
@@ -679,7 +717,151 @@ class ModuleIles:
         voulu, g = self.cfg["recharge"]["garder"], self._ici().get("gpa") or {}
         if not isinstance(g.get("MRF"), (int, float)) or not g["MRF"]:
             return voulu
-        return min(voulu, int((g["MRF"] * PART_NOURRIE / (TRAJET / 3600) + float(g.get("DF") or 0) / 10) / self._mange()))
+        pain = (g["MRF"] * PART_NOURRIE / (TRAJET / 3600) + float(g.get("DF") or 0) / 10) / self._mange()
+        if not self.hydro:
+            return min(voulu, int(pain))
+        if not self._hydromel_possible():
+            return min(voulu, int(pain) + (0 if self.hydro_retour else self._la(True)))
+        return min(voulu, self._hydro_maxi() + int(pain / 2))      # un seul envoi de ressources a la fois, pour la nourriture ou pour l'hydromel
+
+    # ---------------------------------------------------------------- soldats a l'hydromel
+    def _la(self, hydro):
+        """Soldats choisis sur l'ile ou en attaque : ceux a l'hydromel, ou les autres."""
+        ici = self._ici()
+        return sum(ici["soldats"].get(w, 0) + ici["dehors"].get(w, 0) for w in tours.deplier(self.cfg["soldats"]) if (w in A_HYDROMEL) == hydro)
+
+    def _utilisables(self):
+        return [w for w in tours.deplier(self.cfg["soldats"]) if not (self.hydro_retour and w in A_HYDROMEL)]
+
+    def _hydromel(self):
+        """-> (place sur l'ile, reserve, heures devant elle ou None, baisse par heure)"""
+        ici, n = self._ici(), lambda v: float(v) if isinstance(v, (int, float)) else 0.0       # noqa: E731
+        g = ici.get("gpa") or {}
+        boit = n(g.get("DMEADC")) / 10 * n(g.get("MEADCR", 100)) / 100
+        if self.envoi_hydro:
+            boit = max(boit, (self._la(True) + self.envoi_hydro) * BOIT)
+        net, reste = boit - n(g.get("DMEAD")) / 10, n(ici.get("MEAD"))
+        return n(g.get("MRMEAD")), reste, reste / net if net > 0 else None, max(0, net)
+
+    def _hydromel_possible(self):
+        return bool(self.hydro and self._hydromel()[0] and not (self.hydro_sec or self.hydro_refuse or self.hydro_retour))
+
+    def _hydro_maxi(self):
+        """Soldats a l'hydromel qu'on peut avoir sur l'ile : ceux qui existent, sans depasser ce que la reserve peut nourrir entre deux envois."""
+        chez = self._source()["soldats"] if self._source() else {}
+        return min(self._la(True) + sum(q for w, q in chez.items() if w in self._choisis_hydro()), int(self._hydromel()[0] * PART_NOURRIE / 2 / (TRAJET / 3600) / BOIT))
+
+    def _choisis_hydro(self):
+        return [w for w in tours.deplier(self.cfg["soldats"]) if w in A_HYDROMEL]
+
+    def _donneurs_hydromel(self):
+        """[(ce qu'il peut envoyer, chateau, nom)] : celui de depart, les autres du vert, puis les autres mondes. Un monde attaque attend."""
+        bloques = getattr(self.partage, "royaumes_bloques", None) or ()
+        noms = {v["id"]: v["nom"] for v in self.verts}
+        rang = {v["id"]: i for i, v in enumerate(self.verts)}
+        l = [(rang.get(i, len(rang) + (s.get("royaume") or 0)), i, s) for i, s in self.stocks.items()
+             if (i in rang or s.get("royaume") in (1, 2, 3)) and s.get("royaume") not in bloques]
+        return [(self._disponible(s, "MEAD"), s, noms.get(i) or NOMS_MONDES[s["royaume"]]) for _, i, s in sorted(l, key=lambda x: x[:2])]
+
+    async def _ramener(self, soldats):
+        """Soldats de l'ile vers le chateau de depart -> reponse du jeu."""
+        rep = None
+        for cid in (self.source["id"], -1):               # au vert, il faut dire quel chateau
+            rep = await self._demander("kut", {"SCID": self.ile["id"], "SKID": KID, "TKID": 0, "CID": cid, "A": soldats}, delai=15)
+            if rep and rep[1] == 0:
+                break
+        return rep
+
+    async def _rentrer_hydromel(self, heures):
+        t, ici = self.horloge(), self._ici()
+        soldats = [[w, q] for w, q in ici["soldats"].items() if q > 0 and w in A_HYDROMEL]
+        if not soldats or t < self.pause_retour or not self.source:
+            return
+        self.pause_retour = t + 300
+        nb, reste = sum(q for _, q in soldats), "il en reste pour %s" % duree(heures * 3600)
+        if self.simulation:
+            self.pause_retour = t + 3600
+            return self._noter("[SIMULATION] RETOUR : %s soldats hydromel, %s." % (fmt(nb), reste))
+        rep = await self._ramener(soldats)
+        if not rep or rep[1] != 0:
+            return self._dire("retour", "ATTENTION : le jeu refuse le retour des soldats hydromel (%s) ; nouvel essai toutes les 5 min. Ramene-les toi-meme avant "
+                              "la penurie." % self._code(rep))
+        self._dire("retour", None)
+        for w, _ in soldats:
+            ici["soldats"][w] = 0
+        self._noter("RETOUR : %s soldats hydromel rentrent au chateau de depart, plus assez d'hydromel (%s)." % (fmt(nb), reste))
+
+    async def _ravitailler_hydromel(self):
+        """Reserve d'hydromel de l'ile : remplie avant l'arrivee des soldats, puis sous le seuil du joueur. Plus personne pour en envoyer : ils rentrent."""
+        t = self.horloge()
+        if not self.hydro or self.lu_etat == float("-inf"):
+            return
+        place, reste, heures, net = self._hydromel()
+        la, trajet = self._la(True), TRAJET / 3600
+        self._dire("bailli", None if place else "ATTENTION : aucune place pour l'hydromel sur l'ile. Mets-y le bailli avec le heros qui stocke l'hydromel. "
+                   "En attendant, le bot continue avec les autres soldats.")
+        court = heures is not None and heures < self._heures_avance()
+        voulu = bool(place) and bool((la or self.envoi_hydro) and (reste < place * self.hydro["seuil"] / 100 or court) or reste < self.hydro_attendu)
+        besoin = math.ceil(max(0, place - max(0, reste - net * trajet)) / ARRIVE)
+        mini = min(besoin, max(NOURRITURE_MINI * place, net * trajet * MARGE_TRAJET))      # jamais de petit envoi : un seul trajet a la fois
+        donneurs = self._donneurs_hydromel()
+        dispo, source, nom = next((d for d in donneurs if d[0] >= besoin), None) or max(donneurs, key=lambda d: d[0], default=(0, None, ""))
+        if self.hydro_sec:
+            mini = min(besoin, max(mini, REPRISE_HYDROMEL * BOIT * self.cfg["recharge"]["garder"]))
+        en_route = self.ressources_hydromel and self.fin_ressources > t
+        if source is not None and place and dispo >= mini:
+            self.hydro_sec = False
+        elif voulu and not en_route and donneurs:         # aucun donneur : tous les mondes sont attaques, on attend
+            self.hydro_sec = True
+        self._dire("hydromel", "plus assez d'hydromel dans tes chateaux : les soldats hydromel ne partent plus%s." % (
+            ", et ceux de l'ile rentreront quand il restera moins de %d h" % RETOUR_HYDROMEL if la else "") if self.hydro_sec else None)
+        self.hydro_retour = bool(la and not en_route and heures is not None and heures < RETOUR_HYDROMEL and (self.hydro_sec or self.hydro_refuse or not place))
+        if self.hydro_retour:
+            return await self._rentrer_hydromel(heures)
+        if not voulu or self.hydro_sec or source is None or t < self.pause_hydro or self.fin_ressources > t:
+            return
+        if self._trop_tard():
+            return self._dire("envoi-hydromel", "plus d'envoi d'hydromel : il arriverait apres la fin de la saison.")
+        # un seul envoi a la fois : la nourriture doit tenir pendant celui-ci et le suivant
+        pain, g = self._heures_nourriture()[0], self._ici().get("gpa") or {}
+        if pain is not None and pain < self._heures_avance() and (heures is None or pain < heures):
+            plein = float(self._ici().get("F") or 0) >= (1 - NOURRITURE_MINI) * float(g.get("MRF") or 0)
+            if not (plein and la):                        # grenier plein et trop de soldats pain : pas de soldats a l'hydromel en plus
+                self.nourriture_avant = True
+                return
+        q, self.pause_hydro = min(besoin, dispo), t + 300
+        texte = "%s hydromel%s" % (fmt(q), "" if source["AID"] == self.source["id"] else " depuis : %s" % nom)
+        if self.simulation:
+            self.pause_hydro = t + 3600
+            return self._noter("[SIMULATION] RESSOURCES : %s." % texte)
+        rep = await self._demander("kgt", {"SCID": source["AID"], "SKID": source["royaume"], "TKID": KID, "G": [["MEAD", q]]}, delai=15)
+        d = self._json(rep)
+        self.hydro_refuse = d is None
+        if d is None:
+            return self._dire("envoi-hydromel", "envoi d'hydromel refuse par le jeu (%s) : %s ; nouvel essai toutes les 5 min, avec les autres soldats en attendant."
+                              % (self._code(rep), texte))
+        self._dire("envoi-hydromel", None)
+        self._noter_envois(d)
+        self.fin_ressources, self.ressources_hydromel, self.ressources_pressees = self.fin_ressources or self.horloge() + TRAJET, True, False
+        source["MEAD"] = float(source.get("MEAD") or 0) - q
+        self._noter("RESSOURCES : %s ; %s." % (texte, await self._presser("2", self.fin_ressources)))
+
+    def _heures_avance(self):
+        """Heures de reserve en dessous desquelles un envoi part : un trajet, ou deux si nourriture et hydromel doivent partir l'un apres l'autre
+        (pas avec les passe-temps d'un trajet entier : l'envoi arrive tout de suite)."""
+        deux = self._la(True) and self._la(False) and not (self._codes_envoi() and self._reste_apres(TRAJET, self._codes_envoi()) <= 0)
+        return TRAJET / 3600 * MARGE_TRAJET * (2 if deux else 1)
+
+    async def _envoyer_ressources(self):
+        """Un seul envoi de ressources a la fois : l'hydromel d'abord, sauf si la nourriture manque plus tot."""
+        ordre, self.nourriture_avant = [self._ravitailler_hydromel, self._ravitailler], False
+        if self.hydro and self.ile and self.stocks:
+            pain, hydro = self._heures_nourriture()[0], self._hydromel()[2]
+            if self._la(True) and pain is not None and pain < self._heures_avance() and (hydro is None or pain < hydro):
+                self.nourriture_avant = True
+                ordre.reverse()
+        for f in ordre:
+            await f()
 
     def _attend_grenier(self):
         """Le grenier des iles va etre agrandi dans l'heure : les soldats attendent, pour partir tous en un seul envoi."""
@@ -810,11 +992,13 @@ class ModuleIles:
         if not r["actif"] or t < self.pause_recharge or self.fin_envoi > t or not self._source() or self.lu_etat == float("-inf"):
             return
         ici, chez = self._ici(), self._source()["soldats"]
-        choisis = tours.deplier(self.cfg["soldats"])
+        choisis = self._utilisables()
         total = sum(ici["soldats"].get(w, 0) + ici["dehors"].get(w, 0) for w in choisis)
         engins = self._engins_a_envoyer(ici, chez) if t >= self.pause_engins else {}
         presse = any(q and u for q, u in engins.values())
-        garder, voulus = self._a_garder(), r["garder"]
+        garder, voulus, possible = self._a_garder(), r["garder"], self._hydromel_possible()
+        if not possible:
+            self.hydro_attendu = 0
         soldats = total < garder * SEUIL_RECHARGE or self.manque and total < garder
         if garder < voulus and total < garder and self._attend_grenier():
             return self._dire("recharge", "renforts en attente : le grenier des iles grandit d'abord, puis les %s soldats partent ensemble." % fmt(voulus))
@@ -826,20 +1010,34 @@ class ModuleIles:
             return self._dire("recharge", "renforts en attente : la defense protege tes chateaux du vert.")
         if self._trop_tard(TRAJET):
             return self._dire("recharge", "plus de renforts : la saison finit bientot.")
+        voulu, envoi, permis = max(1, garder - total), [], {False: 10 ** 9, True: 0}
+        if possible:                                      # l'hydromel d'abord : ces soldats partent quand il est sur l'ile
+            la = self._la(True)
+            permis[True] = min(voulu, max(0, self._hydro_maxi() - la), sum(q for w, q in chez.items() if w in A_HYDROMEL and w in choisis))
+            if permis[True]:
+                place, reste, _, _ = self._hydromel()
+                besoin = min(0.95 * place, max(place * self.hydro["seuil"] / 100, (la + permis[True]) * BOIT * TRAJET / 3600 * MARGE_TRAJET))
+                if reste < besoin:
+                    self.hydro_attendu = besoin
+                    return self._dire("recharge", "renforts en attente : l'hydromel arrive d'abord sur l'ile, puis les soldats partent.")
+            permis[False] = voulu - permis[True]
+        self.hydro_attendu = 0
         self.pause_recharge = t + 300
         await self._lire_places()
-        voulu, envoi = max(1, garder - total), []
+        if self.hydro:
+            choisis = sorted(choisis, key=lambda w: w not in A_HYDROMEL)
         exacts = [(x, n) for w, n in self._soldats_exacts().items() for x in tours.deplier([w])[:1]]
         exacts = [(w, n - ici["soldats"].get(w, 0) - ici["dehors"].get(w, 0)) for w, n in exacts]
         for w, n in exacts + [(w, voulu) for w in choisis]:       # d'abord ceux des attaques reglees, puis le prefere
             deja = next((p for p in envoi if p[0] == w), None)
-            q = min(voulu, n, chez.get(w, 0) - (deja[1] if deja else 0))
+            q = min(voulu, n, chez.get(w, 0) - (deja[1] if deja else 0), permis[w in A_HYDROMEL])
             if q > 0:
                 if deja:
                     deja[1] += q
                 else:
                     envoi.append([w, q])
                 voulu -= q
+                permis[w in A_HYDROMEL] -= q
         engins = {w: q for w, (q, _) in engins.items() if q > 0}
         if not envoi:                                     # le jeu veut au moins un soldat avec les engins
             return self._dire("recharge", "renforts impossibles : plus aucun des soldats choisis dans le chateau de depart.")
@@ -859,6 +1057,8 @@ class ModuleIles:
         self._dire("recharge", None)
         self._noter_envois(d)
         self.fin_envoi = self.fin_envoi or self.horloge() + TRAJET
+        self.envoi_hydro = sum(q for w, q in envoi if w in A_HYDROMEL)
+        self.envoi_pain = sum(q for _, q in envoi) - self.envoi_hydro
         self.manque = None
         self._noter("RENFORTS : %s ; %s." % (texte, await self._presser("1", self.fin_envoi)))
 
@@ -879,7 +1079,7 @@ class ModuleIles:
             else "Des soldats peuvent deserter : agrandis le grenier ou ramene des soldats.") if trop and self.cfg["recharge"]["actif"] else None)
         voulus, mini, faim = {}, {}, self.cfg["recharge"]["actif"] and heures is not None and (reste < NOURRITURE_MINI * grenier
                                                                                               or heures < trajet * MARGE_TRAJET and not presse)
-        if self.cfg["recharge"]["actif"] and heures is not None and (faim or self.besoin):
+        if self.cfg["recharge"]["actif"] and heures is not None and (faim or self.besoin or self.nourriture_avant):
             voulus["F"], mini["F"] = grenier, 0
         if self.besoin:
             for cle, maxi, i in (("W", "MRW", 0), ("S", "MRS", 1)):
@@ -933,7 +1133,7 @@ class ModuleIles:
             return self._dire("ressources", "envoi de ressources refuse par le jeu (%s) : %s ; nouvel essai dans 5 min." % (self._code(rep), texte))
         self._noter_envois(d)
         self.fin_ressources = self.fin_ressources or self.horloge() + TRAJET
-        self.pause_ressources = 0
+        self.pause_ressources, self.ressources_hydromel = 0, False
         for k, q in g.items():
             source[k] = float(source.get(k) or 0) - q
         # passe-temps : pour le bois et la pierre des travaux ; pour la nourriture, seulement si elle manquerait avant l'arrivee
@@ -944,7 +1144,7 @@ class ModuleIles:
     def _ressources_urgentes(self):
         heures, _ = self._heures_nourriture()
         depuis = (self.horloge() - self.lu_etat) / 3600 if self.lu_etat > float("-inf") else 0
-        return self.ressources_pressees or heures is not None and heures - depuis < (self.fin_ressources - self.horloge()) / 3600
+        return self.ressources_pressees or self.ressources_hydromel or heures is not None and heures - depuis < (self.fin_ressources - self.horloge()) / 3600
 
     # ---------------------------------------------------------------- le chateau
     async def _ouvrir(self):
@@ -1301,7 +1501,7 @@ class ModuleIles:
             return 60
         if t < self.pause_attaques:
             return self.pause_attaques - t
-        if self.lu_etat > float("-inf") and not any(q for w, q in self._ici()["soldats"].items() if w in tours.deplier(self.cfg["soldats"])):
+        if self.lu_etat > float("-inf") and not any(q for w, q in self._ici()["soldats"].items() if w in self._utilisables()):
             self.libere = t + PAUSE_REFUS                 # repris des que des soldats arrivent ou reviennent
             if not self.en_route and not any(v > t for v in self.rentrent.values()):       # sinon : ils sont juste en voyage
                 self.manque = "plus de soldats choisis sur l'ile"
@@ -1362,7 +1562,8 @@ class ModuleIles:
         vagues_max, sans_bonus = self.cfg["vagues_base"] + int(b[auto.VAGUES]), pos in self.sans_bonus
         cour, marge = 0 if pos in self.sans_cour else cour, self.marges.get(f["type"], auto.MARGE)
         renforts = pos not in self.sans_renforts
-        ordre = sorted((w for w in tours.deplier(self.cfg["soldats"]) if w in self.tables["unites"]), key=lambda w: -self.tables["unites"][w]["attaque"])
+        ordre = sorted((w for w in self._utilisables() if w in self.tables["unites"]),
+                       key=lambda w: (bool(self.hydro) and w not in A_HYDROMEL, -self.tables["unites"][w]["attaque"]))      # l'hydromel d'abord
         g, raison = self.grilles.get(f["type"]), None
         if g is not None:
             attaque, raison = self._attaque_reglee(g, fort, b, presents, vagues_max, sans_bonus, cour)
@@ -1398,6 +1599,8 @@ class ModuleIles:
         fort = FORTS[f["type"]]
         cmds = tours.positions_commandants(adi)
         presents = combat.inventaire_depuis_adi((adi.get("gui") or {}).get("I") or [])
+        if self.hydro_retour:                             # ils rentrent au vert
+            presents = {w: q for w, q in presents.items() if w not in A_HYDROMEL}
         libres = [p for p in libres if p <= len(cmds)]
         if not libres:
             self.absents |= set(self.cfg["commandants"]) - set(range(1, len(cmds) + 1))
@@ -1603,16 +1806,12 @@ class ModuleIles:
             return max(2, min(60, max(dehors + [self.fin_envoi]) - t + 2))
         if not await self._lire_etat():
             return 30
-        heures, _ = self._heures_nourriture(True)
+        heures = min((h for h in (self._heures_nourriture(True)[0], self._hydromel()[2]) if h is not None), default=None)
         soldats = [[w, q] for w, q in self._ici()["soldats"].items() if q > 0]
         reste = (self.fin - t) / 3600 if self.fin else 0
         fin = "Module arrete."
         if heures is not None and heures < reste and any(w in self.tables["unites"] for w, _ in soldats) and self.source and not self.simulation:
-            demande, rep = {"SCID": self.ile["id"], "SKID": KID, "TKID": 0, "A": soldats}, None
-            for cid in (self.source["id"], -1):           # au vert, il faut dire quel chateau
-                rep = await self._demander("kut", dict(demande, CID=cid), delai=15)
-                if rep and rep[1] == 0:
-                    break
+            rep = await self._ramener(soldats)
             if rep and rep[1] == 0:
                 fin = "Nourriture pour %d h seulement : les soldats rentrent au chateau de depart. Module arrete." % heures
             else:
@@ -1632,12 +1831,14 @@ class ModuleIles:
         t = self.horloge()
         s = self._ici() if self.ile and self.stocks else {}
         choisis = tours.deplier(self.cfg["soldats"])
-        return {"attend": self.ile is None, "attaques": self.nb_attaques, "points": self.points, "points_gagnes": self.points_gagnes, "aqua": self.aqua_gagnee,
+        place, reste, heures, _ = self._hydromel() if s and self.hydro else (None, 0, None, 0)
+        return {"hydromel": None if place is None else {"place": int(place), "reste": int(reste), "heures": heures if self._la(True) else None},
+                "attend": self.ile is None, "attaques": self.nb_attaques, "points": self.points, "points_gagnes": self.points_gagnes, "aqua": self.aqua_gagnee,
                 "pertes": self.pertes, "soldats": sum(s["soldats"].get(w, 0) for w in choisis) if s else None,
                 "dehors": sum(s["dehors"].get(w, 0) for w in choisis) if s else 0, "cargos": self.cargos, "travaux": self.travaux,
                 "attente_chateau": self.attente_chateau, "chateau_fini": self.chateau_fini, "fin": max(0, self.fin - t) if self.fin else None,
                 "envoi": max(0, self.fin_envoi - t), "ressources": max(0, self.fin_ressources - t), "objectif": self.cfg.get("objectif") or None,
-                "pause": self.attaques_arretees or next((self.dits[k] for k in ("ile", "soldats", "recharge", "faim", "ressources") if k in self.dits), None)
+                "pause": self.attaques_arretees or next((self.dits[k] for k in ("ile", "soldats", "bailli", "retour", "envoi-hydromel", "hydromel", "recharge", "faim", "ressources") if k in self.dits), None)
                 or ("en attente : %s." % self.manque if self.manque else None)}
 
     async def cycle(self):
@@ -1662,7 +1863,7 @@ class ModuleIles:
         if self.cfg["chateau"]["actif"] and self.horloge() >= self.prochain_chateau and not self._arret_demande():
             await self._construire()
         if not self._arret_demande():
-            await self._ravitailler()
+            await self._envoyer_ressources()
         t = self.horloge()
         prochains = [attente, self.lu_etat + LIRE_ETAT - t, 60] + [f - t for f in (self.fin_envoi, self.fin_ressources) if f > t]
         if self.cfg["chateau"]["actif"]:
@@ -1703,6 +1904,8 @@ def config_module(tout):
                                                                          for w in cases.soldats_de(g) + [w for w, _ in g.get("cour", [])]]))
     else:
         cfg["soldats"] = list(cfg["recharge"]["soldats"])
+    if hydromel_actif(cfg):
+        cfg["soldats"] = list(dict.fromkeys(cfg["hydromel"]["soldats"] + cfg["soldats"]))
     ct = tout.get("tours") if isinstance(tout.get("tours"), dict) else {}
     cfg["vagues_base"] = ct.get("vagues_base", tours.NB_VAGUES_BASE)
     return cfg
