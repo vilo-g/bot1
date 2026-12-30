@@ -550,18 +550,26 @@ class ErreurCalibrage(T.ErreurCDP):
 
 JS_COOKIES = r"""(() => {
   const vu = e => !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
-  const non = [document.getElementById('didomi-notice-disagree-button')].concat(Array.from(document.querySelectorAll('button')).filter(
-    e => /^(tout refuser|refuser( tout)?|reject( all)?|decline( all)?)$/i.test((e.innerText || '').trim()))).find(vu);
+  const non = ['didomi-notice-disagree-button', 'btn-toggle-disagree'].map(i => document.getElementById(i)).concat(Array.from(document.querySelectorAll('button')).filter(
+    e => !/radio/.test(e.className) && /^(tout refuser|refuser( tout)?|reject( all)?|decline( all)?)$/i.test((e.innerText || '').trim()))).find(vu);
   if (non) { non.click(); return 'refuse'; }
   return vu(document.getElementById('didomi-notice-agree-button')) ? 'ouverte' : null;
 })()"""
+JS_COOKIES_PLUS = """(() => { const b = document.getElementById('didomi-notice-learn-more-button');
+  if (!b || !b.getClientRects().length) return false; b.click(); return true; })()"""
 
 
 async def refuser_cookies(nav, page, sortie=print):
     """23/12 : sur un Chrome neuf, la fenetre des cookies cache tout le jeu : aucun clic n'arrive aux champs, le bot ne pouvait pas
     se connecter tant que personne n'y repondait. Il clique sur « Refuser », jamais sur « Accepter » : sans bouton « Refuser », il
-    ne clique plus nulle part et attend que le joueur reponde. -> True si la fenetre etait la."""
+    ne clique plus nulle part et attend que le joueur reponde. -> True si la fenetre etait la.
+    30/12 : au Royaume-Uni, « Refuser tout » est derriere « En savoir plus »."""
     r = await ev(nav, page, None, JS_COOKIES)
+    if r == "ouverte" and await ev(nav, page, None, JS_COOKIES_PLUS):
+        fin = time.time() + 8
+        while r == "ouverte" and time.time() < fin:
+            await asyncio.sleep(0.5)
+            r = await ev(nav, page, None, JS_COOKIES)
     if r == "ouverte":
         sortie("ATTENTION : une fenetre de cookies cache le jeu : reponds-y dans la fenetre Chrome du bot (j'attends).")
         fin = time.time() + ATTENTE_COOKIES
