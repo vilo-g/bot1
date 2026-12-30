@@ -89,6 +89,11 @@ RECONNEXIONS_RATEES_MAX = 3             # 10/12 : relance qui echoue alors qu'in
 ATTENTE_RECONNEXION = 30                # secondes avant ce nouvel essai
 PAUSE_ATTENTE = 2                       # s entre deux tests d'internet pendant la coupure
 
+# 30/12 : la page du jeu prenait de plus en plus de memoire (serveur : 1,3 -> 2,1 Go en 8 h), presque toute vide : Chrome la garde pour lui.
+MENAGE = 20 * 60                        # s entre deux demandes a Chrome de la rendre (le jeu reste ouvert et connecte)
+MENAGE_CALME = 2.0                      # s sans rien a faire devant soi : la page s'arrete une fraction de seconde
+MENAGE_DELAI = 15                       # s laissees a Chrome pour repondre
+
 JOURS_JOURNAL = 7                       # 26/12 : jours gardes dans les journaux (captures/journal_*.txt)
 DATE_JOURNAL = re.compile(rb"\d{4}-\d\d-\d\d$")
 _jour_console = [None]                  # jour de la derniere ligne ecrite
@@ -677,12 +682,35 @@ def _pause_en_panne(pause, ex, sortie):
     return None
 
 
+class MenagePage:
+    """30/12 : demande de temps en temps a Chrome de rendre la memoire que la page du jeu n'utilise plus. Rien n'est envoye au jeu.
+    Jamais bloquant : si Chrome refuse, le bot marche comme avant."""
+
+    def __init__(self, jeu, horloge=time.time):
+        self.jeu, self.horloge = jeu, horloge
+        self.prochain = horloge() + MENAGE
+        self.faits = 0
+
+    async def passer(self, calme):
+        """calme : secondes avant la prochaine chose a faire, tous modules confondus."""
+        if calme < MENAGE_CALME or self.horloge() < self.prochain:
+            return
+        self.prochain = self.horloge() + MENAGE
+        try:
+            await self.jeu.nav.call("HeapProfiler.collectGarbage", {}, self.jeu.session, timeout=MENAGE_DELAI)
+            self.faits += 1
+        except tours.T.ConnexionChromePerdue:
+            raise
+        except (tours.T.ErreurCDP, asyncio.TimeoutError):
+            pass
+
+
 async def ordonnancer(entrees, horloge=time.time, dormir=asyncio.sleep, vivante=None, duree_max=None, max_attaques=None,
-                      sortie=print, arret=None, battement=None, pause=None):
+                      sortie=print, arret=None, battement=None, pause=None, menage=None):
     """Fait tourner les modules chacun a son tour jusqu'a Ctrl+C, la duree demandee, le nombre d'attaques demande,
     ou l'arret de tous les modules. Un module qui s'arrete (plus de soldat, refus du serveur...) n'arrete pas les autres.
     pause (PauseJoueur, 04/12) : quand le joueur joue dans la fenetre du jeu, seuls le Khan et un module qui reprend la main
-    (defense : attaque apparue au dernier moment) passent.
+    (defense : attaque apparue au dernier moment) passent. menage (MenagePage) : fait seulement quand aucun module n'a rien a faire.
     Renvoie la raison de la fin : "arret", "duree", "max_attaques" ou "plus_de_module" (connexion coupee : ArretModule
     "SESSION COUPEE ...")."""
     fin = horloge() + duree_max if duree_max else None
@@ -743,6 +771,9 @@ async def ordonnancer(entrees, horloge=time.time, dormir=asyncio.sleep, vivante=
         retenus = [x for x in prets if retenu(x)]
         prets = [x for x in prets if x not in retenus]
         if not prets:
+            if menage is not None and not en_pause and not retenus and not any(x.occupe_bientot(t) for x in actives):
+                await menage.passer(min(x.prochain for x in actives) - t)
+                t = horloge()
             prochain = min((x.prochain for x in possibles if x not in retenus), default=t + REGARD_PAUSE)
             sommeil = min([prochain - t, VERIF_SESSION if arret is None else PAUSE_MAX_ARRET] + [0.5] * bool(retenus))
             if pause is not None:
@@ -1467,7 +1498,8 @@ async def principal(args):
                             sortie("Duree demandee atteinte : arret et deconnexion du compte.")
                             return None
                     raison = await ordonnancer(entrees, vivante=vivante, duree_max=reste, max_attaques=args.max_attaques,
-                                               sortie=sortie, arret=arret, battement=battre, pause=pause)
+                                               sortie=sortie, arret=arret, battement=battre, pause=pause,
+                                               menage=MenagePage(jeu) if hasattr(jeu, "nav") else None)
                     if raison != "plus_de_module" or arret() or await vivante():
                         return None
                     coupee = "SESSION COUPEE : plus aucun module en marche et la connexion au jeu est fermee."
