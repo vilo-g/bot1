@@ -390,6 +390,9 @@ Console : `feu, atelier de siege : en attente, rien n'est demande au jeu : Morti
 - **Avant chaque fabrication**, le bot compare le coût de la recette avec les ressources du château et le stock du compte, que le jeu
   renvoie après chaque dépense. Il manque quelque chose, ou un stock n'est pas connu : la fabrication n'est pas lancée.
 - Une case sans assez de ressources est sautée, **les autres cases continuent** à tour de rôle.
+- (30/12) La case qui **attend depuis le plus longtemps** passe la première : une case sautée ne perd pas son tour. Cet ordre est
+  gardé (`captures/etat_materiaux.json`) : après un arrêt ou une coupure, le bot continue la liste au lieu de repartir de la
+  1re case. Même règle pour les types du module recrutement (`captures/recrutement.json`). Code : `src/ordre.py`.
 - **Aucune case possible** : dans la raffinerie et l'outilleur, le bot choisit un autre matériau du même bâtiment dont toutes les
   ressources sont là : celui que le compte a le moins (fabrications en cours comptées), avec le manuel (court ou long) des cases.
   Tes cases repassent en premier dès qu'elles sont possibles. Un bâtiment sans aucune case remplie n'est jamais utilisé.

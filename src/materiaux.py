@@ -13,6 +13,7 @@ de role dans les emplacements libres, au plus haut niveau de manuel debloque.
 ressources est sautee, les autres continuent. Si AUCUNE case n'a ses ressources, le bot choisit un autre materiau du meme batiment
 (raffinerie, outilleur) dont toutes les ressources sont la : celui dont le compte a le moins, avec le manuel des cases ; sauf si
 ce qui manque est en chemin (module transferts) et arrive avant que le batiment n'ait plus rien a faire : la place attend.
+30/12 : la case qui attend depuis le plus longtemps passe la premiere, et cet ordre est garde apres un arret (ordre.py).
 Le module annonce aussi au module transferts ce que ses cases vont depenser (besoins).
 
 Messages du jeu (captures du 08/11 et 13/11) :
@@ -36,10 +37,12 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import tours   # noqa: E402
+from ordre import Ordre  # noqa: E402
 from tours import ArretModule, duree  # noqa: E402
 
 T = tours.T
 RUBRIQUE = "materiaux"
+FICHIER_ETAT = os.path.join(tours.DOSSIER_CAPTURES, "etat_materiaux.json")     # ordre d'attente des cases (ordre.py)
 PARTIES = {"raffinerie": 1, "outilleur": 2, "dragon": 3}           # partie -> craftingQueueId
 NOMS_PARTIES = {"raffinerie": "raffinerie", "outilleur": "outilleur", "dragon": "butin du dragon"}
 CASES = 6
@@ -187,11 +190,24 @@ def resume_config(cfg):
     return lignes
 
 
+def noms_cases(cases):
+    return ["%d:%s" % (c["groupe"], c["manuel"]) for c in cases]
+
+
+def lire_ordre(fichier):
+    try:
+        with open(fichier, encoding="utf-8") as f:
+            return Ordre(json.load(f).get("ordre"))
+    except (OSError, ValueError, AttributeError, TypeError):
+        return Ordre()
+
+
 class ModuleMateriaux:
     DUREE_ETAPE = 6              # 27/12 : s (un batiment) ; pas commence si une forteresse s'ouvre avant (Partage.depart_bientot)
     NOM_MODULE = "MATERIAUX"
 
-    def __init__(self, jeu, cfg, recettes, prix=None, partage=None, sortie=print, horloge=time.time, simulation=False):
+    def __init__(self, jeu, cfg, recettes, prix=None, partage=None, sortie=print, horloge=time.time, simulation=False,
+                 fichier=None):
         self.jeu, self.cfg, self.recettes, self.prix = jeu, cfg, recettes, prix or {}
         self.sortie, self.horloge, self.simulation = sortie, horloge, simulation
         self.partage = partage or tours.Partage()
@@ -199,7 +215,8 @@ class ModuleMateriaux:
         self.simules = {}                       # simulation : ce qui aurait ete depense a ce passage
         self.faits = []
         self.debloquees = set()
-        self.tour = {}                          # partie -> rang de la prochaine case
+        self.fichier = fichier                  # FICHIER_ETAT, ou None (simulation, essais) : rien n'est garde
+        self.ordre = lire_ordre(fichier)        # partie -> ordre d'attente des cases
         self.bloquees = {}                      # recette refusee par le jeu -> pas de nouvel essai avant
         self.refus = {}                         # partie ou le jeu refuse plusieurs recettes -> pas de nouvel essai avant
         self.achat_refuse = {}                  # partie -> pas de nouvel achat avant
@@ -276,11 +293,10 @@ class ModuleMateriaux:
         return self.bloquees.get(rid, 0) > self.horloge()
 
     def _choisir(self, p, cases, b):
-        """Prochaine fabrication possible TOUT DE SUITE : les cases du joueur a tour de role ; si aucune n'a ses ressources, un autre
+        """Prochaine fabrication possible TOUT DE SUITE : la case du joueur qui attend depuis le plus longtemps ; si aucune n'a ses ressources, un autre
         materiau du meme batiment. -> ((recette, nom, rang de la case ou None), {nom de la case: ce qui manque})."""
         sans, aid = {}, b.get("AID")
-        for i in range(len(cases)):
-            rang = (self.tour.get(p, 0) + i) % len(cases)
+        for rang in self.ordre.rangs(p, noms_cases(cases)):
             case = cases[rang]
             rid, nom = self.recette(case["groupe"], case["manuel"]), "%s (%s)" % (nom_mat(case["groupe"]), case["manuel"])
             if rid is None:
@@ -341,7 +357,7 @@ class ModuleMateriaux:
 
     async def besoins(self):
         """Pour le module transferts (23/12) : ce que les prochaines fabrications choisies depenseront dans leur chateau.
-        -> [{"nom", "royaume", "chateau", "fins": voir lignes(), "suite": [({ressource: cout}, duree), ...] dans l'ordre des cases}] ;
+        -> [{"nom", "royaume", "chateau", "fins": voir lignes(), "suite": [({ressource: cout}, duree), ...] dans l'ordre d'attente}] ;
         None si le jeu n'a pas repondu. Une case qui manque d'une monnaie du compte n'y est pas : un envoi n'y changerait rien."""
         batiments = await self._batiments()
         if batiments is None:
@@ -352,8 +368,8 @@ class ModuleMateriaux:
             if not cases or lire_file(b) is None or b.get("S") in PAS_FONCTIONNEL or self.refus.get(p, 0) > self.horloge():
                 continue
             suite = []
-            for i in range(len(cases)):
-                case = cases[(self.tour.get(p, 0) + i) % len(cases)]
+            for rang in self.ordre.rangs(p, noms_cases(cases)):
+                case = cases[rang]
                 rid = self.recette(case["groupe"], case["manuel"])
                 if rid is None or self._bloquee(rid):
                     continue
@@ -450,6 +466,17 @@ class ModuleMateriaux:
             self.sortie("ACHAT %s : emplacement(s) payant(s) %s, pour 7 jours." % (NOMS_PARTIES[p], ", ".join(achetes)))
         return b
 
+    def _sauver_etat(self):
+        if not self.fichier:
+            return
+        try:
+            os.makedirs(os.path.dirname(self.fichier), exist_ok=True)
+            with open(self.fichier + ".tmp", "w", encoding="utf-8") as f:
+                json.dump({"ordre": self.ordre.files}, f)
+            os.replace(self.fichier + ".tmp", self.fichier)
+        except OSError:                                     # jamais bloquant : au pire, l'ordre repart de la 1re case
+            pass
+
     async def _remplir(self, p, b, etat, cases):
         """Emplacements libres d'un batiment. Rien n'est demande au jeu sans que toutes les ressources soient la."""
         lances, libres, aid, auto = [], etat["libres"], b.get("AID"), False
@@ -488,7 +515,8 @@ class ModuleMateriaux:
             if rang is None:
                 auto = True
             else:
-                self.tour[p] = rang + 1
+                self.ordre.lancee(p, noms_cases(cases), rang)
+                self._sauver_etat()
         if lances:
             self.sortie("MATERIAUX %s : %s." % (NOMS_PARTIES[p], ", ".join("%d x %s" % (lances.count(x), x) for x in dict.fromkeys(lances))))
         # une ligne quand la situation change (pas a chaque passage parce que les stocks bougent)
@@ -551,4 +579,4 @@ def lanceur_ressources(cfg, sortie=print):
 
 async def lanceur_demarrer(jeu, cfg, ressources, args, partage, sortie=print, lire=None):
     return ModuleMateriaux(jeu, cfg, ressources["recettes"], ressources.get("prix"), partage=partage, sortie=sortie,
-                           simulation=args.simulation)
+                           simulation=args.simulation, fichier=None if args.simulation else FICHIER_ETAT)

@@ -15,6 +15,7 @@ Regles (demande du 13/11) :
   - 23/12 : RIEN n'est lance sans avoir verifie avant (emplacement libre, niveau debloque, batiment, stock pour un emplacement
     COMPLET) : aucune demande refusee par le jeu. Un engin sans assez de composants attend, les autres engins choisis continuent
     a tour de role ; un seul engin choisi : le bot attend le stock ;
+  - 30/12 : le type qui attend depuis le plus longtemps passe le premier, et cet ordre est garde apres un arret (ordre.py) ;
   - les composants sont communs a tout le compte : un emplacement par chateau, dans l'ordre vert, glacier, sables, feu (puis les
     avant-postes), et on recommence au vert tant qu'il y a du stock et de la place ;
   - une fois la caserne remplie, il demande toujours l'aide de l'alliance (pas pour l'atelier : l'aide n'existe que pour les
@@ -50,6 +51,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import materiaux   # noqa: E402
 import tours   # noqa: E402
+from ordre import Ordre  # noqa: E402
 from tours import ArretModule, AVANT_POSTES, ROYAUMES, avant_postes, duree, noter_chateaux  # noqa: E402
 
 T = tours.T
@@ -310,6 +312,10 @@ def lire_memoire(fichier):
         return {}
 
 
+def cle_ordre(cid, lieu):
+    return "%s:%d" % (cid, lieu)
+
+
 def reglage(cfg, kid):
     r = (cfg.get("reglages") or {}).get(str(kid))
     return r if isinstance(r, dict) else {}
@@ -411,7 +417,7 @@ class ModuleRecrutement:
         self.sortie, self.horloge, self.simulation = sortie, horloge, simulation
         self.partage = partage or tours.Partage()
         self.chateaux = chateaux                # {royaume ou "apN": {"id","x","y","kid"}}
-        self.tour = {}                          # (chateau, lieu) -> rang du prochain type (a tour de role)
+        self.ordre = Ordre(lire_memoire(memoire).get("ordre") if memoire else None)      # cle_ordre -> ordre d'attente des types
         self.refus = {}                         # (chateau, lieu) -> pas de nouvel essai avant
         self.mauvais = set()                    # (chateau, wodID) refuses par le jeu (batiment ou niveau absent)
         self.bloques = {}                       # wodID -> stock au refus "pas assez de composants" : attend que ce stock monte
@@ -452,7 +458,7 @@ class ModuleRecrutement:
         if not self.fichier_memoire:
             return
         d = {"niveaux": {"%d:%s" % k: [w, self.dates_niveau.get(k, self.horloge())] for k, w in self.connu.items()},
-             "fete_pleine": self.fete_pleine}
+             "fete_pleine": self.fete_pleine, "ordre": self.ordre.files}
         try:
             os.makedirs(os.path.dirname(self.fichier_memoire), exist_ok=True)
             with open(self.fichier_memoire + ".tmp", "w", encoding="utf-8") as f:
@@ -519,12 +525,14 @@ class ModuleRecrutement:
         return [(n, w) for n, w in niveaux if w in connus and (cid, w) not in self.mauvais and self.regles["couts"].get(w)
                 and (bat is None or self.requis.get(w, 0) <= bat)]
 
-    def _choisir(self, kid, lieu, etat, rang0, stock):
-        """Prochain type lancable tout de suite, a tour de role a partir de rang0.
+    def _noms(self, kid, lieu):
+        return [str(e["type"]) for e in reglage(self.cfg, kid).get(CLES[lieu]) or []]
+
+    def _choisir(self, kid, lieu, etat, ordre, stock):
+        """Prochain type lancable tout de suite : celui qui attend depuis le plus longtemps (`ordre`).
         -> ((rang, niveau, wodID, prix) ou None, [(type, wodID, prix, manque)] de ceux qui attendent)."""
         cid, liste, attend = self.chateaux[kid]["id"], reglage(self.cfg, kid).get(CLES[lieu]) or [], []
-        for i in range(len(liste)):
-            rang = (rang0 + i) % len(liste)
+        for rang in ordre.rangs(cle_ordre(cid, lieu), self._noms(kid, lieu)):
             cands = self.candidats(cid, lieu, liste[rang])
             if not cands:
                 attend.append((liste[rang]["type"], None, None, None))
@@ -778,7 +786,7 @@ class ModuleRecrutement:
         """Tous les emplacements libres de la caserne, a tour de role entre les types choisis, puis l'aide de l'alliance."""
         cle, ajoutes, attend = (c["id"], CASERNE), [], []
         while etat["file"][CASERNE][0] > 0 and cle not in self.refus_actifs():
-            choix, attend = self._choisir(kid, CASERNE, etat, self.tour.get(cle, 0), lambda k: self._stock(k, etat))
+            choix, attend = self._choisir(kid, CASERNE, etat, self.ordre, lambda k: self._stock(k, etat))
             if choix is None:
                 break
             if await self._lancer(kid, c, CASERNE, etat, choix):
@@ -798,7 +806,7 @@ class ModuleRecrutement:
         pris, plan, attendus = {}, {kid: [] for kid in ordre}, []
         etats = self.passe["ateliers"]
         libres = {kid: etats[kid]["file"][ATELIER][0] for kid in ordre}
-        tour = {kid: self.tour.get((self.chateaux[kid]["id"], ATELIER), 0) for kid in ordre}
+        prevu = self.ordre.copie()                          # l'ordre une fois ce plan lance
         encore = list(ordre)
         while encore:
             for kid in list(encore):
@@ -807,7 +815,7 @@ class ModuleRecrutement:
                 def stock(k):
                     v = self._stock(k, etats[kid])
                     return None if v is None else v - pris.get(a_qui(k), 0)
-                choix, attend = self._choisir(kid, ATELIER, etats[kid], tour[kid], stock) if libres[kid] > 0 else (None, [])
+                choix, attend = self._choisir(kid, ATELIER, etats[kid], prevu, stock) if libres[kid] > 0 else (None, [])
                 if choix is None:
                     encore.remove(kid)
                     self._dire_attente(kid, ATELIER, attend)
@@ -817,7 +825,7 @@ class ModuleRecrutement:
                     pris[a_qui(k)] = pris.get(a_qui(k), 0) + q * etats[kid]["places"][ATELIER]
                 plan[kid].append(choix)
                 libres[kid] -= 1
-                tour[kid] = choix[0] + 1
+                prevu.lancee(cle_ordre(self.chateaux[kid]["id"], ATELIER), self._noms(kid, ATELIER), choix[0])
         self.attendus = attendus
         return plan
 
@@ -871,7 +879,7 @@ class ModuleRecrutement:
         typ = reglage(self.cfg, kid)[CLES[lieu]][rang]["type"]
         if self.simulation:
             etat["file"][lieu] = (etat["file"][lieu][0] - 1, etat["file"][lieu][1] + 1, etat["file"][lieu][2])
-            self.tour[(cid, lieu)] = rang + 1
+            self.ordre.lancee(cle_ordre(cid, lieu), self._noms(kid, lieu), rang)
             return True
         avant = {k: stock(k) for k in prix}
         rep = await self._demander("bup", {"LID": lieu, "WID": wid, "AMT": n, "PO": -1, "PWR": 0, "SK": 73, "SID": c["kid"], "AID": cid})
@@ -892,10 +900,10 @@ class ModuleRecrutement:
             self.partage.pieces = self.jeu.monnaies["C1"]
         self.nb_recrutements += 1
         self.bloques.pop(wid, None)
-        self.tour[(cid, lieu)] = rang + 1
+        self.ordre.lancee(cle_ordre(cid, lieu), self._noms(kid, lieu), rang)
         if self.connu.get((cid, typ)) != wid or self.horloge() - self.dates_niveau.get((cid, typ), 0) > 86400:
             self.connu[(cid, typ)], self.dates_niveau[(cid, typ)] = wid, self.horloge()
-            self._sauver_memoire()
+        self._sauver_memoire()
         return True
 
     def _refuse(self, kid, cid, lieu, wid, typ, rep, avant):
