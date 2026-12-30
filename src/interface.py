@@ -60,7 +60,7 @@ NOMS_UNITES = {215: "Vierge à bouclier", 2069: "Guerrier à arc court relique",
                10: "Horreur mortelle vétéran", 9: "Horreur démoniaque vétéran", 545: "Gardien écaille-lige",
                556: "Tireur de la dure écaille", 523: "Archer ailé de verre", 484: "Pisteuse esseulée", 277: "Loup féroce",
                753: "Tueur de démons"}     # noms avec accents pour la page
-VERSION = "2026-12-30-hydromel"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
+VERSION = "2026-12-30-hopital"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
 ETAT_PERIME = 30            # secondes : sans nouvelle du bot depuis plus longtemps, on le considere arrete
 JOURNAUX = {"bot": lambda: bot.FICHIER_CONSOLE, "tours": lambda: tours.FICHIER_JOURNAL,
             "forteresses": lambda: forteresses.FICHIER_JOURNAL}
@@ -1220,7 +1220,7 @@ def normaliser_recrutement(data, ancienne=None):
     cat = catalogue_recrutement()
     cfg = {k: v for k, v in (ancienne if isinstance(ancienne, dict) else {}).items()
            if k not in ("royaumes", "avant_postes", "reglages", "soldats", "engins", "quantite_soldats", "quantite_engins", "aide",
-                        "fete")}
+                        "fete", "hopital")}
     roy = data.get("royaumes", [])
     aps = data.get("avant_postes", [])
     if (not isinstance(roy, list) or not all(isinstance(k, int) and k in tours.ROYAUMES for k in roy)
@@ -1261,6 +1261,13 @@ def normaliser_recrutement(data, ancienne=None):
                 erreurs.append("Fête : choisis une fête payée en nourriture.")
             else:
                 cfg["fete"] = {"actif": f.get("actif") is True, "type": t}
+    # 30/12 : hopital (page pas a jour : le reglage enregistre est garde)
+    h = data.get("hopital", (ancienne if isinstance(ancienne, dict) else {}).get("hopital"))
+    if h is not None:
+        if not isinstance(h, dict) or not all(isinstance(h.get(k, False), bool) for k in ("actif", "supprimer_rubis")):
+            erreurs.append("Hôpital : réglage invalide.")
+        else:
+            cfg["hopital"] = {"actif": h.get("actif") is not False, "supprimer_rubis": h.get("supprimer_rubis") is True}
     cfg["commandants"] = []
     if erreurs:
         raise ErreurSaisie(erreurs)

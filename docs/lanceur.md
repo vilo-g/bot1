@@ -435,6 +435,20 @@ achetée (seulement celles payées en nourriture ; par défaut +800 %, 6 h, 150 
 - La fête passe dans le module Recrutement (il faut le cocher), à son heure, même si le recrutement des châteaux n'a lieu
   que toutes les heures.
 
+## Hôpital (30/12)
+
+Page Recrutement, carte « Hôpital ». « Soigner les blessés » est coché par défaut, « Supprimer les blessés à rubis » ne l'est pas.
+- À chaque passage du recrutement, le bot regarde l'hôpital de **tous** tes châteaux principaux et avant-postes qui en ont un, même là
+  où rien n'est recruté (un château ouvert seulement pour ça : pas plus d'une fois toutes les 10 min).
+- Il remplit toutes les places libres avec la **première unité de la liste du jeu**, la quantité maximale à chaque fois :
+  5 + recherches + abonnement (10 par place sur la capture du 30/12), puis demande l'aide de l'alliance pour chaque soin lancé.
+- **Jamais de rubis** : seules les unités soignées en pièces le sont. Avec l'option, celles à rubis sont supprimées (définitif) ;
+  une unité inconnue n'est ni soignée ni supprimée.
+- Avant chaque demande : château toujours ouvert, hôpital pas en travaux, place libre, blessés, pièces. Un refus : hôpital laissé 1 h.
+- Console : `HOPITAL glacier : 10 x Valkyrie franc-tireuse, 10 x Vierge au bouclier en soin, aide de l'alliance demandee ; 128 blesse(s)
+  encore a l'hopital.`
+- Soin et aide : vus sur une capture. Suppression : lue dans le code du jeu, **à observer sur le vrai jeu**.
+
 ## Priorité : les forteresses d'abord
 
 Chaque module a une priorité (`LANCEUR_PRIORITE`, plus petit = plus prioritaire) : **forteresses 0**, tours 10. Les futurs

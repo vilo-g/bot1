@@ -18,6 +18,7 @@ Regles (demande du 13/11) :
   - 30/12 : le type qui attend depuis le plus longtemps passe le premier, et cet ordre est garde apres un arret (ordre.py) ;
   - les composants sont communs a tout le compte : un emplacement par chateau, dans l'ordre vert, glacier, sables, feu (puis les
     avant-postes), et on recommence au vert tant qu'il y a du stock et de la place ;
+  - 30/12 : a chaque passage il soigne aussi les blesses (voir "Hopital" plus bas) ;
   - une fois la caserne remplie, il demande toujours l'aide de l'alliance (pas pour l'atelier : l'aide n'existe que pour les
     soldats).
 Messages du jeu (capture du 13/11) :
@@ -31,6 +32,17 @@ Messages du jeu (capture du 13/11) :
   cout d'un engin (ToolUnitVO.getCost) : pour chaque composant, arrondi(cout de base x (1 - reduction)) ; reduction = somme des
          offensiveToolsCostsReduction des objets du chantier poses dans CE chateau. Verifie sur une capture : 80 engins, 80 composants
   gpc -> {"A": [{"AID", "KID", "U": {"U": [unites debloquees], "L": [verrouillees]}}]}
+Hopital (30/12, option "hopital", capture du 30/12) : dans tous les chateaux principaux et avant-postes qui ont un hopital, meme ceux
+  ou rien n'est recrute, toutes les places libres sont remplies avec la PREMIERE unite de la liste du jeu (sortOrder decroissant), la
+  quantite maximale a chaque fois, puis l'aide de l'alliance est demandee pour chaque place lancee.
+  jaa -> gui.HI [[wodID, blesses]] (0 possible) et spl2.PIDL [[wodID ou -1 libre / -2 verrouillee, quantite, secondes restantes, vitesse,
+         aide recue, numero du soin, ...]]
+  hru {"U": wodID, "A": quantite} -> {"gui", "spl": {"LID": 2, "PIDL"}, "gcu"} (chateau OUVERT : le message ne dit pas lequel)
+  ahr {"ID": numero du soin, "T": 2} -> ahh {"OP": {"RID": numero du soin}, "P": aides recues} (pas de reponse ahr si accepte)
+  hdu {"UT": [{"U", "A"}]} -> {"gui"} : supprime des blesses (bouton du jeu ; lu dans son code, pas encore vu en vrai)
+  rei {} -> {"BR": [recherches faites]} ; quantite par place = 5 + recherches (effet 106) + abonnement (effet 106)
+  Une unite se soigne en pieces (healingCostC1) ou en rubis (healingCostC2) : JAMAIS en rubis. Option "supprimer_rubis" : ces blesses
+  sont supprimes pour faire de la place (definitif ; decochee par defaut).
 Fete (09/12, option "fete") : la fete accelere le recrutement de TOUT le compte (une seule fete en cours, que l'on prolonge :
   les achats s'empilent, le bot en garde jusqu'a 30 jours d'avance, puis n'achete plus
   rien jusqu'a moins de 3 jours (24/12) ; le jeu peut limiter le temps cumule et refuser l'achat) ;
@@ -84,6 +96,14 @@ PAUSE = 3600                    # verification de chaque chateau au lancement pu
 PAUSE_REFUS = 3600              # refus du jeu malgre les verifications : file laissee de cote 1 h
 VEILLE = 60                     # un engin attend des composants : stock regarde toutes les minutes (rien n'est demande au jeu)
 PASSE_MAX = 300                 # passage interrompu (attaque urgente) : au-dela de 5 min, les chateaux sont relus
+HOPITAL = 2                        # 30/12 : numero de la liste de soins (spl LID 2)
+NOMS_HOPITAL = "Hospital"          # batiment dans items.json
+EFFET_SOINS = 106                  # type d'effet "blesses en plus par place" (recherches et abonnement)
+SOINS_BASE = 5                     # blesses par place sans bonus (BASIC_HEALINGLIMIT du jeu)
+PLACE_LIBRE = -1                   # premier nombre d'une place de soin libre (-2 : verrouillee)
+TYPE_AIDE_SOINS = 2                # ahr T=2 : aide pour un soin (une demande par place)
+PAUSE_HOPITAL = 600                # chateau ouvert seulement pour son hopital : pas plus souvent que toutes les 10 min
+RELIRE_RECHERCHES = 86400          # recherches relues une fois par jour
 TYPE_AIDE = 6                   # ahr T=6 : aide au recrutement
 # noms affiches (interface, journal) ; un type absent garde son nom du jeu
 NOMS = {"MeadRanger": "Valkyrie pisteuse", "MeadShieldMaiden": "Vierge au bouclier", "MeadBow": "Valkyrie franc-tireuse",
@@ -180,6 +200,55 @@ def charger_regles(fichier=None):
                 typ = entier(b.get("subscriptionTypeID"))
                 abonnement[typ] = abonnement.get(typ, 0) + entier(val)
     return {"couts": couts, "piles": piles, "objets": objets, "abonnement": abonnement}
+
+
+def charger_soins(fichier=None):
+    """30/12 : items.json -> {"unites": {wodID: (rang dans la liste du jeu, pieces, rubis, type)}, "batiments": {wodID d'un hopital},
+    "recherches": {recherche: blesses en plus par place}, "abonnement": {type: blesses en plus par place}}."""
+    with open(fichier or tours.FICHIER_ITEMS, encoding="utf-8") as f:
+        d = json.load(f)
+
+    def nombre(v):
+        try:
+            return float(v or 0)
+        except (TypeError, ValueError):
+            return 0.0
+    effets = {str(e.get("effectID")) for e in d.get("effects") or [] if nombre(e.get("effectTypeID")) == EFFET_SOINS}
+
+    def plus(texte):
+        return sum(int(nombre(v)) for n, _, v in (e.partition("&") for e in str(texte or "").split(",")) if n.strip() in effets)
+    unites = {int(nombre(u.get("wodID"))): (nombre(u.get("sortOrder")), int(nombre(u.get("healingCostC1"))), int(nombre(u.get("healingCostC2"))),
+                                            str(u.get("type") or "unite %s" % u.get("wodID")))
+              for u in d["units"] if nombre(u.get("healingCostC1")) > 0 or nombre(u.get("healingCostC2")) > 0}
+    abonnement = {}
+    for b in d.get("subscriptionsBuffs") or []:
+        if not b.get("requiredSubscribers") and plus(b.get("effects")):
+            typ = int(nombre(b.get("subscriptionTypeID")))
+            abonnement[typ] = abonnement.get(typ, 0) + plus(b.get("effects"))
+    return {"unites": unites, "abonnement": abonnement,
+            "batiments": {int(nombre(b.get("wodID"))) for b in d["buildings"] if b.get("name") == NOMS_HOPITAL},
+            "recherches": {int(nombre(r.get("researchID"))): plus(r.get("effects")) for r in d.get("researches") or [] if plus(r.get("effects"))}}
+
+
+def lire_blesses(gui):
+    """Bloc gui -> [[wodID, blesses]] (sans les zeros), dans l'ordre du message ; None = pas donne."""
+    if not isinstance(gui, dict) or not isinstance(gui.get("HI"), list):
+        return None
+    return [[e[0], e[1]] for e in gui["HI"] if isinstance(e, list) and len(e) >= 2 and isinstance(e[0], int) and isinstance(e[1], int) and e[1] > 0]
+
+
+def lire_soins(spl):
+    """Bloc spl de l'hopital -> [[wodID ou -1 / -2, quantite, ..., numero du soin (rang 5), ...]] ; None = pas d'hopital."""
+    p = spl.get("PIDL") if isinstance(spl, dict) else None
+    p = [e for e in p if isinstance(e, list) and len(e) > 5 and isinstance(e[0], int)] if isinstance(p, list) else []
+    return p or None
+
+
+def hopital_cfg(cfg):
+    """-> (soigner, supprimer les blesses a rubis). Pas regle : soigner, sans rien supprimer."""
+    h = cfg.get("hopital") if isinstance(cfg.get("hopital"), dict) else {}
+    actif = h.get("actif") is not False
+    return actif, actif and h.get("supprimer_rubis") is True
 
 
 def bonus_objets(chateau, objets):
@@ -345,6 +414,9 @@ def config_valide(cfg):
                 return False
             if not (r.get("soldats") or r.get("engins")):
                 return False
+        h = cfg.get("hopital")
+        if h is not None and not (isinstance(h, dict) and all(isinstance(h.get(k, False), bool) for k in ("actif", "supprimer_rubis"))):
+            return False
         return fete_valide(cfg.get("fete"))
     except AttributeError:
         return False
@@ -370,6 +442,9 @@ def resume_config(cfg):
     lignes.append(("fete : type %d achetee jusqu'a 30 jours d'avance, puis plus rien jusqu'a moins de 3 jours, payee par le chateau d'un royaume du module "
                    "Tours dont la production de nourriture est positive et qui a la nourriture (sinon pas d'achat)" % f.get("type", FETE_DEFAUT))
                   if f else "fete : pas achetee par le bot")
+    soigner, supprimer = hopital_cfg(cfg)
+    lignes.append("hopital : " + ("blesses soignes dans tous tes chateaux et avant-postes qui en ont un (en pieces, jamais en rubis), aide de "
+                                  "l'alliance demandee ; ceux a rubis sont %s" % ("SUPPRIMES" if supprimer else "laisses") if soigner else "pas touche"))
     return lignes
 
 
@@ -404,7 +479,7 @@ class ModuleRecrutement:
     NOM_MODULE = "RECRUTEMENT"
 
     def __init__(self, jeu, cfg, chateaux, catalogue, partage=None, sortie=print, horloge=time.time, simulation=False,
-                 regles=None, batiments=None, memoire=None, fetes=None, payeurs=None):
+                 regles=None, batiments=None, memoire=None, fetes=None, payeurs=None, soins=None, hopitaux=None):
         self.batiments, self.requis = batiments or ({}, {})   # {wodID batiment: (lieu, niveau)}, {wodID unite: niveau demande}
         self.regles = regles or {"couts": {}, "piles": {}, "objets": {}, "abonnement": {}}    # charger_regles
         self.fichier_memoire = memoire
@@ -438,6 +513,14 @@ class ModuleRecrutement:
         self.fete_prochaine = 0                 # prochain passage de la fete
         self.fete_pleine = lire_memoire(memoire).get("fete_pleine") is True if memoire else False   # reserve atteinte : on attend FETE_BASSE
         self.nb_fetes = 0
+        self.soigner, self.supprimer = hopital_cfg(cfg) if soins else (False, False)
+        self.soins = soins or {}                # charger_soins
+        self.hopitaux = hopitaux or {}          # 30/12 : {royaume ou "apN": chateau} : tous les principaux et les avant-postes
+        self.vus_hopital = {}                   # chateau -> heure du dernier passage a l'hopital
+        self.sans_hopital = {}                  # chateau -> pas d'hopital : pas rouvert pour ca avant cette heure
+        self.recherches = (0, 0)                # (blesses en plus par place grace aux recherches, relire apres)
+        self.aide_soins = 0                     # aide refusee par le jeu : pas de nouvelle demande avant
+        self.nb_soignes = 0
 
     # ------------------------------------------------------------------ memoire (niveaux deja acceptes dans chaque chateau)
     def _charger_memoire(self):
@@ -620,7 +703,20 @@ class ModuleRecrutement:
                 return False
             await self._chateau(kid, c)
             self.passe["lus"].add(kid)
-        return await self._ateliers(attaques)
+        if not await self._ateliers(attaques):
+            return False
+        for kid, c in self.hopitaux.items() if self.soigner else ():     # 30/12 : hopitaux des chateaux pas ouverts pendant ce passage
+            t = self.horloge()
+            if (c["kid"] in attaques or t - self.vus_hopital.get(c["id"], 0) < PAUSE_HOPITAL or t < self.sans_hopital.get(c["id"], 0)
+                    or t < self.refus.get((c["id"], HOPITAL), 0)):
+                continue
+            if self.partage.urgence_prioritaire(self.NOM_MODULE):
+                return False
+            self.vus_hopital[c["id"]] = t                   # pas lu : au passage suivant
+            etat = await self._ouvrir(kid, c)
+            if etat is not None:
+                await self._hopital(kid, c, etat)
+        return True
 
     async def _fete(self):
         """Achete / prolonge la fete jusqu'a FETE_PLEINE, puis plus rien avant FETE_BASSE (24/12 ; les fetes s'empilent ; le jeu peut refuser
@@ -741,7 +837,8 @@ class ModuleRecrutement:
         grc = d.get("grc") if isinstance(d.get("grc"), dict) else {}
         return {"presents": {b[0] for b in presents}, "actifs": actifs, "reduction": reduction, "ressources": grc,
                 "places": {CASERNE: base + plus + abonnement if base else 0, ATELIER: PLACES_ATELIER},
-                "file": {lieu: lire_file(d.get("spl%d" % lieu)) for lieu in (CASERNE, ATELIER)}}
+                "file": {lieu: lire_file(d.get("spl%d" % lieu)) for lieu in (CASERNE, ATELIER)},
+                "blesses": lire_blesses(d.get("gui")), "soins": lire_soins(d.get("spl%d" % HOPITAL))}
 
     async def _chateau(self, kid, c):
         """Lit le chateau, remplit sa caserne ; l'atelier est rempli ensuite (_ateliers), quand tous les chateaux sont lus."""
@@ -757,6 +854,8 @@ class ModuleRecrutement:
             await self._caserne(kid, c, etat)
         if ATELIER in prets:
             self.passe["ateliers"][kid] = etat
+        if self.soigner and self.refus.get((c["id"], HOPITAL), 0) <= t:
+            await self._hopital(kid, c, etat)
 
     def _batiments_ok(self, kid, c, etat, lieux):
         """Lieux utilisables maintenant. Batiment absent, ou niveau trop bas pour les types choisis : erreur de reglage."""
@@ -929,6 +1028,120 @@ class ModuleRecrutement:
         if etat is not None:
             self.sortie("   aide de l'alliance demandee (%s, %s)." % (nom_lieu(kid, self.chateaux.get(kid)), NOMS_LIEUX[lieu]))
 
+    # ------------------------------------------------------------------ hopital (30/12)
+    async def _par_place(self, etat):
+        """Blesses par place : 5 + recherches + abonnement ; au moins ce que le jeu a deja accepte dans une place de ce chateau."""
+        t = self.horloge()
+        if t >= self.recherches[1]:
+            rep = await self._demander("rei", {}, delai=8)
+            d = T.json_ou_none(rep[2]) if rep and rep[1] == 0 else None
+            faites = d.get("BR") if isinstance(d, dict) else None
+            if isinstance(faites, list):
+                self.recherches = (sum(self.soins["recherches"].get(r, 0) for r in {x for x in faites if isinstance(x, int)}), t + RELIRE_RECHERCHES)
+            else:
+                self.recherches = (self.recherches[0], t + PAUSE)       # pas lu : sans ce bonus, nouvel essai dans 1 h
+        abonnement = sum(self.soins["abonnement"].get(typ, 0) for typ, fin in (self.jeu.abonnements or {}).items() if fin > t + PASSE_MAX)
+        return max([SOINS_BASE + self.recherches[0] + abonnement] + [e[1] for e in etat["soins"] if e[0] > 0 and isinstance(e[1], int)])
+
+    def _ouvert_ici(self, kid):
+        return self.ouvert == (kid, getattr(self.jeu, "nb_jca", None))
+
+    async def _hopital(self, kid, c, etat):
+        """Chateau ouvert : remplit les places de soin libres, puis demande l'aide de l'alliance. Rien n'est demande sans blesse a soigner."""
+        cid = c["id"]
+        self.vus_hopital[cid] = self.horloge()
+        if etat["soins"] is None or not etat["presents"] & self.soins["batiments"]:
+            self.sans_hopital[cid] = self.horloge() + RELIRE_RECHERCHES
+            return
+        if not self.soins["batiments"] & set(etat["actifs"]) or etat["blesses"] is None:
+            return                                          # en travaux, ou pas lu : au passage suivant
+        if self.supprimer:
+            await self._supprimer_rubis(kid, c, etat)
+        unites, lances, numeros, manque = self.soins["unites"], [], [], False
+        while self._ouvert_ici(kid) and (cid, HOPITAL) not in self.refus_actifs():
+            liste = sorted((e for e in etat["blesses"] if e[1] > 0 and unites.get(e[0], (0, 0, 0))[1] > 0 and not unites[e[0]][2]),
+                           key=lambda e: -unites[e[0]][0])  # l'ordre du jeu : plus grand sortOrder d'abord, puis l'ordre du message
+            if not liste or not any(e[0] == PLACE_LIBRE for e in etat["soins"]):
+                break
+            wid, blesses = liste[0]
+            _, prix, _, typ = unites[wid]
+            n, pieces = min(blesses, await self._par_place(etat)), self._stock("C1", etat)
+            if pieces is None or pieces < prix * n:
+                manque = True
+                break
+            if self.simulation:
+                libre = next(e for e in etat["soins"] if e[0] == PLACE_LIBRE)
+                libre[0], libre[1] = wid, n
+                liste[0][1] -= n
+            else:
+                avant = {e[5] for e in etat["soins"] if e[0] > 0}
+                rep = await self._demander("hru", {"U": wid, "A": n})
+                d = T.json_ou_none(rep[2]) if rep and rep[1] == 0 else None
+                soins, reste = (lire_soins(d.get("spl")), lire_blesses(d.get("gui"))) if isinstance(d, dict) else (None, None)
+                if soins is None or reste is None:
+                    self._refus_hopital(kid, c, "soin de %d x %s" % (n, nom_type(typ)), rep)
+                    break
+                etat["soins"], etat["blesses"] = soins, reste
+                numeros += [e[5] for e in soins if e[0] > 0 and e[5] not in avant]
+                if isinstance(self.jeu.monnaies.get("C1"), int):
+                    self.partage.pieces = self.jeu.monnaies["C1"]
+                self.nb_soignes += n
+            lances.append("%d x %s" % (n, nom_type(typ)))
+        cle = (kid, HOPITAL, "pieces")
+        if manque:
+            self._dire_une_fois(cle, "   %s, hopital : pas assez de pieces (ou stock pas donne par le jeu) : rien n'est demande." % nom_lieu(kid, c))
+        else:
+            self.dits.pop(cle, None)
+        if lances:
+            aides = await self._aide_soins(numeros)
+            reste = sum(e[1] for e in etat["blesses"])
+            self.sortie("%sHOPITAL %s : %s en soin%s ; %s." % (
+                "[SIMULATION] " if self.simulation else "", nom_lieu(kid, c), ", ".join(lances),
+                ", aide de l'alliance demandee" if aides else "", "%s blesse(s) encore a l'hopital" % fmt_n(reste) if reste else "plus aucun blesse en attente"))
+
+    def _refus_hopital(self, kid, c, quoi, rep):
+        self.refus[(c["id"], HOPITAL)] = self.horloge() + PAUSE_REFUS
+        self.sortie("   %s, hopital : %s refuse par le jeu (%s) ; nouvel essai dans %s." % (
+            nom_lieu(kid, c), quoi, "pas de reponse" if not rep else "code %s" % rep[1] if rep[1] else "reponse illisible", duree(PAUSE_REFUS)))
+
+    async def _supprimer_rubis(self, kid, c, etat):
+        """Option : supprime les blesses qui ne se soignent qu'avec des rubis. Une unite inconnue n'est jamais supprimee."""
+        unites = self.soins["unites"]
+        vises = [e for e in etat["blesses"] if unites.get(e[0], (0, 0, 0))[2] > 0 and not unites[e[0]][1]]
+        if not vises or not self._ouvert_ici(kid):
+            return
+        if not self.simulation:
+            rep = await self._demander("hdu", {"UT": [{"U": w, "A": n} for w, n in vises]})
+            d = T.json_ou_none(rep[2]) if rep and rep[1] == 0 else None
+            reste = lire_blesses(d.get("gui")) if isinstance(d, dict) else None
+            if reste is None:
+                return self._refus_hopital(kid, c, "suppression des blesses a rubis", rep)
+            etat["blesses"] = reste
+        self.sortie("%sHOPITAL %s : %s supprime(s) (soin payable seulement en rubis)." % (
+            "[SIMULATION] " if self.simulation else "", nom_lieu(kid, c), ", ".join("%d x %s" % (n, nom_type(unites[w][3])) for w, n in vises)))
+
+    async def _aide_soins(self, numeros):
+        """Aide de l'alliance, une demande par soin lance. -> nombre de demandes acceptees."""
+        faites = 0
+        for numero in numeros:
+            if self.horloge() < self.aide_soins:
+                break
+            await self.jeu.vider()
+            await self.jeu.envoyer("ahr", {"ID": numero, "T": TYPE_AIDE_SOINS})
+            for _ in range(20):                             # ahh arrive aussi pour les demandes des autres membres
+                rep = await self.jeu.attendre({"ahr", "ahh"}, 5)
+                d = T.json_ou_none(rep[2]) if rep and rep[1] == 0 and rep[0] == "ahh" else None
+                if rep is None or rep[1] != 0 or isinstance(d, dict) and isinstance(d.get("OP"), dict) and d["OP"].get("RID") == numero:
+                    break
+            if rep is None or rep[1] != 0:
+                self.aide_soins = self.horloge() + PAUSE_REFUS
+                self._dire_une_fois("aide soins", "   hopital : aide de l'alliance refusee par le jeu (%s), nouvel essai dans %s."
+                                    % ("pas de reponse" if rep is None else "code %s" % rep[1], duree(PAUSE_REFUS)))
+                break
+            self.dits.pop("aide soins", None)
+            faites += 1
+        return faites
+
 
 # ============================================================================== branchement dans le lanceur commun (src/bot.py)
 LANCEUR_NOM = "recrutement"
@@ -953,7 +1166,8 @@ def lanceur_config(args, lire=None, sortie=print):
 
 def lanceur_ressources(cfg, sortie=print):
     try:
-        return {"catalogue": charger_catalogue(), "regles": charger_regles(), "batiments": charger_batiments(), "fetes": charger_fetes() if fete_cfg(cfg) else {}}
+        return {"catalogue": charger_catalogue(), "regles": charger_regles(), "batiments": charger_batiments(), "fetes": charger_fetes() if fete_cfg(cfg) else {},
+                "soins": charger_soins() if hopital_cfg(cfg)[0] else None}
     except (OSError, ValueError, KeyError) as e:
         raise ArretModule("Module recrutement : liste des unites illisible (captures/items.json) : %s" % e)
 
@@ -992,7 +1206,8 @@ async def lanceur_demarrer(jeu, cfg, ressources, args, partage, sortie=print, li
                                             if cfg["fete"].get("type", FETE_DEFAUT) in ressources.get("fetes", {}) else "type inconnu",
                                             " ou ".join("le chateau %s" % ROYAUMES[k] for k in sorted(payeurs)) or "AUCUN chateau "
                                             "(pas de royaume dans le module Tours : pas d'achat)"))
+    hopitaux = dict(chateaux_principaux(chateaux, sorted(ROYAUMES)), **{cle_ap(n): c for n, c in enumerate(aps, 1)})
     return ModuleRecrutement(jeu, cfg, choisis, ressources["catalogue"], partage=partage, sortie=sortie,
                              simulation=args.simulation, regles=ressources.get("regles"),
                              batiments=ressources.get("batiments"), memoire=None if args.simulation else FICHIER_MEMOIRE,
-                             fetes=ressources.get("fetes"), payeurs=payeurs)
+                             fetes=ressources.get("fetes"), payeurs=payeurs, soins=ressources.get("soins"), hopitaux=hopitaux)

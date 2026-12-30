@@ -82,6 +82,7 @@ le dossier, ou autoriser python.exe dans la protection contre les ransomwares).
 - [x] Module transferts (23/12) : envois groupés, ce que Matériaux consomme d'abord, passe-temps seulement quand un bâtiment allait s'arrêter (à observer sur le vrai jeu)
 - [x] Module transferts (23/12) : royaume qui perd de la nourriture, du miel ou de l'hydromel rempli par un autre quand sa réserve tombe au % choisi (à observer sur le vrai jeu)
 - [x] Module recrutement : stock, coût réel, nombre par emplacement et niveau vérifiés avant chaque lancement, composants partagés entre les châteaux (23/12)
+- [x] Module recrutement, hôpital (30/12) : blessés soignés dans tous les châteaux qui ont un hôpital (en pièces, jamais en rubis), aide de l'alliance demandée ; suppression des blessés à rubis en option (à observer sur le vrai jeu)
 - [x] Module matériaux : ressources vérifiées avant chaque fabrication, autre matériau choisi tout seul si aucune case n'est possible (23/12)
 - [x] Module recrutement, option fête (09/12) : achète la fête jusqu'à 30 jours d'avance, puis plus rien jusqu'à moins de 3 jours (24/12 ; accélération du recrutement de tout le compte, les achats s'empilent), payée en nourriture par le château principal d'un royaume du module Tours seulement si sa production de nourriture est positive et qu'il en a assez (à valider sur le vrai jeu)
 - [x] Module tours : option d'achat automatique d'échelles en bois (moins de 3000 -> 10 000 achetées si plus de 5 M de pièces)

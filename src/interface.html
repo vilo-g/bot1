@@ -1117,6 +1117,15 @@ header{flex-wrap:wrap;gap:8px 12px;padding:12px 16px}header>div:first-child{flex
           </div>
           <p class="aide" style="margin:10px 0 0" id="rc-fete-aide"></p>
         </div>
+        <div class="carte">
+          <h2>Hôpital</h2>
+          <p class="aide">À chaque passage, le bot soigne les blessés de tous tes châteaux et avant-postes, puis demande l'aide de l'alliance. Payé en pièces, jamais en rubis.</p>
+          <div class="grille g3">
+            <label class="interrupteur"><input type="checkbox" id="rc-hopital"><i></i>Soigner les blessés</label>
+            <label class="interrupteur"><input type="checkbox" id="rc-hopital-rubis"><i></i>Supprimer les blessés à rubis</label>
+          </div>
+          <p class="aide" style="margin:10px 0 0" id="rc-hopital-aide"></p>
+        </div>
         <div class="barre"><div class="msg" id="rc-msg">Aucune modification.</div>
           <button class="bouton" id="rc-annuler">Annuler</button><button class="bouton principal" id="rc-enregistrer">Enregistrer</button></div>
         <ul class="erreurs" id="rc-erreurs"></ul>
@@ -1181,7 +1190,7 @@ function choixCotes(valeur, choisir){
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
 const nomCheval = c => (CHEVAL.find(x => x[0] === c) || ["", "?"])[1].toLowerCase();
-const VERSION = "2026-12-30-hydromel";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2026-12-30-hopital";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
 const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null, berimond:null, iles:null};      // formulaires en cours
 const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false, berimond:false, iles:false};
@@ -2926,7 +2935,8 @@ function etatRecrutement(c){ c = copie(c); c = c || {};
   for(const k of CLES_RC){ const r = (c.reglages || {})[k] || {}; reg[k] = {soldats:(r.soldats || []).map(e => ({...e})), engins:(r.engins || []).map(e => ({...e}))}; }
   const f = c.fete || {};
   return {royaumes:[...(c.royaumes || [])], avant_postes:[...(c.avant_postes || [])], reglages:reg,
-          fete:{actif: f.actif === true, type: Number.isInteger(f.type) ? f.type : 8}}; }
+          fete:{actif: f.actif === true, type: Number.isInteger(f.type) ? f.type : 8},
+          hopital:{actif: (c.hopital || {}).actif !== false, supprimer_rubis: (c.hopital || {}).supprimer_rubis === true}}; }
 function clesChoisies(r){ return [...r.royaumes, ...r.avant_postes.map(n => "ap" + n)]; }
 function nomRc(k){
   if(typeof k === "number") return "Royaume " + NOMS[k];
@@ -2968,7 +2978,15 @@ function dessinerRecrutement(){
       el("div",{class:"corps"},
         el("div",{}, el("h3",{class:"sous-titre", style:"margin:4px 0 8px"}, "Caserne"), grille(k, "soldats", true)),
         el("div",{}, el("h3",{class:"sous-titre", style:"margin:0 0 8px"}, "Atelier"), grille(k, "engins", false)))); }));
-  dessinerFete();
+  dessinerFete(); dessinerHopital();
+}
+// 30/12 : hôpital (soins payés en pièces ; blessés à rubis laissés ou supprimés)
+function dessinerHopital(){
+  const h = etat.recrutement.hopital;
+  $("#rc-hopital").checked = h.actif;
+  $("#rc-hopital-rubis").checked = h.actif && h.supprimer_rubis;
+  $("#rc-hopital-rubis").disabled = !h.actif;
+  $("#rc-hopital-aide").textContent = h.actif && h.supprimer_rubis ? "Attention : ces unités sont perdues pour toujours. Ça libère de la place à l'hôpital." : "";
 }
 // 09/12 : fête (une seule pour tout le compte), payée par un château des royaumes du module Tours à production de nourriture positive
 function texteFete(f){ return "+" + f.bonus + " % · " + (f.duree >= 3600 ? Math.round(f.duree / 3600) + " h" : Math.round(f.duree / 60) + " min")
@@ -2988,6 +3006,9 @@ function dessinerFete(){
 $("#rc-fete").addEventListener("change", e => { etat.recrutement.fete.actif = e.target.checked; changer("recrutement"); });
 $("#rc-fete-type").addEventListener("change", e => { etat.recrutement.fete.type = +e.target.value; changer("recrutement"); });
 
+$("#rc-hopital").addEventListener("change", e => { etat.recrutement.hopital.actif = e.target.checked; changer("recrutement"); });
+$("#rc-hopital-rubis").addEventListener("change", e => { etat.recrutement.hopital.supprimer_rubis = e.target.checked; changer("recrutement"); });
+
 $("#rc-annuler").addEventListener("click", () => { etat.recrutement = etatRecrutement(serveur.config.recrutement); sale.recrutement = false; dessinerRecrutement(); marquer("recrutement"); pastilles(); $("#rc-erreurs").replaceChildren(); });
 $("#rc-enregistrer").addEventListener("click", async () => {
   const liste = $("#rc-erreurs"); liste.replaceChildren();
@@ -2996,7 +3017,7 @@ $("#rc-enregistrer").addEventListener("click", async () => {
   try{
     const reg = {}; for(const k of clesChoisies(r)) reg[k] = r.reglages[k];
     const rep = await api("/api/config/recrutement", {royaumes:r.royaumes, avant_postes:r.avant_postes, reglages:reg,
-                                                       fete:{actif:r.fete.actif, type:r.fete.type}});
+                                                       fete:{actif:r.fete.actif, type:r.fete.type}, hopital:r.hopital});
     serveur.config.recrutement = rep.config; sale.recrutement = false; marquer("recrutement", "Enregistré.", "ok"); pastilles(); dessinerModules();
   }catch(ex){
     marquer("recrutement", "Pas enregistré : corrige les points ci-dessous.", "err");

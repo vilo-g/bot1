@@ -583,7 +583,7 @@ CHANGE_DE_PLACE = {"jca": "globalThis.__ggeJcaBot=Date.now();globalThis.__ggeOu=
                    "gaa": "if(globalThis.__ggeOu!=='cartePage')globalThis.__ggeOu='carte';"}
 # Travaux dans le chateau ouvert, dont le message ne dit pas lequel (le bot : camp de Berimond, chateau des iles). 26/12 : si le joueur vient d'en ouvrir un
 # autre dans la page, ils iraient dans le sien : pas envoyes, et le module recoit le refus que le serveur donnerait (53).
-DANS_LE_CHATEAU = ("ebe", "ebu", "eup", "eud", "emo", "edo", "sob", "fco", "msb", "etc")
+DANS_LE_CHATEAU = ("ebe", "ebu", "eup", "eud", "emo", "edo", "sob", "fco", "msb", "etc", "hru", "hdu")      # 30/12 : hopital (soigner, supprimer)
 GARDES_MAX = 500           # messages gardes au plus par Jeu.vider() (aucun module d'attaque ne les lit : ils ne s'entassent pas)
 DUREE_CRA_JOUEUR = 60      # s : une reponse cra est rapprochee d'une attaque lancee a la main dans le jeu pendant ce delai
 
