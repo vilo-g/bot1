@@ -84,9 +84,7 @@ NIVEAU_GRENIER_LENT = 3        # sans passe-temps : les niveaux suivants (20 a 3
 ATTENTE_GRENIER = 5 * 3600      # s : ce qui peut rester a attendre apres les passe-temps (seulement ceux de 24 h et 5 h coches)
 EXTENSIONS = ((105, 88), (162, 146), (3081, 3081), (3258, 3258), (4251, 4251), (5124, 5124), (5914, 5914), (7183, 7183), (9725, 9725),
               (13285, 13285), (18107, 18107), (23500, 23500), (30798, 32652), (38000, 38000), (58000, 58750), (80000, 80000))
-COIN = {DONJON: (0, 0), GRENIER: (12, 0), CASERNE: (17, 0)}        # rangement dans le coin du terrain, comme le joueur
-COIN_TAILLE = (23, 12)
-ATTENTE_TERRAIN = 3 * 3600     # s : bois ou pierre attendus depuis plus longtemps : les cargos sont places sur le terrain qu'il y a
+DEPLACEMENTS_MAX = 200         # par heure : au-dela, quelque chose cloche, plus rien ne bouge pendant 1 h
 FINI, EN_POSE, EN_DEMOLITION, EN_AMELIORATION = 4, 2, 6, 13
 
 LIRE_ETAT = 60
@@ -294,75 +292,122 @@ def preparation(ch, cat, refus=(), grenier_max=NIVEAU_GRENIER):
     return res
 
 
-def terrain_final(ch, refus, nb):
-    """Cases du terrain apres les `nb` prochains agrandissements (dans l'ordre ou le bot les achete)."""
-    sols = [list(s) for s in ch["sols"]]
-    for _ in range(nb):
-        e = next((e for e in berimond.extensions_possibles({"sols": sols}) if e not in refus), None)
-        if e is None:
-            break
-        sols.append([berimond.SOL_EXTENSION, 0, *e])
-    return berimond.cases_sol({"sols": sols})
+def _forme(sens):
+    return (10, 5) if sens % 2 else (5, 10)
 
 
-def plan_chateau(ch, cat, terrain, ranger, refus=()):
-    """Ou tout doit finir, pour le plus de cargos possible sur ce terrain -> ({oid: (x, y, sens)} du donjon, du grenier et de la caserne, places des
-    cargos). Les cargos deja poses n'y comptent pas : ils sont deplaces (gratuit) quand ils genent. ranger False : rien n'est deplace ni demoli."""
-    nom = lambda b: (cat.get(b["wod"]) or {}).get("nom")                      # noqa: E731
-    la = lambda b, ou=None: cases_de(*(ou or (b["x"], b["y"])), taille(b["wod"], 0 if ou else b["sens"], cat))        # noqa: E731
-    bats = [b for b in ch["batiments"] if b["wod"] not in berimond.COFFRES]
-    if not ranger:
-        libres = set(terrain).difference(*(la(b) for b in bats))
-        return {}, places_cargos(libres, refus)
-    fixes = [b for b in bats if nom(b) not in INUTILES and nom(b) != DECORATION and (not niveau_cargo(b) or b["oid"] in refus)]
-    blocs, c, mieux = [], coin(ch), ({}, None)
-    for n, d in COIN.items():
-        b = next((b for b in fixes if nom(b) == n and b["oid"] not in refus), None)
-        if b is not None:
-            blocs.append((b, d))
-    # les 4 coins du grand terrain, puis tout laisser en place ; a egalite, le premier
-    for ou in [(0, 0), (60 - COIN_TAILLE[0], 0), (0, 60 - COIN_TAILLE[1]), (60 - COIN_TAILLE[0], 60 - COIN_TAILLE[1]), None] if c is not None else [None]:
-        buts = {} if ou is None else {b["oid"]: (c[0] + ou[0] + d[0], c[1] + ou[1] + d[1]) for b, d in blocs}
-        prises = [la(b, buts.get(b["oid"])) for b in fixes]
-        voulues = [la(b, buts[b["oid"]]) for b, _ in blocs if b["oid"] in buts]
-        gene = set().union(*(la(b) for b in fixes if b["oid"] not in buts))
-        if any(not v <= terrain or v & gene for v in voulues):
-            continue
-        places = places_cargos(set(terrain).difference(*prises), refus)
-        if mieux[1] is None or len(places) > len(mieux[1]):
-            mieux = {k: (*v, 0) for k, v in buts.items()}, places
-    return mieux[0], mieux[1] or []
+def _remplir(region, deja, c):
+    """Places de cargos dans ces cases. Chaque carre de 10 x 10 entierement libre en prend 2 sans rien perdre, dans le sens ou il y en a deja le
+    plus (moins de deplacements) ; le reste est rempli au mieux."""
+    places, reste = [], set(region)
+    for x in range(c[0], c[0] + 80, 10):
+        for y in range(c[1], c[1] + 80, 10):
+            if (x, y) in reste and cases_de(x, y, (10, 10)) <= reste:
+                places += max(([(x, y, 0), (x + 5, y, 0)], [(x, y, 1), (x, y + 5, 1)]), key=lambda p: sum(q in deja for q in p))
+                reste -= cases_de(x, y, (10, 10))
+    return places + (places_cargos(reste) if len(reste) >= 50 else [])
 
 
-def deplacements(ch, cat, plan, refus=()):
-    """Ce qui peut etre deplace tout de suite vers sa place du plan : donjon, grenier, caserne, puis les cargos qui genent."""
-    buts, places = plan
-    libres, res = cases_libres(ch, cat), []
-    bouge = lambda b, ou: {"genre": "deplacer", "oid": b["oid"], "wod": b["wod"], "ou": ou, "bois": 0, "pierre": 0}      # noqa: E731
-    la = lambda b, ou=None: cases_de(*(ou[:2] if ou else (b["x"], b["y"])), taille(b["wod"], ou[2] if ou else b["sens"], cat))    # noqa: E731
-    for b in ch["batiments"]:
-        ou = buts.get(b["oid"])
-        if ou and b["etat"] == FINI and b["oid"] not in refus and (b["x"], b["y"], b["sens"] % 2) != ou and la(b, ou) <= libres | la(b):
-            res.append(bouge(b, ou))
-    prises = {(b["x"], b["y"], b["sens"] % 2) for b in ch["batiments"] if niveau_cargo(b)}
-    ouvertes = [p for p in places if p not in prises]
-    reserve = set().union(*(cases_de(p[0], p[1], (10, 5) if p[2] else (5, 10)) for p in ouvertes), *(la(b, buts[b["oid"]]) for b in ch["batiments"] if b["oid"] in buts))
-    for b in ch["batiments"]:
-        if not niveau_cargo(b) or b["etat"] != FINI or b["oid"] in refus or (b["x"], b["y"], b["sens"] % 2) in places or not la(b) & reserve:
-            continue
-        ou = next((p for p in ouvertes if la(b, p) <= libres | la(b)), None)
-        if ou:
-            res.append(bouge(b, ou))
+def _carre(x, y, donjon, caserne):
+    """Donjon, caserne et 2 places de cargos dans un carre de 20 x 20 : le moins de place perdue possible (verifie en essayant tout sur 20 x 20,
+    20 x 60 et 30 x 30). Les 2 places sont sur un cote ; le donjon et la caserne ne bougent pas s'ils tiennent deja dans le reste.
+    -> [(place du donjon, place de la caserne, les 2 places)]"""
+    res = []
+    for bande, zone in (([(x, y + 15, 1), (x + 10, y + 15, 1)], (x, y, 20, 15)), ([(x, y, 1), (x + 10, y, 1)], (x, y + 5, 20, 15)),
+                        ([(x + 15, y, 0), (x + 15, y + 10, 0)], (x, y, 15, 20)), ([(x, y, 0), (x, y + 10, 0)], (x + 5, y, 15, 20))):
+        zx, zy, l, h = zone
+        coins = lambda n: [(zx, zy), (zx + l - n, zy), (zx, zy + h - n), (zx + l - n, zy + h - n)]                          # noqa: E731
+        dans = lambda p, n: zx <= p[0] <= zx + l - n and zy <= p[1] <= zy + h - n                                           # noqa: E731
+        for d in [p for p in [donjon] if dans(p, 12)] or coins(12):
+            pris = cases_de(*d, (12, 12))
+            k = next((p for p in [caserne] + coins(6) if dans(p, 6) and not cases_de(*p, (6, 6)) & pris), None)
+            if k is not None:
+                res.append((d, k, bande))
     return res
 
 
-def cargos_possibles(ch, cat, niveau_max, places, par_niveau=True):
-    """Prochains cargos a poser ou a monter, dans l'ordre choisi par le joueur. places : celles du plan.
+def rangement(ch, cat, ranger, refus=(), restent=(), secondes=0.6):
+    """Le plus de cargos possible sur le terrain d'aujourd'hui, rotations comprises. Un agrandissement ajoute 2 carres de 10 x 10, donc 4 cargos,
+    sans rien deranger : inutile de prevoir le terrain final.
+    -> {"places": places des cargos, "suite": [(oid, (x, y, sens))] deplacements a faire dans cet ordre}. ranger False : rien ne bouge.
+    restent : batiments a demolir qui ne le seront pas."""
+    nom = lambda b: (cat.get(b["wod"]) or {}).get("nom")                      # noqa: E731
+    ici = lambda b: (b["x"], b["y"], b["sens"] % 2)                           # noqa: E731
+    la = lambda b: cases_de(b["x"], b["y"], taille(b["wod"], b["sens"], cat))             # noqa: E731
+    bats = [b for b in ch["batiments"] if b["wod"] not in berimond.COFFRES or ("coffre", b["oid"]) in refus]
+    if ranger:                                            # ceux qui vont partir ne comptent pas
+        bats = [b for b in bats if b["oid"] in restent or b["oid"] in refus or nom(b) not in INUTILES and nom(b) != DECORATION]
+    cargos = [b for b in bats if niveau_cargo(b)]
+    sol = berimond.cases_sol(ch)
+    libres = sol.difference(*(la(b) for b in bats))
+    rester = {"places": [ici(b) for b in cargos] + places_cargos(libres, refus), "suite": []}
+    c = coin(ch)
+    if not ranger or c is None:
+        return rester
+    mobiles = [b for b in cargos if b["oid"] not in refus]
+    trio = [next((b for b in bats if nom(b) == n and b["oid"] not in refus and taille(b["wod"], 0, cat) == t), None)
+            for n, t in ((DONJON, (12, 12)), (CASERNE, (6, 6)), (GRENIER, (5, 10)))]
+    donjon, caserne, grenier = trio
+    mobiles += [grenier] if grenier else []
+    fixes = [b for b in bats if b not in mobiles and b not in (donjon, caserne)]
+    sol = sol.difference(*(la(b) for b in fixes))
+    deja, choix = {ici(b) for b in mobiles}, []
+    garde = [p for b in fixes if niveau_cargo(b) for p in [ici(b)]]
+
+    def noter(places, buts):
+        places = [p for p in places if p not in refus]
+        bouge = sum(ici(b)[:2] != buts[b["oid"]][:2] for b in (donjon, caserne) if b and b["oid"] in buts)
+        if len(places) >= len(mobiles):                   # tous les cargos d'aujourd'hui doivent y tenir
+            choix.append((len(places) - bool(grenier) + len(garde), -(bouge * 2 + len(mobiles) - len(deja & set(places))), len(choix), places, buts))
+    noter(_remplir(sol.difference(*(la(b) for b in (donjon, caserne) if b)), deja, c), {})
+    if donjon and caserne:
+        for x in range(c[0], c[0] + 70, 10):
+            for y in range(c[1], c[1] + 70, 10):
+                carre = cases_de(x, y, (20, 20))
+                if not carre <= sol:
+                    continue
+                autour = _remplir(sol - carre, deja, c)
+                for d, k, bande in _carre(x, y, ici(donjon)[:2], ici(caserne)[:2]):
+                    noter(autour + bande, {donjon["oid"]: (*d, donjon["sens"] % 2), caserne["oid"]: (*k, caserne["sens"] % 2)})
+    # seulement si on y gagne des cargos, et si une suite de deplacements y mene (les meilleurs d'abord, puis les moins longs)
+    for nb, _, _, places, buts in sorted(choix, key=lambda e: (-e[0], -e[1], e[2]))[:10]:
+        if nb <= len(rester["places"]):
+            break
+        buts, libre = dict(buts), [p for p in places if p not in deja]
+        for b in mobiles:
+            if ici(b) in places:
+                buts[b["oid"]] = ici(b)
+        for b in sorted((b for b in mobiles if b["oid"] not in buts), key=lambda b: (b is not grenier, b["oid"])):
+            p = min(libre, key=lambda p: (abs(p[0] - b["x"]) + abs(p[1] - b["y"]), p))
+            libre.remove(p)
+            buts[b["oid"]] = p
+        suite = _suite(ch, cat, bats, buts, [b["oid"] for b in fixes], secondes)
+        if suite is not None:
+            g = buts[grenier["oid"]] if grenier else None
+            return {"places": garde + [p for p in places if p != g], "suite": suite}
+    return rester
+
+
+def _suite(ch, cat, bats, buts, fixes, secondes):
+    """Deplacements, dans l'ordre, qui menent tous ces batiments a leur but ; None si rien n'est trouve. Meme recherche que le camp Berimond."""
+    camp = {"sols": ch["sols"], "batiments": [dict(b, etat=FINI) for b in bats]}
+    ox, oy = berimond.origine(camp)
+    dessin = {"batiments": [["#", 1, x - ox, y - oy, s] for x, y, s in buts.values()], "terrains": []}
+    tailles = {"niveaux": {}, "tailles": {b["wod"]: taille(b["wod"], 0, cat) for b in bats}}
+    suite = berimond.plan_deplacements(camp, dessin, tailles, {o: i for i, o in enumerate(buts)}, fixes, secondes)
+    fin = {b["oid"]: (b["x"], b["y"], b["sens"] % 2) for b in bats}
+    fin.update(suite)
+    return suite if all(fin[o] == p for o, p in buts.items()) else None
+
+
+def cargos_possibles(ch, cat, niveau_max, places, par_niveau=True, bougent=()):
+    """Prochains cargos a poser ou a monter, dans l'ordre choisi par le joueur. places : celles du plan. bougent : cargos qui attendent d'etre
+    deplaces (pas en travaux, sinon le jeu refuse ; et rien de neuf n'est pose en attendant).
     par_niveau : tous les cargos au niveau 1, puis tous au niveau 2, etc. Sinon : un cargo jusqu'au niveau maximum, puis le suivant."""
     res = [{"genre": "monter", "oid": b["oid"], "wod": CARGO[niveau_cargo(b)], "niveau": niveau_cargo(b) + 1}
-           for b in ch["batiments"] if b["etat"] == FINI and 0 < niveau_cargo(b) < niveau_max]
+           for b in ch["batiments"] if b["etat"] == FINI and 0 < niveau_cargo(b) < niveau_max and b["oid"] not in bougent]
     libres = cases_libres(ch, cat)
-    ou = next((p for p in places if cases_de(p[0], p[1], (10, 5) if p[2] else (5, 10)) <= libres), None)
+    ou = None if bougent else next((p for p in places if cases_de(p[0], p[1], _forme(p[2])) <= libres), None)
     if ou:
         res.append({"genre": "poser", "wod": CARGO[0], "niveau": 1, "ou": ou})
     for a in res:
@@ -422,7 +467,7 @@ class ModuleIles:
         self.butins, self.manque = {}, None       # butins : position -> butin recu / butin normal du fort
         self.libere = 0                      # jusque-la, rien a attaquer : les commandants servent aux autres modules
         self.places = {}                     # position -> (places en plus au centre, sur un flanc, vagues en plus)
-        self.plan, self.debut_bois = None, None              # plan du chateau (cle, plan) ; bois et pierre attendus depuis
+        self.plan, self.bouges = None, []                    # rangement du chateau, et ou en sont ses deplacements ; heures des deplacements
         self.grenier, self.debut_grenier = None, None        # {"niveau", "vise", "reste" (s)} ; debut de l'attente des renforts
         self.sans_stock = []                 # soldats choisis qu'il n'y a ni au chateau de depart ni sur l'ile
         self.pertes = self.points_gagnes = self.aqua_gagnee = 0
@@ -1006,16 +1051,24 @@ class ModuleIles:
         p = self.cfg["passes"]
         self.grenier = {"niveau": niveau, "vise": vise, "reste": self._reste_apres(max(0, reste), p["codes"] if p["preparation"] else [])}
 
-    def _plan(self, ch, nb):
-        """Plan du chateau sur le terrain qu'il aura apres `nb` agrandissements ; refait seulement quand quelque chose a change."""
-        ranger = self.cfg["chateau"]["preparer"]
-        if self.debut_bois and self.horloge() - self.debut_bois > ATTENTE_TERRAIN:
-            nb = 0
-        cle = (nb, tuple(map(tuple, ch["sols"])), tuple((b["oid"], b["x"], b["y"], b["sens"], b["wod"]) for b in ch["batiments"]
-                                                        if not niveau_cargo(b) or not ranger or b["oid"] in self.refus_places), frozenset(self.refus_places))
-        if self.plan is None or self.plan[0] != cle:
-            self.plan = cle, plan_chateau(ch, self.cat, terrain_final(ch, self.refus_places, nb), ranger, self.refus_places)
-        return self.plan[1]
+    def _plan(self, ch, restent=()):
+        """Rangement du chateau ; recalcule seulement quand le terrain ou un batiment a change autrement que prevu."""
+        ranger = self.cfg["chateau"]["preparer"] and len([h for h in self.bouges if h > self.horloge() - 3600]) < DEPLACEMENTS_MAX
+        ou = {b["oid"]: (b["x"], b["y"], b["sens"] % 2) for b in ch["batiments"] if b["wod"] not in berimond.COFFRES}
+        cle = (ranger, tuple(map(tuple, ch["sols"])), frozenset(self.refus_places), tuple(sorted(restent)))
+        p = self.plan
+        if p and p["cle"] == cle:
+            if p["suite"] and ou == {**p["ou"], p["suite"][0][0]: p["suite"][0][1]}:          # le deplacement prevu est fait
+                p["suite"], p["ou"] = p["suite"][1:], ou
+            if ou == p["ou"]:
+                return p
+            if not p["suite"]:                            # un cargo pose a sa place, un batiment demoli : le rangement tient toujours
+                neufs = {b["oid"] for b in ch["batiments"] if niveau_cargo(b)} - set(p["ou"])
+                if all(ou[o] in p["places"] for o in neufs) and all(o in neufs or p["ou"].get(o) == v for o, v in ou.items()):
+                    p["ou"] = ou
+                    return p
+        self.plan = dict(rangement(ch, self.cat, ranger, self.refus_places, restent), cle=cle, ou=ou)
+        return self.plan
 
     def _choisir(self, ch, libre):
         """Prochaine action au chateau, ou None ; fixe self.besoin (bois, pierre) et self.attente_chateau."""
@@ -1027,10 +1080,6 @@ class ModuleIles:
             vise = self._grenier_max(ch)
             self._suivre_grenier(ch, vise)
             etapes = preparation(ch, self.cat, self.refus_places, vise)
-        plan = self._plan(ch, sum(a["genre"] == "agrandir" for a in etapes))
-        if c["preparer"]:                                 # ranger : apres les demolitions, avant ce qui se paie
-            n = sum(a["genre"] in ("demolir", "deco") for a in etapes)
-            etapes[n:n] = deplacements(ch, self.cat, plan, self.refus_places)
         bois, pierre = ch["bois"], ch["pierre"]
         codes = self.cfg["passes"]["codes"] if self.cfg["passes"]["preparation"] else []
 
@@ -1039,7 +1088,15 @@ class ModuleIles:
                 return True
             fiche = self.cat[a["wod"]]["duree"]
             return t + self._reste_apres(fiche / 2 if a["genre"] == "demolir" else fiche, codes) + MARGE_FIN < self.fin
+        partent = [a for a in etapes if a["genre"] in ("demolir", "deco")]
         etapes = [a for a in etapes if finie_a_temps(a)]
+        plan = self._plan(ch, [a["oid"] for a in partent if a not in etapes])
+        # ranger : apres les demolitions, avant ce qui se paie, et seulement si un cargo de plus peut encore etre fini
+        suite = plan["suite"] if finie_a_temps({"file": True, "genre": "poser", "wod": CARGO[0]}) else []
+        if suite and not any(a in etapes for a in partent) and not any(b["etat"] == EN_DEMOLITION for b in ch["batiments"]):
+            b = next(b for b in ch["batiments"] if b["oid"] == suite[0][0])
+            if b["etat"] == FINI:
+                etapes.insert(0, {"genre": "deplacer", "oid": b["oid"], "wod": b["wod"], "ou": suite[0][1], "bois": 0, "pierre": 0})
         for i, a in enumerate(etapes):
             if refuse(a) or a.get("attend") or a["genre"] == "agrandir" and not a["ou"]:
                 continue
@@ -1050,18 +1107,15 @@ class ModuleIles:
                 self.besoin = {"mini": (a["bois"] + ch["bois"] - bois, a["pierre"] + ch["pierre"] - pierre),
                                "voulu": (sum(e["bois"] for e in reste), sum(e["pierre"] for e in reste))}
                 self.attente_chateau = "attend %s bois et %s pierre" % (fmt(a["bois"]), fmt(a["pierre"]))
-                self.debut_bois = self.debut_bois or t
                 break
             if a.get("file") and not libre:               # la file est prise : ses ressources lui sont gardees
                 if a["genre"] == "grenier" and bois == ch["bois"]:
                     bois, pierre = bois - a["bois"], pierre - a["pierre"]
                 continue
-            if a["bois"]:
-                self.debut_bois = None
             return a
         if not libre:
             return None
-        suite = cargos_possibles(ch, self.cat, c["niveau_max"], plan[1], c.get("par_niveau", True))
+        suite = cargos_possibles(ch, self.cat, c["niveau_max"], plan["places"], c.get("par_niveau", True), {o for o, _ in suite})
         a_temps = [a for a in suite if self.fin is None or t + self._duree_reelle(a) + MARGE_FIN < self.fin]
         a_temps = [a for a in a_temps if a["aqua"] <= ch["max_aqua"]] or a_temps      # grenier trop petit pour l'un : les autres d'abord
         a = next((a for a in a_temps if not refuse(a)), None)
@@ -1102,6 +1156,12 @@ class ModuleIles:
         if rep and rep[1] == 0:
             self.travaux = quoi if a.get("file") else self.travaux
             self.refus.pop(("nb", g), None)
+            if g == "deplacer":                           # une ligne pour tout le rangement
+                self.bouges = [h for h in self.bouges if h > self.horloge() - 3600] + [self.horloge()]
+                if not self.plan.get("dit"):
+                    self.plan["dit"] = True
+                    self._noter("CHATEAU : rangement en %d deplacement(s), de la place pour %d cargos." % (len(self.plan["suite"]), len(self.plan["places"])))
+                return True
             self._noter("CHATEAU : %s." % quoi)
             return True
         if rep and rep[1] == CODE_AILLEURS:               # le joueur regarde un autre de ses chateaux : rien n'est parti, plus tard
@@ -1139,7 +1199,7 @@ class ModuleIles:
                     return
                 self.travaux = None
                 continue
-            a = self._choisir(ch, any(e == -1 for e in ch["emplacements"]))
+            a = await asyncio.to_thread(self._choisir, ch, any(e == -1 for e in ch["emplacements"]))       # le rangement se calcule a cote
             fait = await self._faire(a) if a is not None else False
             if fait:
                 self._dire("ailleurs", None)

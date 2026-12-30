@@ -50,9 +50,11 @@ Jamais de rubis. Le château des îles doit déjà être posé par le joueur : s
 
 - **Préparer** (case à cocher, une démolition ne s'annule pas) : démolit bûcherons, scierie, carrières, tailleur de pierre, fermes, moulin, ateliers,
   marché, habitations et demeures, range les décorations, monte le grenier, achète les agrandissements. Rien d'autre n'est démoli.
-- **Place** : un plan est fait dès le début pour le terrain final (donjon, grenier et caserne dans un coin, 65 cargos sur le terrain complet, le maximum).
-  Les cargos sont posés aux places du plan ; un bâtiment ou un cargo qui gêne est déplacé (gratuit). Bois ou pierre attendus depuis plus de 3 h : plan sur
-  le terrain qu'il y a.
+- **Place** : le rangement est fait pour le terrain du jour, rotations comprises. Le donjon, la caserne et 2 cargos tiennent dans un carré de
+  20 x 20 (`_carre`), le reste est rempli sans perte par carrés de 10 x 10. Il y a donc `4 x agrandissements + 1` cargos : 41 avec 10, 65 avec 16, le
+  maximum. Un agrandissement ajoute 4 cargos sans rien déplacer.
+  Rien ne bouge si le rangement en place, même fait à la main, permet autant de cargos. Sinon la suite complète des déplacements (gratuits) est
+  trouvée avant de commencer (`rangement`, `_suite`).
 - Le grenier ne dépasse le niveau 3 que si les passe-temps **en stock** couvrent la durée des travaux (à moins de 5 h près). Sinon il s'arrête au niveau 3 (12 agrandissements sur 16) : les niveaux suivants bloqueraient la seule file de
   construction plus d'une semaine.
 - **Cargos**, au choix : tous au niveau 1, puis tous au niveau 2, etc. ; ou un seul jusqu'au niveau maximum, puis le suivant. Un cargo qui finirait après la saison n'est pas commencé.
