@@ -90,7 +90,7 @@ ATTENTE_RECONNEXION = 30                # secondes avant ce nouvel essai
 PAUSE_ATTENTE = 2                       # s entre deux tests d'internet pendant la coupure
 
 # 30/12 : la page du jeu prenait de plus en plus de memoire (serveur : 1,3 -> 2,1 Go en 8 h), presque toute vide : Chrome la garde pour lui.
-MENAGE = 20 * 60                        # s entre deux demandes a Chrome de la rendre (le jeu reste ouvert et connecte)
+MENAGE = 3600                           # s entre deux demandes a Chrome de la rendre (le jeu reste ouvert et connecte)
 MENAGE_CALME = 2.0                      # s sans rien a faire devant soi : la page s'arrete une fraction de seconde
 MENAGE_DELAI = 15                       # s laissees a Chrome pour repondre
 

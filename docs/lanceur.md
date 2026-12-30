@@ -86,10 +86,10 @@ deux `.bat` en même temps : le deuxième couperait la session du premier.
    (`--disable-gpu`) ; la connexion se fait en taille normale, puis la page passe en 320 × 150 et 5 images par seconde
    (`connexion_auto.alleger`). Seul l'affichage change. Mesuré sur l'écran de connexion : environ 30 % de mémoire en moins, processeur
    presque à zéro ; pas encore mesuré avec un compte connecté. Un Chrome déjà ouvert garde son ancien réglage : le bot le dit.
-   **Ménage de la mémoire** (30/12, `bot.MenagePage`) : toutes les 20 min, quand aucun module n'a rien à faire pendant 2 s, le bot
+   **Ménage de la mémoire** (30/12, `bot.MenagePage`) : toutes les heures, quand aucun module n'a rien à faire pendant 2 s, le bot
    demande à Chrome de rendre la mémoire que la page du jeu n'utilise plus (`HeapProfiler.collectGarbage`). Rien n'est envoyé au
    jeu, la page n'est pas rechargée. Mesuré sur le serveur, en 8 h : 1,3 → 2,1 Go par compte, dont 0,7 Go réservés par Chrome pour
-   ses objets et moins de 0,1 Go utilisés. Effet pas encore mesuré sur un compte connecté.
+   ses objets et moins de 0,1 Go utilisés. Un ménage après 9 h, compte connecté : 500 Mo rendus en 0,6 s.
 8. **Onglet du jeu au premier plan** (10/12) : au lancement et à chaque relance, le bot prend l'onglet du jeu (celui de
    goodgamestudios, pas le premier onglet venu) et le met au premier plan comme un clic dessus, **avant** de le
    recharger : fenêtre de Chrome ressortie si elle était réduite, onglet réveillé s'il était en veille. En arrière-plan,
