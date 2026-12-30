@@ -1157,6 +1157,16 @@ def ecrire_etat(etat, fichier=None):
         pass
 
 
+def commandants_vus(partage, t, abris=()):
+    """Page « Mes chateaux » (31/12) : {"total", "libres", "prochain"} ; prochain : retour du premier parti (ceux qui gardent des soldats a
+    l'abri, abris, reviennent au rappel : heure pas connue). None : nombre de commandants pas lu."""
+    nb = getattr(partage, "nb_commandants", None)
+    if not nb:
+        return None
+    partis = {p: v for p, v in partage.libre_a.items() if v > t and 1 <= p <= nb}
+    return {"total": nb, "libres": nb - len(partis), "prochain": round(min((v for p, v in partis.items() if p not in abris), default=0)) or None}
+
+
 def battement_etat(modules, debut, horloge=time.time, fichier=None, tous_les=3, compteur=None, rates=None, du_jour=None,
                    vue=None):
     """Fonction appelee a chaque tour de l'ordonnanceur : met a jour captures/bot_etat.json (au plus toutes les 3 s)
@@ -1190,14 +1200,16 @@ def battement_etat(modules, debut, horloge=time.time, fichier=None, tous_les=3, 
         if t - dernier[0] < tous_les:
             return
         dernier[0] = t
-        if vue is not None:
-            vue.sauver(next((lire(e, "cantos_vus") for e in entrees if hasattr(e.module, "cantos_vus") and not e.arrete), None))
         pieces = next((getattr(e.module.partage, "pieces", None) for e in entrees if getattr(e.module, "partage", None)), None)
         partage = next((e.module.partage for e in entrees if getattr(e.module, "partage", None) is not None), None)
         try:
             pause = partage.fin_pause() if partage is not None else None     # 04/12 : le joueur joue : reprise prevue a...
         except Exception:
             pause = None
+        if vue is not None:
+            defense = next((e for e in entrees if hasattr(e.module, "cantos_vus") and not e.arrete), None)
+            abris = {x["pos"] for l in (getattr(defense.module, "envois", None) or {}).values() for x in l} if defense else ()
+            vue.sauver(lire(defense, "cantos_vus") if defense else None, commandants_vus(partage, t, abris))
         ecrire_etat({"etat": "en_marche", "pid": os.getpid(), "modules": modules, "debut": debut, "maj": t, "pieces": pieces,
                      "nb_commandants": getattr(partage, "nb_commandants", None), "verrouilles": getattr(partage, "verrouilles", None) or {},
                      "sans_commandant": [n for n in (getattr(partage, "verrouilles", None) or {}) if n not in {e.nom for e in entrees}],

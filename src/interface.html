@@ -578,7 +578,8 @@ body.sans-defilement{overflow:hidden}
 .lien-page{all:unset;cursor:pointer;color:var(--accent);text-decoration:underline;text-underline-offset:3px}
 .lien-page:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:calc(3px*var(--rk))}
 /* page « Mes châteaux » */
-.chx-haut p{margin:0}
+.chx-haut p{margin:0 0 12px}.chx-chiffres .suite{white-space:normal;line-height:1.3;margin-top:2px}.chx-chiffres{align-items:stretch}.chx-chiffres>div{margin:0}.chx-chiffres .suite>span:not([data-chx]){display:block;white-space:nowrap}.chx-chiffres.total{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.chx-trajet .butin-chx{grid-column:1/-1;color:var(--muted);font-size:12.5px;margin-top:-3px}
 .chx-cartes{display:grid;gap:10px}.chx-carte{margin:0;padding:0;border-left:4px solid var(--ici);overflow:hidden}
 .chx-tete{display:flex;align-items:center;gap:12px;width:100%;padding:13px 16px;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}.chx-tete:hover{background:var(--voile)}.chx-tete:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}
 .chx-tete .rond{width:11px;height:11px;border-radius:var(--rond);background:var(--ici);flex:none}.chx-tete small{color:var(--muted);font-size:12.5px;font-weight:400}
@@ -597,7 +598,7 @@ body.sans-defilement{overflow:hidden}
 .chx-vivre.baisse .gain{color:var(--orange)}.chx-vivre.mal .gain,.chx-vivre.mal .reste{color:var(--errtx);font-weight:600}.chx-vivre.mal .kd-barre i{background:var(--err)}
 .chx-autres{margin-top:14px;display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px;font-variant-numeric:tabular-nums}.chx-autres span{display:block;color:var(--muted);font-size:12px;min-height:1.2em}
 .chx-trajets{margin-top:14px;border-top:1px solid var(--line);padding-top:10px;display:grid;gap:8px}.chx-trajet{display:grid;grid-template-columns:auto 1fr auto;gap:4px 10px;align-items:center;font-size:13px}.chx-trajet .puce{justify-self:start}.chx-trajet .ou{min-width:0;overflow-wrap:anywhere;color:var(--doux)}.chx-trajet b{font-variant-numeric:tabular-nums;white-space:nowrap}
-@media(max-width:560px){.chx-tete{flex-wrap:wrap;gap:8px 10px}.chx-tete .nom{flex:1}.chx-tete .chx-al{order:5;flex-basis:100%}.chx-tete .chx-al:empty{display:none}.chx-chiffres{grid-template-columns:repeat(2,1fr)}.chx-trajet{grid-template-columns:1fr auto}.chx-trajet .ou{grid-column:1/-1;grid-row:2}}
+@media(max-width:560px){.chx-tete{flex-wrap:wrap;gap:8px 10px}.chx-tete .nom{flex:1}.chx-tete .chx-al{order:5;flex-basis:100%}.chx-tete .chx-al:empty{display:none}.chx-chiffres,.chx-chiffres.total{grid-template-columns:repeat(2,1fr)}.chx-trajet{grid-template-columns:1fr auto}.chx-trajet .ou{grid-column:1/-1;grid-row:2}}
 /* journal */
 .journal{background:var(--journal);display:flex;flex-direction:column;min-height:0;border-left:1px solid var(--line)}
 .journal .tete{padding:14px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
@@ -1078,6 +1079,8 @@ header{flex-wrap:wrap;gap:8px 12px;padding:12px 16px}header>div:first-child{flex
           <div class="royaumes" id="d-canto-aps" style="margin-top:6px"></div>
           <label class="interrupteur" style="margin-top:14px"><input type="checkbox" id="d-canto-retard"><i></i>Bot lancé en retard : faire quand même le temps qui reste</label>
           <p class="aide" style="margin:10px 0 0" id="d-canto-aide"></p>
+          <label class="interrupteur" style="margin-top:14px;display:flex"><input type="checkbox" id="d-rappel-lancement"><i></i>Au lancement du bot : rappeler les soldats partis en canto</label>
+          <p class="aide" style="margin:6px 0 0">Rappelle aussi les soldats que tu as envoyés à la main chez un allié. Décoché : le bot fait ce qu'il peut sans eux et attend leur retour.</p>
         </div>
         <div class="barre"><div class="msg" id="d-msg">Aucune modification.</div>
           <button class="bouton" id="d-annuler">Annuler</button><button class="bouton principal" id="d-enregistrer">Enregistrer</button></div>
@@ -1215,7 +1218,7 @@ function choixCotes(valeur, choisir){
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
 const nomCheval = c => (CHEVAL.find(x => x[0] === c) || ["", "?"])[1].toLowerCase();
-const VERSION = "2026-12-30-chateaux";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2026-12-31-rappel";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
 const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null, berimond:null, iles:null};      // formulaires en cours
 const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false, berimond:false, iles:false};
@@ -2747,6 +2750,7 @@ function etatDefense(c){ c = copie(c); c = c || {}; const cr = {}; for(const k o
           attentes: Object.fromEntries(["0","1","2","3"].map(k => [k, (c.attente_rappel || {})[k] != null ? String(c.attente_rappel[k]) : ""])),
           min_par_type: String(c.min_par_type || 100), reprise: c.reprise !== false, reprise_secondes: String(c.reprise_secondes || 60),
           engins: c.engins === true, seuil_engins: String(c.seuil_engins || 50), condition_engins: c.condition_engins === "et" ? "et" : "ou",
+          rappel_lancement: c.rappel_lancement === true,
           canto: {actif: (c.canto || {}).actif === true, en_retard: (c.canto || {}).en_retard === true, chateaux: chateauxCanto(c.canto || {}),
                   commandants: Object.fromEntries(Object.entries((c.canto || {}).commandants || {}).map(([k, v]) => [k, [].concat(v)]))}}; }
 // 20/12 : {château: [{heure, duree}, ...]} ; lit aussi les réglages d'avant (un ou deux envois, chacun avec ses châteaux)
@@ -2836,6 +2840,7 @@ function finEnvoi(k){ const [a, b] = k.heure.split(":").map(Number), m = (a * 60
 const texteEnvoi = k => k.heure + " à " + finEnvoi(k) + " (" + k.duree + " h)";
 function dessinerCanto(){
   const c = etat.defense.canto, connus = (serveur.recrutement || {}).avant_postes;
+  $("#d-rappel-lancement").checked = etat.defense.rappel_lancement;
   $("#d-canto").checked = c.actif; $("#d-canto-retard").checked = c.en_retard; $("#d-canto-retard").disabled = !c.actif;
   const tuile = (cle, tete, dessous, faible) => { const h = c.chateaux[cle];
     return el("div",{class:"royaume canto" + (cle.startsWith("ap") ? " ap" : "") + (h ? " on" : ""), "data-canto":cle, role:"button", tabindex:"0", "aria-haspopup":"dialog",
@@ -2899,6 +2904,7 @@ function ouvrirCanto(cle){
         el("button",{type:"button", class:"bouton", onclick:fermer}, "Annuler"), el("button",{type:"button", class:"bouton principal", id:"dc-valider", onclick:valider}, "Valider"))));
   document.body.append(fond); document.addEventListener("keydown", clavier); champs[0].heure.focus();
 }
+$("#d-rappel-lancement").addEventListener("change", e => { etat.defense.rappel_lancement = e.target.checked; changer("defense"); });
 $("#d-canto").addEventListener("change", e => { etat.defense.canto.actif = e.target.checked; changer("defense"); });
 $("#d-canto-retard").addEventListener("change", e => { etat.defense.canto.en_retard = e.target.checked; changer("defense"); });
 $("#d-seuil-engins").addEventListener("input", e => { etat.defense.seuil_engins = e.target.value.trim(); changer("defense", false); dessinerDefense(); });
@@ -2916,7 +2922,7 @@ $("#d-enregistrer").addEventListener("click", async () => {
                                                  reprise: d.reprise, reprise_secondes: +d.reprise_secondes, engins: d.engins,
                                                  seuil_engins: /^\d+$/.test(String(d.seuil_engins).trim()) ? +d.seuil_engins : 50,
                                                  condition_engins: d.condition_engins,
-                                                 canto: d.canto});
+                                                 canto: d.canto, rappel_lancement: d.rappel_lancement});
     serveur.config.defense = r.config; sale.defense = false; marquer("defense", "Enregistré.", "ok"); pastilles(); dessinerModules();
   }catch(ex){
     marquer("defense", "Pas enregistré : corrige les points ci-dessous.", "err");
@@ -3696,7 +3702,9 @@ async function lireChateaux(){
 function videDans(r, t){                   // secondes avant que ce soit vide, ou null
   return r && r[2] < 0 ? Math.max(0, r[0] / -r[2] * 3600 - (t - chx.d.vu)) : null; }
 function basculerChx(cle){ chx.ouverts.has(cle) ? chx.ouverts.delete(cle) : chx.ouverts.add(cle); chx.cle = ""; dessinerChateaux(); }
-function compteUnites(l, sorte){ return (l || []).reduce((s, [w, n]) => s + (((chx.d.unites[w] || [])[2] || "s")[0] === sorte ? n : 0), 0); }
+function compteUnites(l, sorte){ return (l || []).reduce((s, [w, n]) => s + (((chx.d.unites[w] || [])[2] || "sa").startsWith(sorte) ? n : 0), 0); }
+function partageChx(l){                    // « 2,03 M attaque, 302 k défense »
+  const a = compteUnites(l, "sa"), d = compteUnites(l, "sd"); return [a ? courtN(a) + " attaque" : "", d ? courtN(d) + " défense" : ""].filter(Boolean).map(x => el("span",{}, x)); }
 function uniteChx(w, n){
   const u = chx.d.unites[w] || ["Unité " + w, 0, "sa", 0], nom = u[0] + (u[3] ? " (niveau " + u[3] + ")" : "");
   return el("div",{class:"chx-unite", title:nom + " : " + fmtN(n)}, u[1] ? el("img",{src:"images/vignettes/" + u[1] + ".webp", alt:"", loading:"lazy"}) : null,
@@ -3722,28 +3730,50 @@ function trajetChx(x){
   const [quoi, puce] = QUOI_CHX[x.quoi], lieu = x.qui || LIEUX_CHX[x.lieu] || "un château";
   return el("div",{class:"chx-trajet"}, el("span",{class:"puce " + puce}, quoi),
     el("span",{class:"ou"}, (["menace","khan","renfort","retour"].includes(x.quoi) ? "depuis " : "vers ") + lieu + " (" + x.x + "," + x.y + ")" + (x.soldats ? ", " + pl(x.soldats, "soldat") : "")),
-    el("b",{"data-chx":String(x.arrivee)}, ""));
+    el("b",{"data-chx":String(x.arrivee)}, ""),
+    (x.butin || []).length ? el("span",{class:"butin-chx"}, "Butin : " + x.butin.map(([k, n]) => (NOMS_BUTIN.find(b => b[0] === k) || [0, "autre"])[1].toLowerCase() + " " + courtN(n)).join(", ")) : null);
+}
+function cantoLigneChx(k){                 // ligne fermée
+  if(!k) return null;
+  if(k.etat === "abri") return el("span",{class:"puce ok"}, k.canto > heureChx() ? "À l'abri jusqu'" + quandChx(k.canto).replace(/^le /, "au ") : k.canto ? "Soldats rappelés" : "À l'abri d'une attaque");
+  if(k.etat === "retour") return el("span",{class:"puce info"}, "Rentrent dans ", el("b",{"data-chx":String(k.a)}, ""));
+  return k.etat === "attente" ? el("span",{class:"puce info"}, "Canto commencé") : null;
 }
 function cantoChx(k){
   if(!k) return null;
   const h = t => quandChx(t);
-  if(k.etat === "abri") return el("p",{class:"chx-canto parti"}, k.canto ? "Canto en cours : soldats à l'abri, fin " + h(k.canto) + "." : "Soldats mis à l'abri d'une attaque.");
+  if(k.etat === "abri") return el("p",{class:"chx-canto parti"}, k.canto && k.canto <= heureChx() ? "Le bot rappelle les soldats." : k.canto ? "Canto en cours : soldats à l'abri, fin " + h(k.canto) + "." : "Soldats mis à l'abri d'une attaque.");
   if(k.etat === "retour") return el("p",{class:"chx-canto"}, "Les soldats rentrent : là dans ", el("b",{"data-chx":String(k.a)}, ""), ".");
   if(k.etat === "attente") return el("p",{class:"chx-canto"}, "Canto commencé, fin " + h(k.canto) + ".");
   return k.prochain ? el("p",{class:"chx-canto calme"}, "Prochain canto " + (k.prochain - heureChx() > 86400 ? h(k.prochain) : h(k.prochain).replace(/^le .* à/, "demain à")) + ".") : null;
 }
-// fermée : soldats au château, pénurie, attaque qui arrive ; ouverte : tout le reste
+// fermée : soldats au château, canto, pénurie, attaque qui arrive, bois ou pierre plein ; ouverte : tout le reste
 function alertesChx(c, t){
   const m = (c.trajets || []).filter(x => x.quoi === "menace"), res = [];
   if((serveur.bot || {}).etat !== "en_marche") return res;             // relevé trop vieux pour alerter
   if(m.length) res.push(el("span",{class:"puce err"}, (m.length > 1 ? m.length + " attaques, dans " : "Attaque dans "), el("b",{"data-chx":String(m[0].arrivee)}, "")));
   for(const [k, nom] of VIVRES_CHX){ const v = k === "HONEY" ? null : videDans((c.res || {})[k], t);
     if(v !== null && v < PENURIE) res.push(el("span",{class:"puce err"}, nom + (v > 0 ? " vide dans " + longTxt(v) : " vide"))); }
+  const canto = cantoLigneChx(c.canto); if(canto) res.push(canto);
+  const plein = [["W","Bois"],["S","Pierre"]].filter(([k]) => { const r = (c.res || {})[k]; return r && r[1] && r[0] >= r[1] && r[2] > 0; }).map(x => x[1]);
+  if(plein.length) res.push(el("span",{class:"puce or", title:"La production est perdue"}, plein.length > 1 ? "Bois et pierre pleins" : plein[0] + (plein[0] === "Bois" ? " plein" : " pleine")));
   return res;
+}
+function chiffreChx(titre, n, cls="", detail=""){
+  return el("div",{class:cls}, el("small",{}, titre), el("b",{title:fmtN(n)}, n >= 1e6 ? courtN(n) : fmtN(n)), detail.length ? el("small",{class:"suite"}, detail) : null); }
+function totalChx(l, marche){              // tout le compte
+  const somme = f => l.reduce((s, c) => s + f(c), 0), tous = k => l.flatMap(c => c[k] || []), cmd = marche ? chx.d.commandants : null;
+  const hydro = l.map(c => (c.res || {}).MEAD).filter(r => r && r[2] !== null), gain = hydro.reduce((s, r) => s + r[2], 0), blesses = somme(c => compteUnites(c.blesses, "s"));
+  return el("div",{class:"chx-chiffres total"},
+    chiffreChx("Soldats aux châteaux", somme(c => compteUnites(c.ici, "s")), "", partageChx(tous("ici"))),
+    chiffreChx("Dehors", somme(c => compteUnites(c.dehors, "s")), "", partageChx(tous("dehors"))),
+    chiffreChx("Blessés", blesses, blesses ? "blesses" : ""),
+    hydro.length ? el("div",{class:gain < 0 ? "blesses" : ""}, el("small",{}, "Hydromel par heure"), el("b",{title:fmtN(gain)}, (gain > 0 ? "+" : "") + courtN(gain)), el("small",{class:"suite"}, gain < 0 ? "tu en perds" : "soldats nourris")) : null,
+    cmd ? el("div",{}, el("small",{}, "Commandants libres"), el("b",{}, cmd.libres + " sur " + cmd.total),
+      el("small",{class:"suite"}, cmd.libres === cmd.total ? "" : pl(cmd.total - cmd.libres, "parti") + (cmd.prochain ? ", retour dans " : ""), cmd.prochain ? el("span",{"data-chx":String(cmd.prochain)}, "") : null)) : null);
 }
 function carteChx(c, t){
   const ouvert = chx.ouverts.has(c.id), traj = c.trajets || [], res = c.res || {}, ici = compteUnites(c.ici, "s"), blesses = compteUnites(c.blesses, "s");
-  const chiffre = (titre, n, cls="") => el("div",{class:cls}, el("small",{}, titre), el("b",{title:fmtN(n)}, n >= 1e6 ? courtN(n) : fmtN(n)));
   const autres = AUTRES_CHX.filter(([k]) => res[k] && (res[k][0] > 0 || res[k][2] > 0));
   const tete = el("button",{class:"chx-tete", type:"button", id:"chx-" + c.id, "aria-expanded":String(ouvert), onclick:() => basculerChx(c.id)}, el("i",{class:"rond"}),
     el("span",{class:"nom"}, el("b",{}, nomChx(c)), el("small",{}, (MONDES_CHX[c.kid] || "Royaume " + c.kid) + (c.type === 4 && c.nom ? ", avant-poste" : "") + (c.x == null ? "" : " (" + c.x + "," + c.y + ")"))),
@@ -3751,7 +3781,7 @@ function carteChx(c, t){
     el("span",{class:"ici", title:fmtN(ici)}, el("b",{}, ici >= 1e6 ? courtN(ici) : fmtN(ici)), el("small",{}, ici > 1 ? "soldats ici" : "soldat ici")), el("i",{class:"fleche"}));
   return el("article",{class:"carte chx-carte" + (ouvert ? " ouverte" : ""), style:"--ici:" + (COULEURS[c.kid] || "var(--accent)")}, tete, !ouvert ? null : el("div",{class:"chx-corps"},
     el("div",{}, cantoChx(c.canto), c.porte && c.porte > t ? el("p",{class:"chx-canto"}, "Porte ouverte encore ", el("b",{"data-chx":String(c.porte)}, ""), ".") : null,
-      el("div",{class:"chx-chiffres"}, chiffre("Soldats ici", ici), chiffre("Dehors", compteUnites(c.dehors, "s")), chiffre("Blessés", blesses, blesses ? "blesses" : ""), chiffre("Engins", compteUnites(c.ici, "e"))),
+      el("div",{class:"chx-chiffres"}, chiffreChx("Soldats ici", ici, "", partageChx(c.ici)), chiffreChx("Dehors", compteUnites(c.dehors, "s"), "", partageChx(c.dehors)), chiffreChx("Blessés", blesses, blesses ? "blesses" : ""), chiffreChx("Engins", compteUnites(c.ici, "e"))),
       el("div",{class:"chx-vivres"}, VIVRES_CHX.filter(([k]) => res[k] && (res[k][0] > 0 || res[k][2])).map(([k, nom]) => vivreChx(nom, res[k], t))),
       autres.length ? el("div",{class:"chx-autres"}, autres.map(([k, nom]) => el("div",{title:fmtN(res[k][0]) + (res[k][1] ? " sur " + fmtN(res[k][1]) : "")}, el("small",{}, nom), el("b",{}, courtN(res[k][0])),
         el("span",{}, res[k][1] && res[k][0] >= res[k][1] ? "plein" : res[k][2] ? "+" + courtN(res[k][2]) + " /h" : "")))) : null,
@@ -3761,7 +3791,7 @@ function carteChx(c, t){
 function dessinerChateaux(){
   const zone = $("#page-chateaux"), d = chx.d; if(!zone.classList.contains("visible") || !d) return;
   const marche = (serveur.bot || {}).etat === "en_marche", l = d.chateaux;
-  const cle = JSON.stringify([l, d.vu, marche, Math.floor(d.maintenant / 60)]);
+  const cle = JSON.stringify([l, d.vu, d.commandants, marche, Math.floor(d.maintenant / 60)]);
   if(cle === chx.cle) return;
   chx.cle = cle;
   if(!l || !l.length){
@@ -3772,7 +3802,7 @@ function dessinerChateaux(){
   const t = heureChx(), garder = zone.contains(document.activeElement) && document.activeElement.id;
   const rang = c => [c.kid, c.type === 4 ? 1 : 0, c.id], tri = [...l].sort((a, b) => { const x = rang(a), y = rang(b); return x[0] - y[0] || x[1] - y[1] || x[2] - y[2]; });
   zone.replaceChildren(el("div",{class:"carte chx-haut"},
-      el("p",{}, marche ? "Soldats et ressources relevés " : "Bot arrêté. Dernier relevé ", el("b",{"data-chx-vu":String(d.vu)}, quandChx(d.vu)), ".")),
+      el("p",{}, marche ? "Soldats et ressources relevés " : "Bot arrêté. Dernier relevé ", el("b",{"data-chx-vu":String(d.vu)}, quandChx(d.vu)), "."), totalChx(l, marche)),
     el("div",{class:"chx-cartes"}, tri.map(c => carteChx(marche ? c : Object.assign({}, c, {trajets:[], canto:null}), t))));      // bot arrêté : les trajets ne sont plus suivis
   if(garder && document.getElementById(garder)) document.getElementById(garder).focus({preventScroll:true});
   compterChx();

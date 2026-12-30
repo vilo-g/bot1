@@ -139,7 +139,7 @@ class Vue:
         self.compte, self.horloge = compte or "", horloge
         self.fichier, self.page = fichier or FICHIER, page or FICHIER_PAGE
         self.chateaux, self.vu, self.noms, self.trajets = [], None, {}, {}
-        self.cantos = {}
+        self.cantos, self.commandants = {}, None
         self.demande, self.ecrit, self.dernier = float("-inf"), float("-inf"), None
         self.soldats = {w for w, u in lire_unites().items() if u[2].startswith("s")}
         d = lire(self.fichier)
@@ -197,7 +197,9 @@ class Vue:
         gs = e.get("GS") if isinstance(e.get("GS"), int) else None
         qui = next((noms[o] for o in (sa[4] if len(sa) > 4 else None, m.get("OID")) if isinstance(noms.get(o), str)), None)
         self.trajets[m["MID"]] = {"t": m.get("T"), "retour": m.get("D") == 1, "de": sa[:4], "vers": ta[:4], "arrivee": round(t + max(0, tt - pt)),
-                                  "soldats": n if n is not None else gs if gs is not None else avant.get("soldats"), "qui": qui or avant.get("qui")}
+                                  "soldats": n if n is not None else gs if gs is not None else avant.get("soldats"), "qui": qui or avant.get("qui"),
+                                  "butin": [[g[0], int(g[1])] for g in e.get("G") or [] if isinstance(g, list) and len(g) == 2
+                                            and isinstance(g[0], str) and _nombre(g[1]) and g[1] > 0] if m.get("D") == 1 else []}
         if len(self.trajets) > TRAJETS_MAX:
             for k in sorted(self.trajets, key=lambda k: self.trajets[k]["arrivee"])[:len(self.trajets) - TRAJETS_MAX]:
                 del self.trajets[k]
@@ -218,7 +220,7 @@ class Vue:
             return None
         if quoi is None:
             return None
-        return cid, {"quoi": quoi, "lieu": lieu[0], "x": lieu[1], "y": lieu[2], "arrivee": x["arrivee"], "soldats": x["soldats"],
+        return cid, {"quoi": quoi, "lieu": lieu[0], "x": lieu[1], "y": lieu[2], "arrivee": x["arrivee"], "soldats": x["soldats"], "butin": x["butin"],
                      "qui": x["qui"] if quoi in ("menace", "renfort") else None}
 
     def etat(self):
@@ -232,17 +234,17 @@ class Vue:
             if r:
                 lignes.setdefault(r[0], []).append(r[1])
         vide = {"nom": None, "type": None, "x": None, "y": None}
-        return {"compte": self.compte, "vu": self.vu,
+        return {"compte": self.compte, "vu": self.vu, "commandants": self.commandants,
                 "chateaux": [dict(c, **dict(vide, **self.noms.get(c["id"], {})), trajets=sorted(lignes.get(c["id"], []), key=lambda x: x["arrivee"]),
                                   canto=self.cantos.get(c["id"])) for c in self.chateaux]}
 
-    def sauver(self, cantos=None):
+    def sauver(self, cantos=None, commandants=None):
         """A chaque tour du lanceur : ecrit le fichier s'il a change, au plus toutes les ECRIRE_TOUS_LES s."""
         t = self.horloge()
         if t - self.ecrit < ECRIRE_TOUS_LES:
             return
         self.ecrit = t
-        self.cantos = cantos or {}
+        self.cantos, self.commandants = cantos or {}, commandants
         texte = json.dumps(self.etat(), ensure_ascii=False)
         if texte == self.dernier or self.vu is None:
             return

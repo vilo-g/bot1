@@ -358,6 +358,10 @@ soldats** des châteaux choisis, pendant la durée choisie (**1 à 12 h**), puis
   restent au château (pas de nouvel envoi). Une vraie attaque sur un de ces châteaux pendant le canto : les soldats restés
   au château partent à l'abri comme d'habitude, et tout le monde est rappelé à la fin du canto.
 - **Fin** : rappel de tous les soldats à l'heure de fin ; les modules repartent quand ils sont rentrés.
+- **Au lancement : rappeler les soldats partis en canto** (31/12, `"rappel_lancement"`, décoché au départ) : les cantos en cours finissent
+  tout de suite, les modules reprennent au retour des soldats, et l'horaire en cours n'est pas refait. Les soldats envoyés **à la main** en
+  soutien chez un autre joueur (`gam` : type 1, à nous, monde 0 à 3) sont rappelés aussi. Jamais avant la fin d'une vraie attaque ; jamais
+  ceux du module Khan. Ne compte pas comme un lancement : une reprise après une coupure, ou le serveur qui relance le bot (`GGE_RELANCE`).
 - **Bot lancé après l'heure** (2 min de tolérance) : sans la case « Bot lancé en retard », pas de canto ce
   jour-là (le prochain est le lendemain) ; avec la case, canto tout de suite jusqu'à l'heure de fin prévue. Une relance
   toute seule après une coupure internet, ou tes clics dans la fenêtre du jeu à l'heure du canto (la défense attend que tu
@@ -629,6 +633,8 @@ Puis l'ajouter à la liste `MODULES` en haut de `src/bot.py` : il apparaît dans
 
 Sous Journal : pour chaque château, soldats présents / dehors / blessés (détail avec images au clic), nourriture, hydromel, miel et bœuf avec
 le gain par heure et le temps avant pénurie, autres ressources, porte ouverte, canto, armées en route et attaques qui arrivent.
+31/12 : total du compte en haut (soldats attaque / défense, hydromel par heure, commandants libres), butin des armées qui rentrent (`A.G`) ;
+ligne fermée : canto, bois ou pierre plein.
 
 - **Aucune demande en plus** tant que la page est fermée : le bot garde ce qu'il reçoit (`src/chateaux_direct.py`). `dcl {"CD":1}` donne tous les
   châteaux en un message ; Transferts et Matériaux le demandent déjà toutes les 5 min. Page ouverte et relevé de plus de 5 min : une seule

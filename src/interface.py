@@ -61,7 +61,7 @@ NOMS_UNITES = {215: "Vierge à bouclier", 2069: "Guerrier à arc court relique",
                10: "Horreur mortelle vétéran", 9: "Horreur démoniaque vétéran", 545: "Gardien écaille-lige",
                556: "Tireur de la dure écaille", 523: "Archer ailé de verre", 484: "Pisteuse esseulée", 277: "Loup féroce",
                753: "Tueur de démons"}     # noms avec accents pour la page
-VERSION = "2026-12-30-chateaux"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
+VERSION = "2026-12-31-rappel"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
 ETAT_PERIME = 30            # secondes : sans nouvelle du bot depuis plus longtemps, on le considere arrete
 JOURNAUX = {"bot": lambda: bot.FICHIER_CONSOLE, "tours": lambda: tours.FICHIER_JOURNAL,
             "forteresses": lambda: forteresses.FICHIER_JOURNAL}
@@ -1036,7 +1036,9 @@ def normaliser_defense(data, ancienne=None):
     cfg = {k: v for k, v in ancienne.items() if k not in ("seuil", "porte", "secondes_porte", "commandants_royaumes", "min_par_type",
                                                           "reprise", "reprise_secondes", "engins", "seuil_engins",
                                                           "condition_engins", "canto", "attente_rappel", "porte_max_jour",
-                                                          "porte_max_semaine")}
+                                                          "porte_max_semaine", "rappel_lancement")}
+    if data.get("rappel_lancement") is True:                 # 31/12 : au lancement, rappeler les soldats partis en canto
+        cfg["rappel_lancement"] = True
     # 10/12 : canto programme (heure, duree, chateaux, bot lance apres l'heure)
     c = data.get("canto", ancienne.get("canto"))
     if c is not None:
@@ -1216,7 +1218,7 @@ def chateaux_en_direct():
     if d is None or d.get("compte") != str((tours.lire_config() or {}).get("pseudo") or ""):
         return {"maintenant": time.time(), "chateaux": None}              # rien de lu, ou releve d'un autre compte
     ids = {e[0] for c in d["chateaux"] for k in ("ici", "dehors", "blesses") for e in c.get(k) or []}
-    return {"maintenant": time.time(), "vu": d.get("vu"), "chateaux": d["chateaux"], "unites": {str(w): _unites[w] for w in ids if w in _unites}}
+    return {"maintenant": time.time(), "vu": d.get("vu"), "commandants": d.get("commandants"), "chateaux": d["chateaux"], "unites": {str(w): _unites[w] for w in ids if w in _unites}}
 
 
 def chateaux_connus():

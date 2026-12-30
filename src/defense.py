@@ -99,6 +99,7 @@ VERIF_SOLDATS = 20                  # pendant une attaque : soldats du chateau r
 ALLIANCE_VALIDE = 600               # liste de l'alliance relue toutes les 10 min au plus
 PAUSE_CALME = 3                     # secondes entre deux passages sans attaque
 PAUSE_ATTAQUE = 1
+TYPE_SOUTIEN = 1                    # ... 1 = soldats en soutien (aller, puis sur place)
 TYPE_ATTAQUE = 0                    # champ T d'un mouvement : 0 = attaque (une attaque du Khan a le type 20 : jamais traitee ici)
 ATTAQUANT_KHAN = -801               # attaquant d'une attaque du Khan (camp du Khan, zone 35) : ignoree aussi par securite
 ZONE_KHAN = 35
@@ -153,6 +154,7 @@ COMMANDANT_ABSENT = 120              # commandant du canto deja parti d'apres le
 CANTO_GRACE = 120                   # bot lance jusqu'a 2 min apres l'heure : pas "en retard"
 FICHIER_CANTO = os.path.join(tours.DOSSIER_CAPTURES, "etat_canto.json")   # canto en cours (reprise apres une relance)
 FICHIER_PORTES = os.path.join(tours.DOSSIER_CAPTURES, "etat_portes.json")   # portes ouvertes par le bot (limite par jour)
+RELANCE = "GGE_RELANCE"             # 31/12 : variable posee par le serveur quand il relance lui-meme un bot (mise a jour) : pas un lancement
 LANCE_A = None                      # premier demarrage du module dans ce programme : une relance apres une coupure (meme
                                     # programme) n'est pas un "bot lance apres l'heure"
 TYPES_PRINCIPAUX = (1, 12)
@@ -456,7 +458,7 @@ def config_valide(cfg):
         if not isinstance(cfg.get("reprise", True), bool) or not (isinstance(rs, int) and not isinstance(rs, bool)
                                                                   and REPRISE_MIN <= rs <= REPRISE_MAX):
             return False
-        if not canto_valide(cfg.get("canto")):
+        if not canto_valide(cfg.get("canto")) or not isinstance(cfg.get("rappel_lancement", False), bool):
             return False
         if (not attentes_valides(cfg.get("attente_rappel") or {}) or not porte_max_jour_valide(cfg.get("porte_max_jour"))
                 or not porte_max_jour_valide(cfg.get("porte_max_semaine"))):
@@ -512,6 +514,8 @@ def resume_config(cfg):
             lignes.append("commandants du canto (attendus s'ils sont partis ailleurs) : " + texte_commandants(c["commandants"]))
     else:
         lignes.append("canto programme : non")
+    if cfg.get("rappel_lancement"):
+        lignes.append("au lancement du bot : soldats partis en canto (par le bot ou a la main) rappeles")
     return lignes
 
 
@@ -553,8 +557,14 @@ def lire_mouvements(payload):
         res.append({"mid": m["MID"], "t": m.get("T"), "d": m.get("D"), "ta": ta, "sa": sa if isinstance(sa, list) else [],
                     "pt": m.get("PT") or 0, "tt": m.get("TT") or 0, "gs": e.get("GS"), "kid": m.get("KID"),
                     "armee": next((e.get(k) for k in ("FA", "GA") if isinstance(e.get(k), dict)), None),
-                    "oid": m.get("OID"), "lid": _commandant(e.get("UM"))})
+                    "oid": m.get("OID"), "lid": _commandant(e.get("UM")), "reste_la": _stationnement(e.get("UM"))})
     return res, noms
+
+
+def _stationnement(um):
+    """31/12 : (secondes deja passees sur place, secondes prevues) d'un soutien (code du jeu : PWD, TWD)."""
+    return tuple(v if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 else 0
+                 for v in ((um or {}).get("PWD"), (um or {}).get("TWD"))) if isinstance(um, dict) else (0, 0)
 
 
 def lire_armee(cmd, payload):
@@ -656,6 +666,7 @@ class ModuleDefense:
         self.reprises = set()      # 04/12 : chateaux repris en main pendant que le joueur jouait (attaque apparue au dernier moment)
         # 10/12 : canto programme
         global LANCE_A
+        lancement = (LANCE_A is None or simulation) and not os.environ.get(RELANCE)    # ni une reprise apres une coupure, ni le serveur
         if LANCE_A is None and not simulation:
             LANCE_A = horloge()
         self.canto_lance_a = horloge() if simulation else LANCE_A   # demarrage du bot : "lance apres l'heure" ?
@@ -669,6 +680,11 @@ class ModuleDefense:
         if not hasattr(self.partage, "royaumes_attaques"):
             self.partage.royaumes_attaques = set()   # royaumes attaques seulement (sans les cantos) : modules sans soldats
         self._canto_relire()
+        # 31/12 : option "au lancement, rappeler les soldats partis en canto"
+        self.a_la_main = {} if lancement and cfg.get("rappel_lancement") else None    # soutiens envoyes a la main : mid -> mouvement
+        self.gli_rates = 0
+        if self.a_la_main is not None:
+            self._cantos_finis_au_lancement()
         if isinstance(getattr(jeu, "ecouteurs", None), list):
             jeu.ecouteurs.append(self._ecouter)   # voit les attaques meme pendant le passage d'un autre module
 
@@ -892,6 +908,9 @@ class ModuleDefense:
             self._noter_retour(cid, t + max(0, mv["tt"] - mv["pt"]), mv["lid"], mv["mid"], True)    # une de nos armees rentre
             return
         sa = mv["sa"]
+        if self.a_la_main is not None and self._soutien_a_la_main(mv):
+            self.a_la_main[mv["mid"]] = (mv, t)
+            return
         if (mv["t"] == TYPE_ATTAQUE and mv["d"] != 1 and len(sa) > 3 and sa[3] in self.chateaux and cid not in self.chateaux
                 and mv["oid"] == self.moi.get("OID") and mv["lid"] is not None):
             if ("lid", mv["lid"]) not in self.rentrees:                     # une de nos armees partie (vue au demarrage)
@@ -1160,6 +1179,9 @@ class ModuleDefense:
         for kid in sorted(attaques - avant_att):
             self._noter("PAUSE des autres modules au %s (attaque en cours)." % nom_monde(kid))
         for kid in sorted((canto - attaques) - self.bloques_avant):
+            if fins[kid] <= t:                           # 31/12 : canto deja fini (rappel au lancement) : on attend les soldats
+                self._noter("PAUSE des modules qui envoient des soldats au %s jusqu'au retour des soldats." % nom_monde(kid))
+                continue
             self._noter("PAUSE des modules qui envoient des soldats au %s (canto programme jusqu'a %s ; recrutement, achats, "
                         "materiaux et transferts continuent)." % (nom_monde(kid), hm(fins[kid])))
         for kid in sorted(avant_att - attaques):
@@ -1246,6 +1268,64 @@ class ModuleDefense:
         if relais:
             self._noter("   soldats deja a l'abri (%s) : rappel, puis nouvel envoi des leur retour."
                         % ", ".join(self._nom_chateau(x) for x in relais))
+
+    # ------------------------------------------------------------------ rappel au lancement (31/12, option)
+    def _finir_canto(self, cid, t):
+        """Canto de ce chateau fini maintenant : ses soldats sont rappeles (jamais avant la fin d'une vraie attaque)."""
+        k = self.cantos.get(cid) or {"debut": t, "fin": t}
+        self.cantos[cid] = dict(k, fin=min(k["fin"], t), rappel=False)
+        self.attaques.pop("canto-%d" % cid, None)
+
+    def _cantos_finis_au_lancement(self):
+        t = self.horloge()
+        for cid in list(self.cantos):
+            self._finir_canto(cid, t)
+        partis = [cid for cid in self.cantos if self.envois.get(cid)]
+        if partis:
+            self.reprise_abris = True                    # une vraie attaque est peut-etre en route : mouvements lus d'abord
+            self._noter("LANCEMENT : les soldats du canto sont rappeles : %s." % ", ".join(self._nom_chateau(c) for c in partis))
+
+    def _soutien_a_la_main(self, mv):
+        """Nos soldats en soutien (en route ou sur place) dans le chateau d'un autre joueur."""
+        sa, ta = mv["sa"], mv["ta"]
+        return (mv["t"] == TYPE_SOUTIEN and mv["d"] != 1 and mv["oid"] == self.moi.get("OID") and mv["kid"] in ROYAUMES
+                and len(sa) > 3 and sa[3] in self.chateaux and ta[3] not in self.chateaux
+                and isinstance(ta[4], int) and ta[4] > 0 and ta[4] != self.moi.get("OID"))
+
+    def _mids_khan(self):
+        """Soldats que le module Khan a mis chez le joueur protege : il les rappelle lui-meme."""
+        try:
+            with open(os.path.join(tours.DOSSIER_CAPTURES, "khan_envois.json"), encoding="utf-8") as f:
+                return {e["mid"] for e in json.load(f)["envois"]}
+        except (OSError, ValueError, TypeError, KeyError):
+            return set()
+
+    async def _reprendre_a_la_main(self):
+        """Une fois la 1re liste des mouvements lue : les soutiens envoyes a la main sont suivis comme un canto fini, donc rappeles."""
+        if self.a_la_main is None or self.mouvements_lus == float("-inf"):
+            return
+        connus = {e["mid"] for l in self.envois.values() for e in l} | self._mids_khan()
+        vus = {mid: x for mid, x in self.a_la_main.items() if mid not in connus and x[0]["sa"][3] in self.chateaux}
+        numeros = {}
+        if vus:
+            rep = await self._demander("gli", {})
+            d = T.json_ou_none(rep[2]) if rep and rep[1] == 0 else None
+            if isinstance(d, dict) and isinstance(d.get("C"), list):
+                numeros = {c.get("ID"): pos for pos, c in enumerate(tours.positions_commandants({"gli": d}), 1)}
+            elif self.gli_rates < 2:
+                self.gli_rates += 1
+                return                                       # nouvel essai au prochain tour
+        self.a_la_main = None
+        t, chateaux = self.horloge(), set()
+        for mid, (mv, vu) in vus.items():
+            cid, (passe, prevu) = mv["sa"][3], mv["reste_la"]
+            self._parti(cid, numeros.get(mv["lid"], 0), mid, mv["tt"], prevu / 3600 or 12, vu - mv["pt"] - passe, mv["ta"][1], mv["ta"][2])
+            self._finir_canto(cid, t)
+            chateaux.add(cid)
+        if chateaux:
+            self._noter("LANCEMENT : soldats envoyes a la main chez un allie rappeles : %s."
+                        % ", ".join(self._nom_chateau(c) for c in sorted(chateaux)))
+            self._canto_sauver()
 
     # ------------------------------------------------------------------ commandants choisis (20/12)
     def _debloques(self, liste):
@@ -1586,6 +1666,7 @@ class ModuleDefense:
             await rel()
         self._absorber()
         await self._lire_mouvements()
+        await self._reprendre_a_la_main()                # 31/12 : option : soldats envoyes a la main rappeles au lancement
         t = self.horloge()
         self._canto(t)                                   # 10/12 : canto programme (demarrage a l'heure, fin)
         par_chateau = self._par_chateau(t)
