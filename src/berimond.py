@@ -178,6 +178,8 @@ EXTENSIONS = ((1305, 1352), (2062, 2227), (3204, 3545), (4699, 5272), (6527, 738
               (16923, 19390), (20248, 23231), (23850, 27391), (27724, 31866), (31866, 36649), (36270, 41736), (40934, 47123),
               (45853, 52805))  # bois, pierre de la 1re a la 16e extension
 NB_TENTES_MAX = 100
+PRIX_CAMP = {1: 900, 2: 9000}                 # bois, et autant de pierre
+PRIX_AUXILIAIRE = 85                          # pieces (items.json, units.costC1)
 CAMPS_DEPART = {0: "ne pas rejoindre", 1: "900 bois et 900 pierre", 2: "9 000 bois et 9 000 pierre"}   # le 3e coute 49 000 rubis : jamais
 DEPART_DEFAUT = 2
 ESSAIS_ENTREE = 3              # refus du jeu a l'entree avant d'abandonner
@@ -206,6 +208,7 @@ AUXILIAIRES = 3                # file de recrutement de la caserne du camp (LID)
 PILES_CASERNE = (20, 28, 40, 60, 80, 115, 200, 320, 500, 800)         # auxiliaires par emplacement, selon le niveau de la caserne
 PLACES_AUXILIAIRES = (500, 550, 650, 800, 1000, 3000, 7000, 14000, 26000, 50000)     # selon le niveau du camp des auxiliaires
 RECRUTER = 600                 # s entre deux passages a la caserne du camp
+ETAT_FRAIS = 3                 # s : au-dela, les stocks sont relus juste avant un envoi (30/12)
 TRAJET_SOLDATS = 7200          # s : trajet au plus d'un envoi de soldats (1 h 36 vu)
 PAUSES_REFUS = (30, 60, 300, 900)
 DEFAITES_MAX = 2               # armees perdues de suite avant d'arreter les attaques
@@ -1826,7 +1829,12 @@ class ModuleBerimond:
             return LIRE_EVENEMENT
         if self.simulation:
             raise ArretModule("[SIMULATION] le bot entrerait a Berimond avec le camp a %s." % CAMPS_DEPART[choix])
-        for n in range(choix, 0, -1):                        # refuse (pas assez de bois ou de pierre ?) : le camp moins cher
+        payables = await self._camps_payables(choix)
+        if not payables:
+            self._dire("entrer", "BERIMOND : pas assez de bois et de pierre au chateau principal pour entrer (camp a %s) ; le bot regarde toutes les 10 min."
+                       % CAMPS_DEPART[1])
+            return 600
+        for n in payables:                                   # refuse (pas assez de bois ou de pierre ?) : le camp moins cher
             self._noter("Pas encore de camp a Berimond : j'entre avec le camp a %s." % CAMPS_DEPART[n])
             rep = await self._demander("fsc", {"ID": n, "PWR": 0, "OC2": 0, "SID": KID}, delai=15)
             self.entre = bool(rep and rep[1] == 0)
@@ -1846,6 +1854,14 @@ class ModuleBerimond:
                               "l'evenement dans le jeu, puis relance." % self._code(rep))
         return 60 if not rep else 600
 
+    async def _camps_payables(self, choix):
+        """Camps de depart a demander, du plus cher au moins cher : pas ceux qu'aucun chateau du vert ne peut payer. Stocks pas lus : tous."""
+        tous = list(range(choix, 0, -1))
+        d = self._json(await self._demander("dcl", {"CD": 1}, delai=15))
+        a = [min(float(x.get("W") or 0), float(x.get("S") or 0)) for k in (d or {}).get("C") or [] if isinstance(k, dict) and k.get("KID") == 0
+             for x in k.get("AI") or [] if isinstance(x, dict)]
+        return [n for n in tous if PRIX_CAMP[n] <= max(a)] if a else tous
+
     async def _entre(self):
         """Le camp est la : faction, tours et soldats sont relus tout de suite."""
         await self._evenement(force=True)
@@ -1859,15 +1875,14 @@ class ModuleBerimond:
         return 0
 
     # ---------------------------------------------------------------- soldats et ressources
-    async def _lire_etat(self):
+    async def _lire_etat(self, force=False):
         """Soldats, ressources et nourriture du camp et du chateau qui envoie les soldats (dcl), envoi en route (kpi)."""
         t = self.horloge()
-        if t < self.lu_etat + (RELIRE_ARRIVEE if self.attendus and self.fin_envoi <= t else LIRE_ETAT) and not self.lu_etat < self.arrivee <= t:        # un envoi vient d'arriver : relu tout de suite
+        if not force and t < self.lu_etat + (RELIRE_ARRIVEE if self.attendus and self.fin_envoi <= t else LIRE_ETAT) and not self.lu_etat < self.arrivee <= t:        # un envoi vient d'arriver : relu tout de suite
             return True
         rep = await self._demander("dcl", {"CD": 1}, delai=15)
-        d = self._json(rep)
         stocks = {}
-        for k in (d or {}).get("C") or []:
+        for k in (self._json(rep) or {}).get("C") or []:
             for x in (k.get("AI") or []) if isinstance(k, dict) else []:
                 if isinstance(x, dict) and entier(x.get("AID")) is not None:
                     x["soldats"] = combat.inventaire_depuis_adi([p for p in x.get("AC") or [] if isinstance(p, list) and len(p) == 2])
@@ -2043,7 +2058,7 @@ class ModuleBerimond:
                     break
                 if not choisi:                               # l'achat arrive dans le chateau choisi
                     rep = await self._demander("jca", {"CID": self.source["id"], "KID": 0}, "jaa", 10)
-                    if not rep or rep[1] != 0:
+                    if not tours.chateau_ouvert(rep, self.source["id"]):      # sinon les engins arriveraient dans un autre chateau
                         self.achat_pause[w] = t + PAUSE_ACHAT
                         break
                     choisi = True
@@ -2070,7 +2085,7 @@ class ModuleBerimond:
         self._dire("ailleurs", "ATTENTION : des engins de Berimond sont dans un autre chateau que celui qui envoie les soldats : le bot ne les "
                                "envoie pas (choisis ce chateau dans la page Berimond, partie recharge)." if n else None)
 
-    async def _recharger(self):
+    async def _recharger(self, frais=False):
         r, t = self.cfg["recharge"], self.horloge()
         if not r["actif"] or t < self.pause_recharge or self.source is None:
             return
@@ -2086,6 +2101,8 @@ class ModuleBerimond:
             return self._dire("recharge", "recharge en attente : la defense protege tes chateaux du vert (attaque ou canto), les soldats y restent.")
         if self.fin is not None and self.fin - t < TRAJET_SOLDATS and not r["passes"]:
             return self._dire("recharge", "plus de recharge : l'evenement finit dans moins de 2 h, les soldats n'arriveraient pas a temps.")
+        if not frais and t - self.lu_etat > ETAT_FRAIS:     # une attaque vient peut-etre de prendre des soldats au chateau de depart
+            return await self._lire_etat(True) and await self._recharger(True)
         self.pause_recharge = t + LIRE_ETAT
         rep = await self._demander("fuc", {"CID": self.camp["id"]})
         place = (self._json(rep) or {}).get("FUC")
@@ -2181,6 +2198,9 @@ class ModuleBerimond:
             n = min(pile, libre)
             if self.simulation:
                 self._dire("auxiliaires", "[SIMULATION] auxiliaires : jusqu'a %s recrutes a la caserne du camp." % fmt(libre))
+                break
+            if self.partage.pieces is not None and self.partage.pieces < n * PRIX_AUXILIAIRE:
+                self._dire("auxiliaires", "auxiliaires : pas assez de pieces pour en recruter ; nouvel essai plus tard.")
                 break
             rep = await self._demander("bup", {"LID": AUXILIAIRES, "WID": SOLDATS_CAMP[0], "AMT": n, "PO": -1, "PWR": 0, "SK": 73, "SID": KID,
                                                "AID": self.camp["id"]})

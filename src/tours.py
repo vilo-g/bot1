@@ -248,6 +248,7 @@ def noter_passe_vide(jeu, vus, code):
 
 # ---- 26/12 : de quoi payer le voyage ? (plumes, pieces) : regarde avant chaque attaque
 CODE_SANS_PIECES = 10           # refus du jeu : NOT_ENOUGH_CURRENCY1
+CODE_SANS_RUBIS = 11            # refus du jeu : pas assez de rubis (vu le 29/12 : demande du prix du deplacement accelere)
 CODE_SANS_MONNAIE = 327         # refus du jeu : NOT_ENOUGH_SPECIAL_CURRENCY (pour une attaque : les plumes)
 CODE_ARMEE_IMPOSSIBLE = 90      # refus du jeu : CANT_START_NEW_ARMIES : passager (l'attaque suivante, 4 s apres, passait), la cible n'y est pour rien
 PLUMES = "PTT"                  # stock de plumes du compte (Jeu.monnaies) ; une attaque en coute une
@@ -1877,7 +1878,7 @@ class ModuleTours:
         self.libre_a = libre_a if libre_a is not None else self.partage.libre_a   # numero de commandant -> instant ou il revient
         self.royaume_du_commandant = {}   # commandant -> royaume de sa derniere attaque (ses soldats y reviennent)
         self.deplacement_verif = float("-inf")
-        self.deplacement_absent_note = False
+        self.deplacement_absent_note, self.deplacement_rubis = False, None
         self.deplacement_deja_note = None      # journee pour laquelle "deja actif aujourd'hui" est deja ecrit
         self.fichier_effets = os.path.join(DOSSIER_CAPTURES, "effets.json")
         self.zones_ratees = 0      # relectures de la carte ratees de suite (avant une attaque)
@@ -2971,6 +2972,12 @@ class ModuleTours:
             if self.simulation:
                 self._noter("[SIMULATION] le deplacement accelere serait achete (%d rubis)." % PRIX_DEPLACEMENT_MAX)
                 return
+            if self.deplacement_rubis is not None:            # 30/12 : pas assez de rubis la derniere fois : redemande quand il y en a plus
+                if self.partage.rubis is None:
+                    await self._demander_pieces()
+                if self.partage.rubis is not None and self.partage.rubis <= self.deplacement_rubis:
+                    return
+                self.deplacement_rubis = None
             await self._vider()
             await self.jeu.envoyer("agb", {"GEID": EFFET_DEPLACEMENT})
             rep = await self.jeu.attendre("agb", 8)
@@ -2978,6 +2985,13 @@ class ModuleTours:
             prix = d.get("CC2T") if isinstance(d, dict) else None
             if rep and rep[1] == 1:                    # deja actif (achete a la main) : le jeu refuse de redonner le prix
                 self._deplacement_fait(jour, cle, "achete a la main ? le jeu refuse de donner le prix, code 1")
+                return
+            if rep and rep[1] == CODE_SANS_RUBIS:
+                if self.partage.rubis is None:
+                    await self._demander_pieces()
+                self.deplacement_rubis = self.partage.rubis
+                self._noter("   deplacement accelere NON achete : pas assez de rubis (%s) ; je redemande quand tu en as plus."
+                            % ("?" if self.partage.rubis is None else self.partage.rubis))
                 return
             if not rep or rep[1] != 440 or not isinstance(prix, int):
                 self._noter("   deplacement accelere : le jeu ne donne pas le prix (%s) ; nouvel essai dans %d min."
@@ -2991,6 +3005,7 @@ class ModuleTours:
                 await self._demander_pieces()
                 rubis = getattr(self.partage, "rubis", None)
             if rubis is not None and rubis < prix:
+                self.deplacement_rubis = prix - 1
                 self._noter("   deplacement accelere NON achete : %d rubis, il en faut %d." % (rubis, prix))
                 return
             await self._vider()

@@ -722,6 +722,18 @@ class DefenseKhan:
         if self.m.simulation:
             self._noter("[SIMULATION] achat de %d malle(s) de pilleur." % n)
             return
+        if getattr(self.m.partage, "rubis", None) is None:
+            rep = await self._demander("gcu", {}, 10)
+            d = T.json_ou_none(rep[2]) if rep and rep[1] == 0 else None
+            if isinstance(d, dict) and isinstance(d.get("C2"), (int, float)):
+                self.m.partage.rubis = int(d["C2"])
+        rubis = getattr(self.m.partage, "rubis", None)
+        if rubis is not None and rubis < n * PRIX_MALLE:      # 30/12 : seulement ce qu'on peut payer
+            self._noter("   KHAN : %d malle(s) de pilleur voulue(s) (%d rubis), mais il n'y a que %d rubis : %s." % (
+                n, n * PRIX_MALLE, rubis, "%d achetee(s)" % (rubis // PRIX_MALLE) if rubis >= PRIX_MALLE else "rien n'est achete"))
+            n = rubis // PRIX_MALLE
+            if n <= 0:
+                return
         rep = await self._demander("ibt", {"W": MALLE, "A": n, "CX": self.c["x"], "CY": self.c["y"], "MID": -1, "KID": KID,
                                            "PID": PAQUET_MALLE})
         d = T.json_ou_none(rep[2]) if rep and rep[1] == 0 else None
@@ -799,7 +811,7 @@ class DefenseKhan:
             self._noter("[SIMULATION] %d soldat(s) defensifs (%d type(s)) partiraient chez (%d,%d) ; %d soldat(s) choisis restent."
                         % (total, len(a_envoyer), a["x"], a["y"], gardes))
             return
-        reste, ptt, envoyes = [list(x) for x in a_envoyer], 1, 0
+        reste, ptt, envoyes = [list(x) for x in a_envoyer], 0 if tours.sans_plumes(self.m.jeu) else 1, 0      # 30/12 : plus de plumes : pas essaye avec
         for pos, cmd in libres:
             essais = 0
             while reste and essais < 3:

@@ -1935,7 +1935,8 @@ class ModuleDefense:
         # chaque commandant emmene les 10 types de soldats les plus nombreux (pas de limite de nombre) ; s'il reste des types,
         # le commandant suivant complete.
         reste = [list(wn) for wn in tous]
-        envoyes, raison, ptt = 0, "", 1                          # toujours avec plumes (trajet et retour bien plus courts)
+        plumes = lambda: 0 if tours.sans_plumes(self.jeu) else 1      # noqa: E731  (30/12 : plus de plumes : pas de refus pour rien)
+        envoyes, raison, ptt = 0, "", plumes()                   # toujours avec plumes (trajet et retour bien plus courts)
         def temps():                                             # secondes avant l'attaque, si la porte peut encore servir
             t = self.horloge()
             return (premiere if premiere is not None else fin_attaque) - t if self._porte_permise(cid, t) else 3600
@@ -2011,10 +2012,12 @@ class ModuleDefense:
                     self._noter("   %d soldat(s) ne peuvent pas voyager sur ce monde : ils restent au chateau." % n_int)
                     interdits = []
                 elif ptt == 1:
+                    if rep and rep[1] == tours.CODE_SANS_MONNAIE:
+                        tours.noter_sans_plumes(self.jeu)
                     ptt = 0                                        # refuse avec plumes (plus de plumes ?) : sans, plutot que rien
                     self._noter("   envoi avec plumes refuse (%s) : essai sans plumes." % raison)
                 elif pos == 0:
-                    ptt = 1                                        # commandant VIP refuse : les suivants repartent avec plumes
+                    ptt = plumes()                                 # commandant VIP refuse : les suivants repartent avec plumes
                     break
                 else:
                     refuses += 1

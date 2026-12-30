@@ -97,6 +97,7 @@ DEPLACEMENTS_MAX = 200         # par heure : au-dela, quelque chose cloche, plus
 FINI, EN_POSE, EN_DEMOLITION, EN_AMELIORATION = 4, 2, 6, 13
 
 LIRE_ETAT = 60
+ETAT_FRAIS = 3                 # s : au-dela, les stocks sont relus juste avant un envoi (30/12 : les tours prennent des soldats toutes les 4 s)
 LIRE_CARTE = 1200              # s entre deux lectures de la carte (retours et niveaux des forts)
 ZONES_PAR_PASSAGE, ZONES_PAR_LOT = 30, 5
 CHERCHER_CHATEAU = 900         # s : pas de chateau sur les iles (nouvelle saison) : regarde de nouveau
@@ -623,10 +624,10 @@ class ModuleIles:
             self.fin = t + krs
         return rs
 
-    async def _lire_etat(self):
+    async def _lire_etat(self, force=False):
         t = self.horloge()
         arrive = any(self.lu_etat < f <= t for f in (self.fin_envoi, self.fin_ressources))
-        if t < self.lu_etat + LIRE_ETAT and not arrive:
+        if not force and t < self.lu_etat + LIRE_ETAT and not arrive:
             return True
         d = self._json(await self._demander("dcl", {"CD": 1}, delai=15))
         stocks = {}
@@ -661,6 +662,9 @@ class ModuleIles:
             self.pause_attaques = min(self.pause_attaques, self.horloge())
             self._soldats_arrives()
         return True
+
+    def _perime(self):
+        return self.horloge() - self.lu_etat > ETAT_FRAIS
 
     def _soldats_arrives(self):
         """Des soldats sont revenus ou arrives : les forts mis de cote faute de soldats sont regardes de nouveau, et les commandants repris."""
@@ -778,6 +782,15 @@ class ModuleIles:
         if not soldats or t < self.pause_retour or not self.source:
             return
         self.pause_retour = t + 300
+        if self._perime():                                # une attaque vient peut-etre de partir avec une partie d'entre eux
+            if not await self._lire_etat(True):
+                self.pause_retour = t + 30
+                return
+            ici = self._ici()
+            soldats = [[w, q] for w, q in ici["soldats"].items() if q > 0 and w in A_HYDROMEL]
+            if not soldats:
+                self.pause_retour = t + 30
+                return
         nb, reste = sum(q for _, q in soldats), "il en reste pour %s" % duree(heures * 3600)
         if self.simulation:
             self.pause_retour = t + 3600
@@ -791,7 +804,7 @@ class ModuleIles:
             ici["soldats"][w] = 0
         self._noter("RETOUR : %s soldats hydromel rentrent au chateau de depart, plus assez d'hydromel (%s)." % (fmt(nb), reste))
 
-    async def _ravitailler_hydromel(self):
+    async def _ravitailler_hydromel(self, frais=False):
         """Reserve d'hydromel de l'ile : remplie avant l'arrivee des soldats, puis sous le seuil du joueur. Plus personne pour en envoyer : ils rentrent."""
         t = self.horloge()
         if not self.hydro or self.lu_etat == float("-inf"):
@@ -829,6 +842,8 @@ class ModuleIles:
             if not (plein and la):                        # grenier plein et trop de soldats pain : pas de soldats a l'hydromel en plus
                 self.nourriture_avant = True
                 return
+        if not frais and self._perime():
+            return await self._lire_etat(True) and await self._ravitailler_hydromel(True)
         q, self.pause_hydro = min(besoin, dispo), t + 300
         texte = "%s hydromel%s" % (fmt(q), "" if source["AID"] == self.source["id"] else " depuis : %s" % nom)
         if self.simulation:
@@ -986,7 +1001,7 @@ class ModuleIles:
                 res[w] = max(res.get(w, 0), q)
         return res
 
-    async def _recharger(self):
+    async def _recharger(self, frais=False):
         """Soldats et engins : ce qui manque pour en garder assez sur l'ile."""
         r, t = self.cfg["recharge"], self.horloge()
         if not r["actif"] or t < self.pause_recharge or self.fin_envoi > t or not self._source() or self.lu_etat == float("-inf"):
@@ -1010,6 +1025,8 @@ class ModuleIles:
             return self._dire("recharge", "renforts en attente : la defense protege tes chateaux du vert.")
         if self._trop_tard(TRAJET):
             return self._dire("recharge", "plus de renforts : la saison finit bientot.")
+        if not frais and self._perime():
+            return await self._lire_etat(True) and await self._recharger(True)
         voulu, envoi, permis = max(1, garder - total), [], {False: 10 ** 9, True: 0}
         if possible:                                      # l'hydromel d'abord : ces soldats partent quand il est sur l'ile
             la = self._la(True)
@@ -1062,7 +1079,7 @@ class ModuleIles:
         self.manque = None
         self._noter("RENFORTS : %s ; %s." % (texte, await self._presser("1", self.fin_envoi)))
 
-    async def _ravitailler(self):
+    async def _ravitailler(self, frais=False):
         """Nourriture des soldats, bois et pierre de la preparation : un seul envoi a la fois (regle du jeu)."""
         t, ici, verts = self.horloge(), self._ici(), [v for v in self.verts if v["id"] in self.stocks]
         if t < self.pause_ressources or self.fin_ressources > t or not verts or self.lu_etat == float("-inf"):
@@ -1122,6 +1139,9 @@ class ModuleIles:
             return self._dire("ressources", "envoi de ressources en attente : la defense protege tes chateaux du vert.")
         if self._trop_tard():
             return self._dire("ressources", "plus d'envoi de ressources : il arriverait apres la fin de la saison.")
+        if not frais and self._perime():
+            self.pause_ressources = 0
+            return await self._lire_etat(True) and await self._ravitailler(True)
         noms = {"W": "bois", "S": "pierre", "F": "nourriture"}
         texte = ", ".join("%s %s" % (fmt(g[k]), noms[k]) for k in "WSF" if k in g) + (" depuis : %s" % depart["nom"] if rang else "")
         if self.simulation:
@@ -1804,7 +1824,7 @@ class ModuleIles:
         dehors = [e["arrivee"] + e["tt"] for e in self.en_route.values()] + [v for v in self.rentrent.values() if v > t]
         if dehors or self.fin_envoi > t:
             return max(2, min(60, max(dehors + [self.fin_envoi]) - t + 2))
-        if not await self._lire_etat():
+        if not await self._lire_etat(True):
             return 30
         heures = min((h for h in (self._heures_nourriture(True)[0], self._hydromel()[2]) if h is not None), default=None)
         soldats = [[w, q] for w, q in self._ici()["soldats"].items() if q > 0]
