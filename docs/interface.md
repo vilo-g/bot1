@@ -80,6 +80,10 @@ Dans `src/interface.html`, tout est dans `PAYSAGES` (aucun fichier image) : `PAL
 rotation, transparence), jamais une couche entière redessinée, sinon le PC rame. Le sujet se met à droite (x de 1100 à 1600 sur 1600) :
 le reste est caché par les cartes. `sceneDe(page)` choisit la scène, `majFond()` l'affiche.
 
+Mêmes dessins partout (30/12) : `drap` = un drapeau d'une seule pièce (un seul mouvement ; avant, 24 par drapeau, c'était la moitié du
+travail du processeur), `riviere` et `pont` = l'eau et le pont de pierre (Transferts, et l'accueil du site). L'eau d'un style vient
+toujours de `eau` dans `PAL`, jamais d'une couleur écrite dans une scène ; seule la mer des Îles a la sienne, plus profonde.
+
 ## Fenêtre « Bon à savoir » (18/12)
 
 Bouton **Bon à savoir** en haut à droite, sur toutes les pages : une fenêtre de sept rubriques repliables (jouer pendant que
