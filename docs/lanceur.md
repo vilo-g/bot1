@@ -445,7 +445,8 @@ Page Recrutement, carte « Hôpital ». « Soigner les blessés » est coché pa
 - À chaque passage du recrutement, le bot regarde l'hôpital de **tous** tes châteaux principaux et avant-postes qui en ont un, même là
   où rien n'est recruté (un château ouvert seulement pour ça : pas plus d'une fois toutes les 10 min).
 - Il remplit toutes les places libres avec la **première unité de la liste du jeu**, la quantité maximale à chaque fois :
-  5 + recherches + abonnement (10 par place sur la capture du 30/12), puis demande l'aide de l'alliance pour chaque soin lancé.
+  5 + recherches + abonnement (10 par place sur la capture du 30/12), puis demande l'aide de l'alliance, une seule
+  fois par château : elle vaut pour toutes ses places (code 273 = une demande est déjà ouverte, ce n'est pas une panne).
 - **Jamais de rubis** : seules les unités soignées en pièces le sont. Avec l'option, celles à rubis sont supprimées (définitif) ;
   une unité inconnue n'est ni soignée ni supprimée.
 - Avant chaque demande : château toujours ouvert, hôpital pas en travaux, place libre, blessés, pièces. Un refus : hôpital laissé 1 h.

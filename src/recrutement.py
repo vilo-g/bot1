@@ -34,11 +34,13 @@ Messages du jeu (capture du 13/11) :
   gpc -> {"A": [{"AID", "KID", "U": {"U": [unites debloquees], "L": [verrouillees]}}]}
 Hopital (30/12, option "hopital", capture du 30/12) : dans tous les chateaux principaux et avant-postes qui ont un hopital, meme ceux
   ou rien n'est recrute, toutes les places libres sont remplies avec la PREMIERE unite de la liste du jeu (sortOrder decroissant), la
-  quantite maximale a chaque fois, puis l'aide de l'alliance est demandee pour chaque place lancee.
+  quantite maximale a chaque fois, puis l'aide de l'alliance est demandee UNE fois pour le chateau (31/12).
   jaa -> gui.HI [[wodID, blesses]] (0 possible) et spl2.PIDL [[wodID ou -1 libre / -2 verrouillee, quantite, secondes restantes, vitesse,
          aide recue, numero du soin, ...]]
   hru {"U": wodID, "A": quantite} -> {"gui", "spl": {"LID": 2, "PIDL"}, "gcu"} (chateau OUVERT : le message ne dit pas lequel)
   ahr {"ID": numero du soin, "T": 2} -> ahh {"OP": {"RID": numero du soin}, "P": aides recues} (pas de reponse ahr si accepte)
+         a la 5e aide, TOUTES les places du chateau gagnent 20 % (capture), pas seulement celle demandee ; une seule demande ouverte par
+         chateau : code 273 (NO_MULTIPLE_ALLIANCEHELP) = il y en a deja une, ce n'est pas une panne
   hdu {"UT": [{"U", "A"}]} -> {"gui"} : supprime des blesses (bouton du jeu ; lu dans son code, pas encore vu en vrai)
   rei {} -> {"BR": [recherches faites]} ; quantite par place = 5 + recherches (effet 106) + abonnement (effet 106)
   Une unite se soigne en pieces (healingCostC1) ou en rubis (healingCostC2) : JAMAIS en rubis. Option "supprimer_rubis" : ces blesses
@@ -101,7 +103,8 @@ NOMS_HOPITAL = "Hospital"          # batiment dans items.json
 EFFET_SOINS = 106                  # type d'effet "blesses en plus par place" (recherches et abonnement)
 SOINS_BASE = 5                     # blesses par place sans bonus (BASIC_HEALINGLIMIT du jeu)
 PLACE_LIBRE = -1                   # premier nombre d'une place de soin libre (-2 : verrouillee)
-TYPE_AIDE_SOINS = 2                # ahr T=2 : aide pour un soin (une demande par place)
+TYPE_AIDE_SOINS = 2                # ahr T=2 : aide pour les soins d'un chateau (une seule demande ouverte par chateau)
+AIDE_DEJA_OUVERTE = 273
 PAUSE_HOPITAL = 600                # chateau ouvert seulement pour son hopital : pas plus souvent que toutes les 10 min
 RELIRE_RECHERCHES = 86400          # recherches relues une fois par jour
 TYPE_AIDE = 6                   # ahr T=6 : aide au recrutement
@@ -1057,7 +1060,7 @@ class ModuleRecrutement:
             return                                          # en travaux, ou pas lu : au passage suivant
         if self.supprimer:
             await self._supprimer_rubis(kid, c, etat)
-        unites, lances, numeros, manque = self.soins["unites"], [], [], False
+        unites, lances, manque = self.soins["unites"], [], False
         while self._ouvert_ici(kid) and (cid, HOPITAL) not in self.refus_actifs():
             liste = sorted((e for e in etat["blesses"] if e[1] > 0 and unites.get(e[0], (0, 0, 0))[1] > 0 and not unites[e[0]][2]),
                            key=lambda e: -unites[e[0]][0])  # l'ordre du jeu : plus grand sortOrder d'abord, puis l'ordre du message
@@ -1074,7 +1077,6 @@ class ModuleRecrutement:
                 libre[0], libre[1] = wid, n
                 liste[0][1] -= n
             else:
-                avant = {e[5] for e in etat["soins"] if e[0] > 0}
                 rep = await self._demander("hru", {"U": wid, "A": n})
                 d = T.json_ou_none(rep[2]) if rep and rep[1] == 0 else None
                 soins, reste = (lire_soins(d.get("spl")), lire_blesses(d.get("gui"))) if isinstance(d, dict) else (None, None)
@@ -1082,7 +1084,6 @@ class ModuleRecrutement:
                     self._refus_hopital(kid, c, "soin de %d x %s" % (n, nom_type(typ)), rep)
                     break
                 etat["soins"], etat["blesses"] = soins, reste
-                numeros += [e[5] for e in soins if e[0] > 0 and e[5] not in avant]
                 if isinstance(self.jeu.monnaies.get("C1"), int):
                     self.partage.pieces = self.jeu.monnaies["C1"]
                 self.nb_soignes += n
@@ -1092,12 +1093,12 @@ class ModuleRecrutement:
             self._dire_une_fois(cle, "   %s, hopital : pas assez de pieces (ou stock pas donne par le jeu) : rien n'est demande." % nom_lieu(kid, c))
         else:
             self.dits.pop(cle, None)
+        aide = await self._aide_soins(kid, etat["soins"])
         if lances:
-            aides = await self._aide_soins(numeros)
             reste = sum(e[1] for e in etat["blesses"])
             self.sortie("%sHOPITAL %s : %s en soin%s ; %s." % (
                 "[SIMULATION] " if self.simulation else "", nom_lieu(kid, c), ", ".join(lances),
-                ", aide de l'alliance demandee" if aides else "", "%s blesse(s) encore a l'hopital" % fmt_n(reste) if reste else "plus aucun blesse en attente"))
+                aide, "%s blesse(s) encore a l'hopital" % fmt_n(reste) if reste else "plus aucun blesse en attente"))
 
     def _refus_hopital(self, kid, c, quoi, rep):
         self.refus[(c["id"], HOPITAL)] = self.horloge() + PAUSE_REFUS
@@ -1120,27 +1121,30 @@ class ModuleRecrutement:
         self.sortie("%sHOPITAL %s : %s supprime(s) (soin payable seulement en rubis)." % (
             "[SIMULATION] " if self.simulation else "", nom_lieu(kid, c), ", ".join("%d x %s" % (n, nom_type(unites[w][3])) for w, n in vises)))
 
-    async def _aide_soins(self, numeros):
-        """Aide de l'alliance, une demande par soin lance. -> nombre de demandes acceptees."""
-        faites = 0
-        for numero in numeros:
-            if self.horloge() < self.aide_soins:
+    async def _aide_soins(self, kid, soins):
+        """Aide de l'alliance : UNE demande par chateau, elle vaut pour toutes ses places. Demandee tant qu'une place n'a pas eu d'aide, meme si
+        rien de nouveau n'est lance. -> suite de la phrase du journal ("" = rien demande)."""
+        sans = [e[5] for e in soins if e[0] > 0 and not e[4]]
+        if self.simulation or not sans or self.horloge() < self.aide_soins or not self._ouvert_ici(kid):
+            return ""
+        numero = sans[-1]                                   # la derniere place, comme dans la capture
+        await self.jeu.vider()
+        await self.jeu.envoyer("ahr", {"ID": numero, "T": TYPE_AIDE_SOINS})
+        for _ in range(20):                                 # ahh arrive aussi pour les demandes des autres membres
+            rep = await self.jeu.attendre({"ahr", "ahh"}, 5)
+            d = T.json_ou_none(rep[2]) if rep and rep[1] == 0 and rep[0] == "ahh" else None
+            if rep is None or rep[1] != 0 or isinstance(d, dict) and isinstance(d.get("OP"), dict) and d["OP"].get("RID") == numero:
                 break
-            await self.jeu.vider()
-            await self.jeu.envoyer("ahr", {"ID": numero, "T": TYPE_AIDE_SOINS})
-            for _ in range(20):                             # ahh arrive aussi pour les demandes des autres membres
-                rep = await self.jeu.attendre({"ahr", "ahh"}, 5)
-                d = T.json_ou_none(rep[2]) if rep and rep[1] == 0 and rep[0] == "ahh" else None
-                if rep is None or rep[1] != 0 or isinstance(d, dict) and isinstance(d.get("OP"), dict) and d["OP"].get("RID") == numero:
-                    break
-            if rep is None or rep[1] != 0:
-                self.aide_soins = self.horloge() + PAUSE_REFUS
-                self._dire_une_fois("aide soins", "   hopital : aide de l'alliance refusee par le jeu (%s), nouvel essai dans %s."
-                                    % ("pas de reponse" if rep is None else "code %s" % rep[1], duree(PAUSE_REFUS)))
-                break
+        if rep is not None and rep[1] == AIDE_DEJA_OUVERTE:
             self.dits.pop("aide soins", None)
-            faites += 1
-        return faites
+            return ", aide de l'alliance deja demandee"
+        if rep is None or rep[1] != 0:
+            self.aide_soins = self.horloge() + PAUSE_REFUS
+            self._dire_une_fois("aide soins", "   hopital : aide de l'alliance refusee par le jeu (%s), nouvel essai dans %s."
+                                % ("pas de reponse" if rep is None else "code %s" % rep[1], duree(PAUSE_REFUS)))
+            return ""
+        self.dits.pop("aide soins", None)
+        return ", aide de l'alliance demandee"
 
 
 # ============================================================================== branchement dans le lanceur commun (src/bot.py)
