@@ -1170,7 +1170,7 @@ header{flex-wrap:wrap;gap:8px 12px;padding:12px 16px}header>div:first-child{flex
       <section class="page" id="page-recrutement">
         <div class="carte">
           <h2>Royaumes</h2>
-          <p class="aide">Toutes les heures, le bot remplit la caserne et l'atelier, une unité cochée après l'autre. S'il manque des matériaux, il passe à la suivante.</p>
+          <p class="aide">Toutes les heures, le bot remplit la caserne et l'atelier, une unité cochée après l'autre. S'il manque des matériaux, il passe à la suivante. Rien de coché : pas de recrutement, l'hôpital et la fête marchent quand même.</p>
           <div class="royaumes" id="rc-royaumes"></div>
           <h3 class="sous-titre">Avant-postes du vert</h3>
           <p class="aide" id="rc-ap-aide"></p>
@@ -1188,7 +1188,7 @@ header{flex-wrap:wrap;gap:8px 12px;padding:12px 16px}header>div:first-child{flex
         </div>
         <div class="carte">
           <h2>Hôpital</h2>
-          <p class="aide">À chaque passage, le bot soigne les blessés de tous tes châteaux et avant-postes, puis demande l'aide de l'alliance. Payé en pièces, jamais en rubis.</p>
+          <p class="aide">Toutes les heures, le bot soigne les blessés de tous tes châteaux et avant-postes, puis demande l'aide de l'alliance. Payé en pièces, jamais en rubis.</p>
           <div class="grille g3">
             <label class="interrupteur"><input type="checkbox" id="rc-hopital"><i></i>Soigner les blessés</label>
             <label class="interrupteur"><input type="checkbox" id="rc-hopital-rubis"><i></i>Supprimer les blessés à rubis</label>
@@ -1261,7 +1261,7 @@ function choixCotes(valeur, choisir){
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
 const nomCheval = c => (CHEVAL.find(x => x[0] === c) || ["", "?"])[1].toLowerCase();
-const VERSION = "2026-12-31-bannieres";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2026-12-31-hopital";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
 const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null, berimond:null, iles:null};      // formulaires en cours
 const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false, berimond:false, iles:false};
@@ -3080,7 +3080,7 @@ function nomRc(k){
 }
 function erreursRecrutement(r){
   const e = [];
-  if(!r.royaumes.length && !r.avant_postes.length) e.push("Choisis au moins un royaume ou un avant-poste.");
+  if(!r.royaumes.length && !r.avant_postes.length && !r.hopital.actif && !r.fete.actif) e.push("Choisis au moins un royaume ou un avant-poste, ou coche l'hôpital ou la fête.");
   for(const k of clesChoisies(r)) if(!r.reglages[k].soldats.length && !r.reglages[k].engins.length)
     e.push(nomRc(k) + " : choisis au moins un type de soldat ou d'engin.");
   return e;

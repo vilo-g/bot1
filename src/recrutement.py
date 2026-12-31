@@ -405,11 +405,17 @@ def _liste_valide(v):
     return True
 
 
+def sans_recrutement(cfg):
+    """31/12 : aucun chateau coche, mais l'hopital (ou la fete) est regle : le module tourne quand meme, sans rien recruter."""
+    h = cfg.get("hopital")
+    return not cles_config(cfg) and (isinstance(h, dict) and h.get("actif") is True or fete_cfg(cfg) is not None)
+
+
 def config_valide(cfg):
     try:
         roy, ap = cfg.get("royaumes", []), cfg.get("avant_postes", [])
         if not (isinstance(roy, list) and all(k in ROYAUMES for k in roy) and isinstance(ap, list)
-                and all(n in AVANT_POSTES for n in ap) and (roy or ap)):
+                and all(n in AVANT_POSTES for n in ap) and (roy or ap or sans_recrutement(cfg))):
             return False
         for k in cles_config(cfg):
             r = reglage(cfg, k)
@@ -440,7 +446,8 @@ def resume_config(cfg):
         if r.get("engins"):
             morceaux.append("atelier de siege : " + _texte_liste(r["engins"]))
         lignes.append("%s - %s" % (nom_monde(k) + " (chateau principal)" if isinstance(k, int) else nom_lieu(k), " ; ".join(morceaux)))
-    lignes.append("plus haut niveau debloque, emplacements remplis au maximum, aide de l'alliance demandee a chaque fois")
+    lignes.append("plus haut niveau debloque, emplacements remplis au maximum, aide de l'alliance demandee a chaque fois" if lignes
+                  else "aucun recrutement (aucun chateau coche)")
     f = fete_cfg(cfg)
     lignes.append(("fete : type %d achetee jusqu'a 30 jours d'avance, puis plus rien jusqu'a moins de 3 jours, payee par le chateau d'un royaume du module "
                    "Tours dont la production de nourriture est positive et qui a la nourriture (sinon pas d'achat)" % f.get("type", FETE_DEFAUT))
@@ -1196,10 +1203,11 @@ async def lanceur_demarrer(jeu, cfg, ressources, args, partage, sortie=print, li
         else:
             sortie("ERREUR DE REGLAGE : avant-poste %d coche mais le compte n'en a que %d. Rien n'y est recrute ; corrige la page "
                    "Recrutement." % (n, len(aps)))
-    if not choisis:
+    if not choisis and not sans_recrutement(dict(cfg, royaumes=[], avant_postes=[])):
         raise ArretModule("Module recrutement : aucun chateau parmi ceux choisis.")
     sortie("")
-    sortie("CHATEAUX OU LE BOT RECRUTE :")
+    sortie("CHATEAUX OU LE BOT RECRUTE :" if choisis else "AUCUN RECRUTEMENT : le module fait seulement %s, toutes les heures." % (
+        " et ".join(["les soins de l'hopital"] * hopital_cfg(cfg)[0] + ["la fete"] * (fete_cfg(cfg) is not None))))
     for kid, c in choisis.items():
         sortie("  - %s" % (ROYAUMES.get(kid, kid) + " : chateau (%d,%d)" % (c["x"], c["y"]) if isinstance(kid, int) else nom_lieu(kid, c)))
     payeurs = {}

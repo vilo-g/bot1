@@ -447,6 +447,8 @@ achetée (seulement celles payées en nourriture ; par défaut +800 %, 6 h, 150 
 ## Hôpital (30/12)
 
 Page Recrutement, carte « Hôpital ». « Soigner les blessés » est coché par défaut, « Supprimer les blessés à rubis » ne l'est pas.
+- Sans aucun château coché (31/12), le module tourne quand même pour l'hôpital seul (ou la fête seule) : passage toutes les heures, rien
+  n'est recruté.
 - À chaque passage du recrutement, le bot regarde l'hôpital de **tous** tes châteaux principaux et avant-postes qui en ont un, même là
   où rien n'est recruté (un château ouvert seulement pour ça : pas plus d'une fois toutes les 10 min).
 - Il remplit toutes les places libres avec la **première unité de la liste du jeu**, la quantité maximale à chaque fois :

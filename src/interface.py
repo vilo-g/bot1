@@ -63,7 +63,7 @@ NOMS_UNITES = {215: "Vierge à bouclier", 2069: "Guerrier à arc court relique",
                556: "Tireur de la dure écaille", 523: "Archer ailé de verre", 484: "Pisteuse esseulée", 277: "Loup féroce"}     # noms avec accents pour la page
 # 31/12 : les autres soldats, nom du jeu (src/unites.json)
 NOMS_UNITES = {**{w: u[0] for w, u in chateaux_direct.lire_unites().items() if w in tours.IDS_UNITES_TOURS}, 299: "Valkyrie pisteuse de Pâques", **NOMS_UNITES}
-VERSION = "2026-12-31-bannieres"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
+VERSION = "2026-12-31-hopital"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
 ETAT_PERIME = 30            # secondes : sans nouvelle du bot depuis plus longtemps, on le considere arrete
 JOURNAUX = {"bot": lambda: bot.FICHIER_CONSOLE, "tours": lambda: tours.FICHIER_JOURNAL,
             "forteresses": lambda: forteresses.FICHIER_JOURNAL}
@@ -1308,8 +1308,6 @@ def normaliser_recrutement(data, ancienne=None):
     if (not isinstance(roy, list) or not all(isinstance(k, int) and k in tours.ROYAUMES for k in roy)
             or not isinstance(aps, list) or not all(isinstance(n, int) and n in tours.AVANT_POSTES for n in aps)):
         raise ErreurSaisie(["Royaumes ou avant-postes invalides."])
-    if not roy and not aps:
-        raise ErreurSaisie(["Choisis au moins un royaume ou un avant-poste."])
     cfg["royaumes"] = sorted(set(roy))
     cfg["avant_postes"] = sorted(set(aps))
     cfg["reglages"] = {}
@@ -1351,6 +1349,8 @@ def normaliser_recrutement(data, ancienne=None):
         else:
             cfg["hopital"] = {"actif": h.get("actif") is not False, "supprimer_rubis": h.get("supprimer_rubis") is True}
     cfg["commandants"] = []
+    if not roy and not aps and not erreurs and not recrutement.sans_recrutement(cfg):      # 31/12 : l'hôpital ou la fête seuls suffisent
+        erreurs.append("Choisis au moins un royaume ou un avant-poste, ou coche l'hôpital ou la fête.")
     if erreurs:
         raise ErreurSaisie(erreurs)
     return cfg
