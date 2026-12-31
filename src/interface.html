@@ -580,6 +580,7 @@ body.sans-defilement{overflow:hidden}
 /* page « Mes châteaux » : toute la largeur ; les colonnes suivent la place qu'il y a */
 #page-chateaux{container-type:inline-size}
 .chx-haut p{margin:0 0 12px}.chx-chiffres .suite{white-space:normal;line-height:1.3;margin-top:2px}.chx-chiffres{align-items:stretch}.chx-chiffres>div{margin:0}.chx-chiffres .suite>span:not([data-chx]){display:block;white-space:nowrap}.chx-chiffres.total{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.chx-trajet.groupe{padding:9px 12px;border:1px solid var(--line);border-radius:calc(9px*var(--rk));background:var(--panel2);grid-template-columns:auto 1fr;gap:5px 10px}.chx-trajet.groupe>.ou,.chx-trajet.groupe>.suite{grid-column:1/-1;grid-row:auto}.chx-trajet.groupe>.nombre{font-size:17px}.chx-trajet .suite{color:var(--muted);font-size:12.5px}
 .chx-trajet .butin-chx{grid-column:1/-1;color:var(--muted);font-size:12.5px;margin-top:-3px}
 .chx-cartes{display:grid;gap:10px}.chx-carte{margin:0;padding:0;border-left:4px solid var(--ici);overflow:hidden}
 .chx-tete{display:flex;align-items:center;gap:12px;width:100%;padding:13px 16px;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}.chx-tete:hover{background:var(--voile)}.chx-tete:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}
@@ -597,7 +598,7 @@ body.sans-defilement{overflow:hidden}
 .chx-unite{display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:calc(8px*var(--rk));background:var(--panel2);min-width:0}.chx-unite img{width:34px;height:38px;object-fit:contain;flex:none}
 .chx-unite div{min-width:0}.chx-unite small{display:block;color:var(--muted);font-size:12px;line-height:1.25;overflow-wrap:anywhere}.chx-unite b{font-variant-numeric:tabular-nums}
 .chx-engins .chx-unites{grid-template-columns:repeat(auto-fill,minmax(min(100%,215px),1fr));gap:4px 6px}.chx-engins .chx-unite{padding:3px 8px}.chx-engins .chx-unite img{width:26px;height:26px}
-.chx-engins .chx-unite div{flex:1;display:flex;align-items:center;justify-content:space-between;gap:8px}.chx-engins .chx-unite b{flex:none;font-size:13px}.chx-engins .chx-unite{min-height:36px}.chx-unite.vide{visibility:hidden}@container(max-width:500px){.chx-unite.vide{display:none}}.chx-engins h4{display:flex;align-items:center;min-height:28px}
+.chx-engins .chx-unite div{flex:1;display:flex;align-items:center;justify-content:space-between;gap:8px}.chx-engins .chx-unite b{flex:none;font-size:13px}.chx-engins .chx-unite{min-height:36px}.chx-unite.vide{visibility:hidden}@container(max-width:500px){.chx-unite.vide{display:none}}.chx-detail h4{display:flex;align-items:center;min-height:28px}.chx-detail:not(.chx-engins) .chx-unite{min-height:58px}
 .chx-pages{margin-left:auto;display:flex;align-items:center;gap:8px;font-weight:600;font-variant-numeric:tabular-nums}.chx-pages button{all:unset;box-sizing:border-box;cursor:pointer;width:32px;height:28px;display:grid;place-items:center;border:1px solid var(--line2);border-radius:calc(8px*var(--rk));background:var(--panel2);color:var(--text);font-size:18px;line-height:1}.chx-pages button:hover{border-color:var(--accent)}.chx-pages button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .chx-vivres{margin-top:14px;display:grid;gap:9px}.chx-vivre{display:grid;grid-template-columns:82px 1fr auto;gap:3px 10px;align-items:baseline;font-variant-numeric:tabular-nums}
 .chx-vivre .kd-barre{grid-column:1/-1;grid-row:2;margin:0}.chx-vivre .kd-barre i{background:var(--ok)}.chx-vivre.baisse .kd-barre i{background:var(--orange)}.chx-vivre .gain{color:var(--ok)}.chx-vivre small{color:var(--muted);font-weight:400}.chx-vivre .reste{grid-column:1/-1;grid-row:3;color:var(--muted);font-size:12.5px;margin-top:-1px}.chx-vivre .reste:empty{display:none}
@@ -710,7 +711,7 @@ header{flex-wrap:wrap;gap:8px 12px;padding:12px 16px}header>div:first-child{flex
 :root[data-fond][data-style]{--fd-nav:color-mix(in srgb,var(--nav) 90%,transparent);--fd-tete:color-mix(in srgb,var(--tete) 88%,transparent)}
 :root[data-fond] nav{background:var(--fd-nav)}:root[data-fond] header{background:var(--fd-tete)}
 /* --voir : part de couleur des cartes ; --voir2 : des cases posées dessus (--plein2 : la même, sans transparence) */
-:root{--plein2:var(--panel2);--voir:68%;--voir2:45%}[data-style=clair]{--voir:72%}[data-style=bois]{--voir:70%}[data-style=glacier]{--voir:78%}[data-style=braise]{--voir:64%}:root[data-fond=perso]{--voir:82%;--voir2:60%}
+:root{--plein2:var(--panel2);--voir:80%;--voir2:70%}[data-style=clair]{--voir:82%}[data-style=bois]{--voir:81%}[data-style=glacier]{--voir:85%}[data-style=braise]{--voir:78%}:root[data-fond=perso]{--voir:88%;--voir2:78%}
 /* les couleurs de texte se rapprochent du texte normal : elles restent lisibles sur le paysage */
 :root{--c-muted:var(--muted);--c-dim:var(--dim);--c-doux:var(--doux);--c-ok:var(--ok);--c-errtx:var(--errtx);--c-orange:var(--orange);--c-info:var(--info)}
 :root[data-fond] .page .carte{--panel2:color-mix(in srgb,var(--plein2) var(--voir2),transparent);--muted:color-mix(in srgb,var(--c-muted) 45%,var(--text));--dim:color-mix(in srgb,var(--c-dim) 45%,var(--text));--doux:color-mix(in srgb,var(--c-doux) 55%,var(--text));
@@ -1979,8 +1980,8 @@ const PAYSAGES = (() => {
   const ambiance = (id, p, g = 3) => id === "base" ? lucioles(g + 4, 16, "#ffd77a") : id === "clair" ? pluie(g, 12, "monte", ["#ffffff", "#fff3bf"], .26, 14) + oiseaux(p, id) : id === "bois" ? pluie(g, 20, "petale", ["#d9694a", "#f0c04a", "#b8501f"], .7, 22) + oiseaux(p, id) : id === "glacier" ? pluie(g, 58, "neige", "#ffffff", .3, 9) : pluie(g, 40, "monte", ["#ffb057", "#ff7a2a", "#ffd98a"], .25, 16) + oiseaux(p, id);
   const chemin = (d, p, y0, y1) => P(d, lg(0, y0, 0, y1, [0, p.ch[0]], [1, p.ch[1]])) + T(d, sombre(p.ch[1], .12), 2, .3);
   // la rivière : [milieu, hauteur, demi-largeur], un bord puis l'autre
-  const riviere = (lit, p, f) => { const bord = (l, d) => l.slice(1).reduce((t, q, i) => t + `Q${l[i][0]} ${l[i][1]} ${(l[i][0] + q[0]) / 2} ${(l[i][1] + q[1]) / 2}`, d) + `L${l.at(-1)[0]} ${l.at(-1)[1]}`, a = lit.map(([x, y, l]) => [x - l, y]), b = lit.map(([x, y, l]) => [x + l, y]), c = [...b].reverse();
-    return P(bord(a, `M${a[0]}`) + bord(c, `L${c[0]}`) + "z", f) + T(bord(a, `M${a[0]}`) + bord(b, `M${b[0]}`), clair(p.eau[0], .3), 3, .5); };
+  const riviere = (lit, p, f, trait = 1) => { const bord = (l, d) => l.slice(1).reduce((t, q, i) => t + `Q${l[i][0]} ${l[i][1]} ${(l[i][0] + q[0]) / 2} ${(l[i][1] + q[1]) / 2}`, d) + `L${l.at(-1)[0]} ${l.at(-1)[1]}`, a = lit.map(([x, y, l]) => [x - l, y]), b = lit.map(([x, y, l]) => [x + l, y]), c = [...b].reverse();
+    return P(bord(a, `M${a[0]}`) + bord(c, `L${c[0]}`) + "z", f) + (trait ? T(bord(a, `M${a[0]}`) + bord(b, `M${b[0]}`), clair(p.eau[0], .3), 3, .5) : ""); };
   const dans = (d, t) => { const i = "g" + ++nid; D.push(`<clipPath id="${i}"><path d="${arr(d)}"/></clipPath>`); return `<g clip-path="url(#${i})">${t}</g>`; };
   // le pont de pierre : cx = son milieu, eau = le niveau de l'eau, d = demi-largeur de la rivière, l = demi-longueur du pont, k = sa taille ; arches [écart au milieu, demi-largeur, hauteur] ;
   // pres et loin = les deux bords de la route (hauteur selon x) ; sol = [terrain, couleur] des rives, berge = jusqu'où elles descendent sous l'eau. fond() se dessine avant ceux qui passent, devant() après eux
@@ -2138,13 +2139,16 @@ const PAYSAGES = (() => {
         + banniere(1300, 640, 150, p.drap[0], p.boisO, p.drap[1]) + banniere(1560, 640, 150, p.drap[0], p.boisO, p.drap[1]) + [[190, 742], [350, 742], [650, 742], [950, 742], [1160, 742], [1318, 760], [1542, 760]].map(([x, y]) => torche(x, y, 1.75, p)).join("") + F(homme(1306, 892, 2, p.bleu, {casque:1, lance:1, bouclier:p.drap[0]}) + homme(1556, 892, 2, p.bleu, {casque:1, lance:1, bouclier:p.drap[0]})) + drap(1431, 214, 80, 36, p.drap[0]) + ambiance(id, p, 23); }],
     // Une route relie deux châteaux : les convois vont de l'un à l'autre et reviennent
     transferts:[1, (id, p) => { const k0 = COL(588, 520, 622, 560), k1 = COL(716, 694, 712, 690), X = 1428, Y = 516, K = 1.26, autre = [p.mur[0], p.mur[1], p.mur[2], {base:"#41588f", clair:"#d8603f", bois:"#5a6f4a", glacier:"#5f8fc4", braise:"#7c2a17"}[id], id === "clair" ? p.bleu : p.mur[4]];
-      // un ruisseau descend entre les deux châteaux ; la route le passe sur un pont, dont les bords suivent ceux de la route
+      // une seule rivière : elle sort d'un lac au pied des montagnes, passe sous le pont et s'élargit jusqu'en bas de l'image ; les bords du pont suivent ceux de la route
+      const LIT = [[1112, 600, 10], [1130, 612, 10], [1121, 630, 13], [1092, 653, 19], [1082, 681, 30], [1102, 712, 46], [1124, 746, 60], [1128, 784, 66], [1128, 812, 70], [1126, 836, 78], [1114, 864, 98], [1092, 900, 132], [1086, 916, 142]];
+      const eau = () => riviere(LIT.map(([x, y, l]) => [x, y, l * 1.09 + 2]), p, mix(sombre(p.s[2], .3), p.pierre, .3), 0) + riviere(LIT, p, lg(0, 594, 0, 900, [0, clair(p.eau[0], .12)], [.55, p.eau[0]], [1, p.eau[1]]));
+      const lac = () => P("M900 591C960 583 1040 582 1120 583S1240 586 1270 590V602C1210 609 1150 608 1112 607S960 603 900 591z", lg(0, 582, 0, 608, [0, clair(p.eau[0], .34)], [1, clair(p.eau[0], .1)])) + T("M900 591C960 603 1060 606 1112 607S1210 609 1270 602", mix(sombre(p.s[0], .2), p.pierre, .3), 1.8, .7) + T("M1010 591h52M1080 596h38M1040 600h26M1128 589h30", p.eau2, 1.4, .6);
       const auBord = s => { const b = bord(s).filter(q => q[0] > 985 && q[0] < 1275 && q[1] > 690); return x => { const i = Math.max(1, b.findIndex(q => q[0] >= x)), [u, v] = [b[i - 1], b[i]]; return u[1] + (v[1] - u[1]) * (x - u[0]) / (v[0] - u[0]); }; };
       const passage = pont(p, {cx:1128, eau:812, d:69, l:92, k:.62, arches:[[-51, 17, 24], [0, 24, 31], [51, 17, 24]], pres:auBord(1.12), loin:auBord(-1.05), sol:[k1, p.s[2]], berge:17});
-      return cielDe(id, p) + relief(p) + F(sol(k0, p.s[0], 3, p) + foret(41, 28, k0, 34, 50, p, 0, 1230) + butte(806, 574, 270, p.s[0], p, 104) + chateau(806, 580, .86, p.mur) + butte(X, 510, 360, p.s[1], p, 172) + citadelle(X, Y, K, autre)) + drapeaux(806, 580, .86, p.drap[0]) + [[62.3, 236.5, 30], [-31.2, 186, 26], [98.3, 133, 22]].map(([a, b, l]) => drap(X + a * K, Y - b * K, l * K, l * .44 * K, p.drap[1])).join("") + brume(590, 90, p.brume, .3, 40, 7)
-        + F(sol(k1, p.s[2], 9, p, 70, 60) + foret(5, 17, k1, 40, 88, p, 0, 640) + foret(23, 30, k1, 12, 58, p, 0, 1290, 1010) + P("M0 838Q400 806 800 822T1600 800V900H0z", lg(0, 800, 0, 890, [0, p.eau[0]], [1, p.eau[1]])) + T("M0 838Q400 806 800 822T1600 800", clair(p.eau[0], .35), 3, .6) + riviere([[1112, 600, 3], [1120, 622, 7], [1108, 648, 12], [1094, 676, 18], [1102, 706, 28], [1124, 742, 44], [1128, 784, 60], [1128, 812, 69], [1127, 829, 73]], p, lg(0, 594, 0, 890, [0, p.eau[0]], [.7, p.eau[0]], [1, p.eau[1]])) + route(p) + passage.fond() + poteau(1206, 712, .9, p) + rochers(866, 712, .5, p.pierre) + rochers(1296, 790, .7, p.pierre)) + reflets(31, 22, 20, 1580, 832, 880, p.eau2)
+      return cielDe(id, p) + relief(p) + F(sol(k0, p.s[0], 3, p) + foret(41, 24, k0, 34, 50, p, 0, 960) + lac() + butte(806, 574, 270, p.s[0], p, 104) + chateau(806, 580, .86, p.mur) + butte(X, 510, 360, p.s[1], p, 172) + citadelle(X, Y, K, autre)) + drapeaux(806, 580, .86, p.drap[0]) + [[62.3, 236.5, 30], [-31.2, 186, 26], [98.3, 133, 22]].map(([a, b, l]) => drap(X + a * K, Y - b * K, l * K, l * .44 * K, p.drap[1])).join("") + brume(590, 90, p.brume, .3, 40, 7)
+        + F(sol(k1, p.s[2], 9, p, 70, 60) + foret(5, 17, k1, 40, 88, p, 0, 640) + eau() + route(p) + passage.fond() + poteau(1206, 712, .9, p) + rochers(866, 712, .5, p.pierre) + rochers(1296, 790, .7, p.pierre)) + reflets(31, 9, 1040, 1150, 838, 892, p.eau2)
         + [["retour", "pierre", "#8a5a3a", 29], ["retour", p.toile[0], "#b09070", 11], ["aller", "bois", "#8a5a3a", 29], ["aller", "huile", "#b09070", 11]].map(([sens, t, robe, d]) => convoi(p, t, robe, sens, 36, d)).join("")
-        + F(passage.devant() + sol(COL(880, 856, 896, 878), p.s[3], 17, p, 60, 24) + foret(17, 14, COL(880, 856, 896, 878), 18, 124, p, 1, 880) + rochers(1010, 892, 1.2, p.pierre) + rochers(1520, 896, 1.3, p.pierre)) + ambiance(id, p, 25); }],
+        + F(passage.devant() + sol(COL(880, 856, 896, 878), p.s[3], 17, p, 60, 24) + dans("M880 850H1320V900H880z", eau()) + foret(17, 14, COL(880, 856, 896, 878), 18, 124, p, 1, 880) + rochers(944, 892, 1.1, p.pierre) + rochers(1286, 886, .8, p.pierre) + rochers(1520, 896, 1.3, p.pierre)) + ambiance(id, p, 25); }],
     // La cour de la caserne, l'entraînement en cours
     recrutement:[1, (id, p) => { const k0 = COL(590, 520, 618, 556), k1 = COL(700, 668, 700, 680), c = p.mur; return cielDe(id, p) + relief(p) + F(sol(k0, p.s[0], 3, p) + foret(41, 28, k0, 32, 50, p, 0, 1010) + butte(1400, 624, 380, p.s[1], p, 240) + G(1396, 662, 2, E(0, 1, 118, 6, "#000000", .24) + tour(-112, -96, 30, 96, c, {mat:1}) + R(-86, -52, 186, 52, lg(-86, 0, 100, 0, [0, clair(c[0], .1)], [.5, c[0]], [1, mix(c[0], c[1], .45)])) + briques(51, -84, -50, 182, 48, c, .3) + P("M-94 -50L-72 -92H86L108 -50z", lg(-94, 0, 108, 0, [0, clair(c[3], .18)], [.45, c[3]], [1, mix(c[3], c[1], .5)])) + T("M-88 -60h190M-82 -71h178M-77 -82h166", sombre(c[3], .45), 1.1, .5) + R(-94, -52, 202, 4, p.boisO) + [-62, -36, 40, 66].map(a => fen(a, -18, c, 1.5)).join("") + porte(2, 0, 15, 40, c) + etendard(-22, -44, 9, 26, p.drap[0], p.drap[1]) + etendard(17, -44, 9, 26, p.drap[0], p.drap[1]))) + drap(1204, 340, 46, 21, p.drap[0]) + fumee(1530, 470, .9, id === "clair" ? "#d3dbe8" : "#a9a4b4") + torche(1348, 634, .9, p) + torche(1452, 634, .9, p)
         + F(sol(k1, p.s[2], 9, p, 60, 50) + chemin("M980 900Q1060 740 1250 712T1600 696V900z", p, 696, 900) + mannequin(1120, 800, 1.15, p) + mannequin(1548, 776, 1.1, p) + cible(1010, 832, 1.35, p)) + combattant(1186, 804, 1.5, p.bleu, p, -1, .4) + combattant(1484, 778, 1.4, p.rouge, p, 1, .1)
@@ -3728,14 +3732,14 @@ function uniteChx(w, n){
 function detailChx(c){
   const groupe = (titre, l, genres, court=0) => { const x = (l || []).filter(([w]) => genres.includes((chx.d.unites[w] || [0, 0, "sa"])[2])).sort((a, b) => b[1] - a[1]);
     if(!x.length) return null;
-    // les engins : 12 à la fois, les plus nombreux d'abord ; des flèches pour les suivants (elles tournent en rond)
-    const cle = c.id + genres[0], nb = court ? Math.ceil(x.length / court) : 1, p = Math.min(chx.pages[cle] || 0, nb - 1), vus = nb > 1 ? x.slice(p * court, (p + 1) * court) : x;
-    const fleche = (sens, mot, signe) => el("button",{type:"button", id:"chx-" + mot + "-" + cle, title:"Engins " + mot + "s", "aria-label":"Engins " + mot + "s", onclick:() => { chx.pages[cle] = (p + sens + nb) % nb; chx.cle = ""; dessinerChateaux(); }}, signe);
+    // 10 sortes de soldats ou 12 d'engins à la fois, les plus nombreux d'abord ; des flèches pour la suite (elles tournent en rond)
+    const cle = c.id + titre.replace(/\W+/g, ""), quoi = genres[0][0] === "s" ? "Soldats " : "Engins ", nb = court ? Math.ceil(x.length / court) : 1, p = Math.min(chx.pages[cle] || 0, nb - 1), vus = nb > 1 ? x.slice(p * court, (p + 1) * court) : x;
+    const fleche = (sens, mot, signe) => el("button",{type:"button", id:"chx-" + mot + "-" + cle, title:quoi + mot + "s", "aria-label":quoi + mot + "s", onclick:() => { chx.pages[cle] = (p + sens + nb) % nb; chx.cle = ""; dessinerChateaux(); }}, signe);
     return el("div",{class:"chx-groupe"}, el("h4",{}, titre, el("small",{}, courtN(x.reduce((s, u) => s + u[1], 0))),
         nb > 1 ? el("span",{class:"chx-pages"}, fleche(-1, "précédent", "‹"), el("span",{"aria-live":"polite"}, (p + 1) + " / " + nb), fleche(1, "suivant", "›")) : null),
       el("div",{class:"chx-unites"}, vus.map(([w, n]) => uniteChx(w, n)), nb > 1 ? Array.from({length:court - vus.length}, () => el("div",{class:"chx-unite vide", "aria-hidden":"true"})) : null)); };
-  const soldats = [groupe("Au château : attaque", c.ici, ["sa"]), groupe("Au château : défense", c.ici, ["sd"]), groupe("Dehors", c.dehors, ["sa","sd"]),
-    groupe("Blessés", c.blesses, ["sa","sd"])].filter(Boolean), engins = [groupe("Engins d'attaque", c.ici, ["ea"], 12), groupe("Engins de défense", c.ici, ["ed"], 12)].filter(Boolean);
+  const soldats = [groupe("Au château : attaque", c.ici, ["sa"], 10), groupe("Au château : défense", c.ici, ["sd"], 10), groupe("Dehors", c.dehors, ["sa","sd"], 10),
+    groupe("Blessés", c.blesses, ["sa","sd"], 10)].filter(Boolean), engins = [groupe("Engins d'attaque", c.ici, ["ea"], 12), groupe("Engins de défense", c.ici, ["ed"], 12)].filter(Boolean);
   return [el("div",{class:"chx-detail"}, soldats.length ? soldats : el("p",{class:"aide"}, "Aucun soldat ici.")), engins.length ? el("div",{class:"chx-detail chx-engins"}, engins) : null];
 }
 function vivreChx(nom, r, t){
@@ -3752,7 +3756,7 @@ function trajetChx(x){
   return el("div",{class:"chx-trajet"}, el("span",{class:"puce " + puce}, quoi),
     el("span",{class:"ou"}, (["menace","khan","renfort","retour"].includes(x.quoi) ? "depuis " : "vers ") + lieu + " (" + x.x + "," + x.y + ")" + (x.soldats ? ", " + pl(x.soldats, "soldat") : "")),
     el("b",{"data-chx":String(x.arrivee)}, ""),
-    (x.butin || []).length ? el("span",{class:"butin-chx"}, "Butin : " + x.butin.map(([k, n]) => (NOMS_BUTIN.find(b => b[0] === k) || [0, "autre"])[1].toLowerCase() + " " + courtN(n)).join(", ")) : null);
+    (x.butin || []).length ? el("span",{class:"butin-chx"}, "Butin : " + texteButin(x.butin)) : null);
 }
 function cantoLigneChx(k){                 // ligne fermée
   if(!k) return null;
@@ -3807,7 +3811,7 @@ function carteChx(c, t){
       el("div",{class:"chx-vivres"}, VIVRES_CHX.filter(([k]) => res[k] && (res[k][0] > 0 || res[k][2])).map(([k, nom]) => vivreChx(nom, res[k], t))),
       autres.length ? el("div",{class:"chx-autres"}, autres.map(([k, nom]) => el("div",{title:fmtN(res[k][0]) + (res[k][1] ? " sur " + fmtN(res[k][1]) : "")}, el("small",{}, nom), el("b",{}, courtN(res[k][0])),
         el("span",{}, res[k][1] && res[k][0] >= res[k][1] ? "plein" : res[k][2] ? "+" + courtN(res[k][2]) + " /h" : "")))) : null,
-      traj.length ? el("div",{class:"chx-trajets"}, traj.map(trajetChx)) : null),
+      traj.length ? el("div",{class:"chx-trajets"}, trajetsChx(traj, t)) : null),
     detail));
 }
 function dessinerChateaux(){
@@ -3832,7 +3836,7 @@ function dessinerChateaux(){
 function compterChx(){
   if(!chx.d || !$("#page-chateaux").classList.contains("visible")) return;
   const t = heureChx();
-  document.querySelectorAll("#page-chateaux [data-chx]").forEach(x => { const r = +x.dataset.chx - t; x.textContent = r > 0 ? dureeTxt(r) : x.closest(".chx-trajet") ? "maintenant" : "quelques secondes"; });
+  document.querySelectorAll("#page-chateaux [data-chx]").forEach(x => { const r = +x.dataset.chx - t; x.textContent = r > 0 ? dureeTxt(r) : x.tagName === "B" && x.closest(".chx-trajet") ? "maintenant" : "quelques secondes"; });
   if((serveur.bot || {}).etat === "en_marche") document.querySelectorAll("#page-chateaux [data-chx-vu]").forEach(x => { x.textContent = "il y a " + dureeTxt(t - +x.dataset.chxVu); });
 }
 /* ------------------------------------------------------------------ page Khan en direct (16/11) */
@@ -5245,6 +5249,23 @@ function dessinerSessions(){
 let comptesBilan = () => [{nom:"", bilan:serveur.bilan}];
 let periodeBilan = "jour", bilanVu = "";
 const PERIODES_BILAN = [["jour", "Aujourd'hui", "aujourd'hui"], ["hier", "Hier", "hier"], ["semaine", "7 jours", "ces 7 derniers jours"]];
+// plusieurs armées du même genre : une seule ligne (le détail est dans le journal) ; les attaques contre le joueur restent une par une
+const CIBLES_CHX = {2:["tour","tours"], 11:["forteresse","forteresses"], 27:["camp nomade","camps nomades"], 29:["camp samouraï","camps samouraïs"], 21:["camp des corbeaux","camps des corbeaux"], 34:["camp des corbeaux","camps des corbeaux"], 35:["sur le Khan","sur le Khan"], 25:["fort des îles","forts des îles"], 15:["à Bérimond","à Bérimond"], 17:["à Bérimond","à Bérimond"]};
+const texteButin = l => l.map(([k, n]) => (NOMS_BUTIN.find(b => b[0] === k) || [0, "autre"])[1].toLowerCase() + " " + courtN(n)).join(", ");
+function trajetsChx(l, t){
+  const res = l.filter(x => x.quoi === "menace" || x.quoi === "khan").map(trajetChx);
+  for(const [quoi, titre] of [["attaque","Tes attaques"], ["retour","Armées qui rentrent"], ["renfort","Renforts reçus"], ["envoi","Tes envois"]]){
+    const g = l.filter(x => x.quoi === quoi); if(g.length < 2){ res.push(...g.map(trajetChx)); continue; }
+    const ou = {}, butin = {}, h = g.map(x => x.arrivee).filter(x => x > t).sort((a, b) => a - b), soldats = g.reduce((s, x) => s + (x.soldats || 0), 0);
+    for(const x of g){ const c = CIBLES_CHX[x.lieu] || ["château","châteaux"]; (ou[c[1]] = ou[c[1]] || [0, c])[0]++; for(const [k, n] of x.butin || []) butin[k] = (butin[k] || 0) + n; }
+    const cibles = Object.values(ou).sort((a, b) => b[0] - a[0]).map(([n, c]) => n + " " + c[n > 1 ? 1 : 0]).join(", "), b = NOMS_BUTIN.filter(([k]) => butin[k]).map(([k]) => [k, butin[k]]);
+    res.push(el("div",{class:"chx-trajet groupe"}, el("span",{class:"puce " + QUOI_CHX[quoi][1]}, titre), el("b",{class:"nombre"}, fmtN(g.length)), el("span",{class:"ou"}, (quoi === "retour" || quoi === "renfort" ? "Depuis : " : "Cibles : ") + cibles),
+      el("span",{class:"suite"}, soldats ? pl(soldats, "soldat") + ". " : "", h.length ? (quoi === "retour" ? "Première là dans " : "Prochaine arrivée dans ") : "Arrivées en cours.", h.length ? el("span",{"data-chx":String(h[0])}, "") : null,
+        h.length > 1 ? (quoi === "retour" ? ", toutes là dans " : ", dernière dans ") : null, h.length > 1 ? el("span",{"data-chx":String(h[h.length - 1])}, "") : null, h.length ? "." : null),
+      b.length ? el("span",{class:"suite"}, "Butin : " + texteButin(b)) : null));
+  }
+  return res;
+}
 const NOMS_BUTIN = [["C1","Pièces"], ["C2","Rubis"], ["F","Nourriture"], ["W","Bois"], ["S","Pierre"], ["I","Fer"], ["C","Charbon"], ["O","Huile"], ["G","Verre"], ["HONEY","Miel"], ["MEAD","Hydromel"], ["BEEF","Bœuf"],
   ["KT","Tablettes"], ["ST","Jetons de samouraïs"], ["A","Aigues-marines"], ["IAP","Points des îles"]];
 const NOMS_CIBLES = {tours:"Tours", forteresses:"Forteresses", nomades:"Nomades", samourais:"Samouraïs", corbeaux:"Corbeaux de sang", khan:"Khan", iles:"Îles", berimond:"Bérimond", autres:"Autres"};
