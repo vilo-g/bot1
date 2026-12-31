@@ -4936,6 +4936,7 @@ function dessinerIles(){
     la.push(el("div",{class:"grille g3"}, champ("il-cmd", "Commandants", a, "commandants", {type:"text", placeholder:"ex. 1;2;3"}),
       champ("il-distance", "Distance maximale (cases)", a, "distance", {type:"number", min:1, max:info.distance_max}),
       champ("il-pertes", "Pertes prévues au plus (%)", a, "pertes_max", {type:"number", min:1, max:100})));
+    la.push(el("p",{class:"aide"}, "Ces commandants ne servent qu'aux îles tant que ce module attaque : les autres modules prennent les leurs. Seule la Défense peut en prendre un, pour sauver des soldats."));
     la.push(el("p",{class:"aide"}, "Toujours en plumes. S'il n'y en a plus, en pièces."));
     la.push(el("p",{class:"aide"}, "Quand le bot choisit, il n'attaque pas s'il risque de perdre. Après " + info.defaites + " défaites de suite, il arrête d'attaquer."));
   }

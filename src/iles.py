@@ -23,6 +23,7 @@ Choix du joueur (29/12) :
     d'avant rapporte plus (essaye : 2 jours +60 %, 5 jours -4 %) ;
   - objectif atteint : tout s'arrete, et les soldats rentrent si la nourriture ne suffit pas ; sinon les cargos montent au maximum, puis
     seulement les forts.
+Choix du joueur (31/12) : les commandants des iles ne servent qu'aux iles tant que le module attaque (avant : pretes entre deux forts).
 Choix du joueur (30/12), soldats a l'hydromel : la place pour l'hydromel (MRMEAD) vient du heros du bailli de l'ile, 0 sans lui. L'hydromel part
 d'abord, les soldats une fois qu'il est arrive ; ils servent avant les soldats pain, qui completent. Plus d'hydromel nulle part : ils rentrent au vert.
 Jamais de rubis : fin gratuite, passe-temps et ressources seulement.
@@ -116,7 +117,6 @@ PART_NOURRIE = 0.7             # le grenier ne nourrit que ce qu'un envoi (un se
 ARRIVE = 0.9                   # part des ressources qui arrive (taxe du transfert, vue le 29/12)
 TRAJET = 5760
 PAUSE_REFUS = 600
-AVANT_FORT = 600               # s : les commandants rendus aux autres modules sont repris 10 min avant le prochain fort attaquable
 ATTENTE_RENFORTS = 3600        # s : les soldats attendent au plus 1 h que le grenier des iles soit assez grand pour tous
 CODE_AILLEURS = 53             # travaux pas envoyes : le compte est dans un autre chateau (test_envoi.py, DANS_LE_CHATEAU)
 PAUSES_ATTAQUE = (30, 60, 300, 900)
@@ -504,7 +504,6 @@ class ModuleIles:
         self.pause_attaques, self.refus_suite, self.defaites, self.attaques_arretees = 0, 0, 0, None
         self.absents, self.sans_bonus, self.sans_cour, self.sans_renforts, self.marges = set(), set(), set(), set(), {}
         self.butins, self.manque = {}, None       # butins : position -> butin recu / butin normal du fort
-        self.libere = 0                      # jusque-la, rien a attaquer : les commandants servent aux autres modules
         self.places = {}                     # position -> (places en plus au centre, sur un flanc, vagues en plus)
         self.plan, self.bouges = None, []                    # rangement du chateau, et ou en sont ses deplacements ; heures des deplacements
         self.grenier, self.debut_grenier = None, None        # {"niveau", "vise", "reste" (s)} ; debut de l'attente des renforts
@@ -673,9 +672,8 @@ class ModuleIles:
         return self.horloge() - self.lu_etat > ETAT_FRAIS
 
     def _soldats_arrives(self):
-        """Des soldats sont revenus ou arrives : les forts mis de cote faute de soldats sont regardes de nouveau, et les commandants repris."""
+        """Des soldats sont revenus ou arrives : les forts mis de cote faute de soldats sont regardes de nouveau."""
         self.ecartes = {k: v for k, v in self.ecartes.items() if v[1] != "soldats"}
-        self.libere = 0
 
     def _regarder_stock(self):
         """Soldats choisis qu'il n'y a nulle part : dit au lancement, et garde pour la page."""
@@ -1524,7 +1522,7 @@ class ModuleIles:
         return [xy for _, d, xy in sorted(l) if d <= a["distance"]]
 
     def _libres(self):
-        t, gardes = self.horloge(), self.partage.gardes_par_les_autres(self.NOM_MODULE)
+        t, gardes = self.horloge(), self.partage.gardes_de("DEFENSE")          # 31/12 : seule la defense passe avant (soldats a sauver)
         return [p for p in self.cfg["commandants"] if p not in self.absents and p not in gardes and self.partage.libre_a.get(p, 0) <= t]
 
     def _pris_a_la_main(self, cmd):
@@ -1558,7 +1556,6 @@ class ModuleIles:
         if t < self.pause_attaques:
             return self.pause_attaques - t
         if self.lu_etat > float("-inf") and not any(q for w, q in self._ici()["soldats"].items() if w in self._utilisables()):
-            self.libere = t + PAUSE_REFUS                 # repris des que des soldats arrivent ou reviennent
             if not self.en_route and not any(v > t for v in self.rentrent.values()):       # sinon : ils sont juste en voyage
                 self.manque = "plus de soldats choisis sur l'ile"
                 self._dire("soldats", "attaques en attente : %s." % self.manque)
@@ -1580,10 +1577,6 @@ class ModuleIles:
             faute = [e[0] for e in self.ecartes.values() if e[1] == "soldats" and e[0] > t]
             if not faute:
                 self._dire("forts", "aucun fort attaquable pour l'instant dans la distance choisie.")
-            # rien a attaquer : les commandants servent aux autres modules en attendant
-            self.libere = max(self.libere, t + PAUSE_REFUS if self.libere <= t else 0) if faute else min([s for s in suivants if s > t] + [self.lu_carte + LIRE_CARTE]) - AVANT_FORT
-            self._dire("libere", "commandants laisses aux autres modules : aucune attaque possible sur les iles pour l'instant."
-                       if self.libere > t and len(self.partage.reservations) > 1 else None)
             return max(2, min([s - t for s in suivants if s > t] + [LIRE_CARTE / 4]))
         self._dire("forts", None)
         attente = self.partage.dernier_envoi + tours.DELAI_MIN_ATTAQUES - self.horloge()
@@ -1879,9 +1872,11 @@ class ModuleIles:
 
     # ---------------------------------------------------------------- lanceur commun
     def commandants_gardes(self):
-        if self.fini or self.ile is None or not self.cfg["attaque"]["actif"] or self.attaques_arretees or self.libere > self.horloge():
+        """Choix du joueur (31/12) : ses commandants ne servent qu'aux iles, meme entre deux forts et meme pour une forteresse. Rendus quand le
+        module n'attaque plus (objectif atteint, module arrete, trop de defaites, pas de chateau sur les iles)."""
+        if self.fini or self.ile is None or not self.cfg["attaque"]["actif"] or self.attaques_arretees:
             return set()
-        return set(self.cfg["commandants"]) - self.partage.gardes_de("FORTERESSES")
+        return set(self.cfg["commandants"])
 
     def progres(self):
         t = self.horloge()

@@ -20,9 +20,9 @@ Jamais de rubis. Le château des îles doit déjà être posé par le joueur : s
   - l'attaque ne part que si elle vaut au moins 1,5 fois la défense estimée, et si les pertes prévues restent sous la limite ;
   - des vagues en plus portent le butin (le bot apprend le butin réel de chaque commandant).
 - **Défaite** : d'un seul côté, ce commandant n'attaque plus ainsi ; sinon le bot attaque ce type de fort plus fort. 3 défaites de suite : attaques arrêtées.
-- **Rien à attaquer** (pas de soldats, forts trop forts ou pas encore revenus) : les commandants servent aux autres modules. Repris dès que des soldats
-  arrivent ou reviennent, et 10 min avant le prochain fort attaquable.
-- **Commandant** : au château, pas gardé pour un autre module, et revérifié juste avant l'envoi (parti à la main, ou pris par un autre module). Le jeu ne
+- **Commandants réservés** (31/12) : ceux choisis ici ne servent qu'aux îles tant que le module attaque, même sans fort attaquable et même pour une
+  forteresse. Rendus aux autres modules quand il n'attaque plus (objectif atteint, 3 défaites, module arrêté, pas de château sur les îles).
+- **Commandant** : au château, pas pris par la défense, et revérifié juste avant l'envoi (parti à la main, ou pris par un autre module). Le jeu ne
   répond pas, ou 2 refus de suite : mis de côté 3 min, les autres continuent.
 - Toujours en plumes. Regardé avant chaque attaque : s'il n'y en a plus, cheval en pièces de l'écurie des îles (sans écurie : à pied), jusqu'à ce qu'il y
   ait de nouveau des plumes. Codes 313, 256, 95, 90, 10 et 327 : comme les autres modules.
