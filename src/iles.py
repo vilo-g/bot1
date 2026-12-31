@@ -17,6 +17,10 @@ Choix du joueur (29/12) :
   - toujours en plumes ; quand il n'y en a plus, en pieces ;
   - soldats et engins renvoyes tout seuls depuis le vert ; ressources aussi, d'un autre chateau si celui de depart manque de nourriture ;
   - chateau prepare comme lui : batiments inutiles demolis, grenier monte, agrandissements, rangement, puis cargos partout ;
+    31/12 : quand les longs travaux (TRAVAIL_LONG, passe-temps retires) prendraient plus du tiers du temps qui reste, ils passent APRES les
+    cargos possibles, sinon la seule place de construction reste prise sans un cargo (une nuit entiere sur un compte). Si des passe-temps
+    finissent les cargos, ils rattrapent tout a la fin : seulement quand les travaux prendraient les trois quarts du temps. Sinon l'ordre
+    d'avant rapporte plus (essaye : 2 jours +60 %, 5 jours -4 %) ;
   - objectif atteint : tout s'arrete, et les soldats rentrent si la nourriture ne suffit pas ; sinon les cargos montent au maximum, puis
     seulement les forts.
 Choix du joueur (30/12), soldats a l'hydromel : la place pour l'hydromel (MRMEAD) vient du heros du bailli de l'ile, 0 sans lui. L'hydromel part
@@ -120,6 +124,8 @@ ESSAIS_PAR_PASSAGE = 3         # forts regardes au plus par passage (une attaque
 DEFAITES_MAX = 3
 ETAPES_CHATEAU = 10
 MARGE_FIN = 600                # s : un cargo doit etre fini au moins 10 min avant la fin de la saison
+TRAVAIL_LONG = 1800            # s : demolition ou grenier plus long que ca, passe-temps compris : les cargos d'abord
+FIN_PROCHE = 24 * 3600         # s avant la fin de la saison : un long travail ne prend plus la place tant qu'un cargo peut encore etre pose
 NOMS_MONDES = {1: "les sables", 2: "le glacier", 3: "les pics du feu"}
 FICHIER_ETAT = os.path.join(tours.DOSSIER_CAPTURES, "etat_iles.json")
 
@@ -1303,35 +1309,54 @@ class ModuleIles:
         bois, pierre = ch["bois"], ch["pierre"]
         codes = self.cfg["passes"]["codes"] if self.cfg["passes"]["preparation"] else []
 
-        def finie_a_temps(a):
-            if not a.get("file") or self.fin is None:
-                return True
+        def reste(a):
             fiche = self.cat[a["wod"]]["duree"]
-            return t + self._reste_apres(fiche / 2 if a["genre"] == "demolir" else fiche, codes) + MARGE_FIN < self.fin
+            return self._reste_apres(fiche / 2 if a["genre"] == "demolir" else fiche, codes)
+
+        def finie_a_temps(a):
+            return not a.get("file") or self.fin is None or t + reste(a) + MARGE_FIN < self.fin
         partent = [a for a in etapes if a["genre"] in ("demolir", "deco")]
         etapes = [a for a in etapes if finie_a_temps(a)]
-        plan = self._plan(ch, [a["oid"] for a in partent if a not in etapes])
+        for a in etapes:
+            if a["genre"] in ("demolir", "grenier") and reste(a) - self.gratuit > TRAVAIL_LONG:
+                a["longue"] = reste(a)
+        en_cours = {b["oid"]: self.cat[b["wod"]]["duree"] / 2 - b["fait"] for b in ch["batiments"] if b["etat"] == EN_DEMOLITION and b["wod"] in self.cat}
+        en_cours = {o: s for o, s in en_cours.items() if s - self.gratuit > TRAVAIL_LONG}
+        cargo = self._duree_reelle({"niveau": 1, "duree": self.cat[CARGO[0]]["duree"]})
+        if self.fin is None or (3 if cargo > self.gratuit else 4 / 3) * (sum(a.get("longue", 0) for a in etapes) + sum(en_cours.values())) < self.fin - t:
+            en_cours = {}                                 # largement le temps : tout preparer d'abord
+            longues = []
+        else:
+            longues, etapes = [a for a in etapes if a.get("longue")], [a for a in etapes if not a.get("longue")]
+        # ce qui ne partira pas, ou pas tout de suite, reste a sa place dans le plan : des cargos vont deja autour
+        restent = [a["oid"] for a in partent if a not in etapes] + list(en_cours)
+        plan = self._plan(ch, restent)
         # ranger : apres les demolitions, avant ce qui se paie, et seulement si un cargo de plus peut encore etre fini
         suite = plan["suite"] if finie_a_temps({"file": True, "genre": "poser", "wod": CARGO[0]}) else []
-        if suite and not any(a in etapes for a in partent) and not any(b["etat"] == EN_DEMOLITION for b in ch["batiments"]):
+        if suite and not any(a in etapes for a in partent) and not any(b["etat"] == EN_DEMOLITION and b["oid"] not in restent for b in ch["batiments"]):
             b = next(b for b in ch["batiments"] if b["oid"] == suite[0][0])
             if b["etat"] == FINI:
                 etapes.insert(0, {"genre": "deplacer", "oid": b["oid"], "wod": b["wod"], "ou": suite[0][1], "bois": 0, "pierre": 0})
-        for i, a in enumerate(etapes):
-            if refuse(a) or a.get("attend") or a["genre"] == "agrandir" and not a["ou"]:
-                continue
-            if a["bois"] > ch["max_bois"] or a["pierre"] > ch["max_pierre"]:
-                continue                                  # il faut d'abord un plus grand grenier
-            if a["bois"] > bois or a["pierre"] > pierre:
-                reste = [e for e in etapes if e["bois"] <= ch["max_bois"] and e["pierre"] <= ch["max_pierre"]]
-                self.besoin = {"mini": (a["bois"] + ch["bois"] - bois, a["pierre"] + ch["pierre"] - pierre),
-                               "voulu": (sum(e["bois"] for e in reste), sum(e["pierre"] for e in reste))}
-                self.attente_chateau = "attend %s bois et %s pierre" % (fmt(a["bois"]), fmt(a["pierre"]))
-                break
-            if a.get("file") and not libre:               # la file est prise : ses ressources lui sont gardees
-                if a["genre"] == "grenier" and bois == ch["bois"]:
-                    bois, pierre = bois - a["bois"], pierre - a["pierre"]
-                continue
+        def premiere(liste):
+            nonlocal bois, pierre
+            for a in liste:
+                if refuse(a) or a.get("attend") or a["genre"] == "agrandir" and not a["ou"]:
+                    continue
+                if a["bois"] > ch["max_bois"] or a["pierre"] > ch["max_pierre"]:
+                    continue                              # il faut d'abord un plus grand grenier
+                if a["bois"] > bois or a["pierre"] > pierre:
+                    payables = [e for e in etapes + longues if e["bois"] <= ch["max_bois"] and e["pierre"] <= ch["max_pierre"]]
+                    self.besoin = self.besoin or {"mini": (a["bois"] + ch["bois"] - bois, a["pierre"] + ch["pierre"] - pierre),
+                                                  "voulu": (sum(e["bois"] for e in payables), sum(e["pierre"] for e in payables))}
+                    self.attente_chateau = self.attente_chateau or "attend %s bois et %s pierre" % (fmt(a["bois"]), fmt(a["pierre"]))
+                    return None
+                if a.get("file") and not libre:           # la file est prise : ses ressources lui sont gardees
+                    if a["genre"] == "grenier" and bois == ch["bois"]:
+                        bois, pierre = bois - a["bois"], pierre - a["pierre"]
+                    continue
+                return a
+        a = premiere(etapes)
+        if a is not None:
             return a
         if not libre:
             return None
@@ -1339,6 +1364,16 @@ class ModuleIles:
         a_temps = [a for a in suite if self.fin is None or t + self._duree_reelle(a) + MARGE_FIN < self.fin]
         a_temps = [a for a in a_temps if a["aqua"] <= ch["max_aqua"]] or a_temps      # grenier trop petit pour l'un : les autres d'abord
         a = next((a for a in a_temps if not refuse(a)), None)
+        # les cargos passent avant un long travail : un nouveau, ou un niveau vite fini, ou n'importe lequel si la saison finit bientot ;
+        # aucun de possible tout de suite : le long travail, sauf si la saison finit bientot et qu'il reste de la place pour un cargo
+        proche = self.fin is not None and self.fin - t < FIN_PROCHE
+        if a is not None and a["aqua"] <= ch["aqua"] and (not longues or proche or a["genre"] == "poser" or self._duree_reelle(a) <= TRAVAIL_LONG):
+            return a
+        place = any(e["genre"] == "poser" and e["aqua"] <= ch["max_aqua"] and not refuse(e) for e in a_temps)
+        suivant = cargo + MARGE_FIN
+        longue = premiere([e for e in longues if self.fin is None or t + e["longue"] + (FIN_PROCHE if place else suivant) < self.fin])
+        if longue is not None:
+            return longue
         if a is not None and a["aqua"] <= ch["aqua"]:
             return a
         if a is not None:
@@ -1346,7 +1381,7 @@ class ModuleIles:
                                                             if a["aqua"] <= ch["max_aqua"] else "grenier trop petit pour un cargo niveau %d" % a["niveau"])
         elif suite and not a_temps:
             self.attente_chateau = self.attente_chateau or "plus aucun cargo ne serait fini avant la fin de la saison"
-        elif not suite and not etapes:
+        elif not suite and not etapes and not longues:
             self.chateau_fini = not any(b["etat"] != FINI for b in ch["batiments"])
         return None
 
@@ -1382,7 +1417,8 @@ class ModuleIles:
                     self.plan["dit"] = True
                     self._noter("CHATEAU : rangement en %d deplacement(s), de la place pour %d cargos." % (len(self.plan["suite"]), len(self.plan["places"])))
                 return True
-            self._noter("CHATEAU : %s." % quoi)
+            self._noter("CHATEAU : %s%s." % (quoi, "" if not a.get("longue") else ", %s%s" % (
+                duree(a["longue"]), "" if self.cfg["passes"]["preparation"] else " (passe-temps pas coches pour la preparation du chateau)")))
             return True
         if rep and rep[1] == CODE_AILLEURS:               # le joueur regarde un autre de ses chateaux : rien n'est parti, plus tard
             self._dire("ailleurs", "CHATEAU : tu as ouvert un autre chateau dans le jeu ; le bot reprend celui des iles dans 1 min.")
