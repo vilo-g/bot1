@@ -49,6 +49,11 @@ deux `.bat` en même temps : le deuxième couperait la session du premier.
    nombre n'est pas débloqué. Il est retiré pour ce lancement (`config.json` garde le choix) et le module tourne avec les
    autres ; un module qui n'en a plus aucun ne démarre pas. Console : `[TOURS] ERREUR : commandant(s) 49 pas debloque(s) : ton
    compte a 35 commandants. Le bot n'attaque pas avec ; il continue avec 1;2;3.`, et une ligne rouge dans le tableau de bord.
+   **Commandants réservés** (31/12) : ceux des Îles, de Bérimond, du Khan, d'un événement et des Tours lev max ne servent qu'à leur
+   module tant qu'il attaque ; les forteresses n'en prennent plus. Seule la Défense peut en prendre un, en urgence. Le même numéro dans
+   deux modules cochés : message rouge sous le champ, et le lancement est refusé (interface et site). Tours et Forteresses peuvent
+   toujours partager. Un redémarrage tout seul (coupure, mise à jour) n'est pas refusé : le premier module de `Partage.EXCLUSIFS` garde
+   le commandant, et la console le dit.
    Débloqués pendant que le bot tourne : pris en compte au prochain lancement. Liste pas lue : le module le voit à sa première
    attaque avec ce numéro et l'ignore.
 4. **En marche** : le lanceur fait passer le module dont l'heure est venue (chaque module dit dans combien de secondes il

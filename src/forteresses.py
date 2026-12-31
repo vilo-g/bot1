@@ -1037,8 +1037,8 @@ class ModuleForteresses(tours.ModuleTours):
         t = self.horloge()
         lecture = self._lecture_en_cours()
         dues = maximum if lecture else self.forteresses_dues()
-        iles = self.partage.gardes_de("ILES")                 # 31/12 : ceux des iles ne servent qu'aux iles
-        dispo = [p for p in self.communs if p not in self.absents and p not in iles and self.libre_a.get(p, 0) <= t]
+        pris = self.partage.gardes_exclusifs()                # 31/12 : iles, evenements... : leurs commandants ne servent qu'a eux
+        dispo = [p for p in self.communs if p not in self.absents and p not in pris and self.libre_a.get(p, 0) <= t]
         gardes = set(dispo[:min(maximum, dues)])
         vus = tuple(sorted(gardes))
         if vus != self._gardes_vus or (vus and lecture != self._gardes_lecture):

@@ -204,6 +204,37 @@ def incompatibilites(choix, modules=None):
     return err
 
 
+PARTAGENT = ("tours", "forteresses")       # les seuls qui peuvent avoir des commandants en commun (reservation des forteresses)
+
+
+def commandants_du_module(tout, nom):
+    """Commandants choisis dans les reglages d'un module qui attaque ; vide pour les autres."""
+    d = lambda x, k: x.get(k) if isinstance(x, dict) and isinstance(x.get(k), dict) else {}      # noqa: E731
+    if nom in ("iles", "berimond"):
+        c = d(d(tout, nom), "attaque")
+        c = c if c.get("actif") else {}
+    elif nom == "khan":
+        c = d(d(tout, "evenements"), "khan")
+    elif nom == "evenements":
+        c = d(d(tout, "evenements"), evenements.sous_module(d(tout, "evenements")))
+    else:
+        c = d(tout, nom) if nom in PARTAGENT + ("montee",) else {}
+    c = c.get("commandants")
+    return [p for p in c if isinstance(p, int) and not isinstance(p, bool)] if isinstance(c, list) else []
+
+
+def commandants_en_double(tout, choix):
+    """31/12 : [(module, autre module, commandants)] quand deux modules a lancer ont le meme commandant, tours et forteresses a part.
+    Refuse par l'interface et le site au lancement ; un redemarrage tout seul (coupure, mise a jour) continue et previent."""
+    listes, res = [(n, commandants_du_module(tout, n)) for n in choix], []
+    for i, (a, la) in enumerate(listes):
+        for b, lb in listes[i + 1:]:
+            communs = sorted(set(la) & set(lb))
+            if communs and not (a in PARTAGENT and b in PARTAGENT):
+                res.append((a, b, communs))
+    return res
+
+
 def choisir_modules(args, lire=None, sortie=print, modules=None):
     """Modules a lancer : --modules, sinon question (Entree = dernier choix). Le choix est garde dans config.json."""
     modules = a_choisir(modules)
@@ -231,6 +262,10 @@ def choisir_modules(args, lire=None, sortie=print, modules=None):
     if err:
         raise ArretModule("Modules : " + " ".join(err))
     tout = tours.lire_config()
+    for a, b, l in commandants_en_double(tout, choix):
+        seul = next((n for n in ("iles", "berimond", "khan", "evenements", "montee") if n in (a, b)), a)
+        sortie("ATTENTION : commandant(s) %s choisi(s) dans %s et dans %s : seulement pour %s. Enleve-les d'une des deux pages."
+               % (";".join(str(p) for p in l), a, b, seul))
     if not isinstance(tout, dict) or (tout.get(RUBRIQUE) or {}).get("modules") != choix:
         rub = dict(tout.get(RUBRIQUE) or {}) if isinstance(tout, dict) and isinstance(tout.get(RUBRIQUE), dict) else {}
         rub["modules"] = choix                       # les autres reglages du lanceur (interface) sont gardes

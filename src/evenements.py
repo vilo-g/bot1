@@ -415,7 +415,7 @@ def construire_attaque(cfg, adi, pos, camp, chateau, effets, appris, camps=None,
 def resume_config(cfg):
     ev = CAMPS["samourais" if cfg.get("sous_module") == "samourais" else "nomades"]
     b = tours.cfg_royaume(cfg, KID)
-    l = ["%s : camp (%d,%d), commandants %s (le module tours ne les prend pas ; les forteresses peuvent en garder)"
+    l = ["%s : camp (%d,%d), commandants %s (ils ne servent qu'ici)"
          % (ev["titre"], cfg["x"], cfg["y"], ";".join(str(p) for p in cfg["commandants"]))]
     if b["mode"] == "presets":
         l.append("armee : PRESELECTIONS (vague 1 : %d, vague 2 : %d, vague 3 : %d, vague 4 et suivantes : %d)" % tuple(b["presets"][:4]))
@@ -1474,7 +1474,7 @@ def resume_corbeaux(cfg):
                 ", ".join("+%d" % BANNIERES_CORBEAUX[w] for w in sorted(k["types"], key=BANNIERES_CORBEAUX.get)), k["ordre"])
                 if k["types"] else "sans bannieres")]
     return ["CORBEAUX DE SANG : les %d camps du royaume vert a moins de %d cases du chateau principal, le plus proche libre d'abord ; commandants %s "
-            "(le module tours ne les prend pas ; les forteresses peuvent en garder)" % (NB_CAMPS_CORBEAUX, b["rayon"], ";".join(str(p) for p in cfg["commandants"]))] + armee + [
+            "(ils ne servent qu'ici)" % (NB_CAMPS_CORBEAUX, b["rayon"], ";".join(str(p) for p in cfg["commandants"]))] + armee + [
             "cour : %s" % ("remplie au maximum a chaque attaque" if cfg.get("remplir_cour", True) else "vide"),
             "arret : %s" % ("apres %d attaques" % cfg["max_attaques"] if cfg.get("max_attaques") else "aucune limite (jusqu'a l'arret du bot)")]
 
@@ -1853,10 +1853,10 @@ class ModuleCorbeaux(tours.ModuleTours):
 
     # ---- lanceur commun
     def commandants_gardes(self):
-        """Commandants que les AUTRES modules ne prennent pas (sauf ceux gardes par les forteresses pour une forteresse)."""
+        """Commandants que les AUTRES modules ne prennent pas, forteresses comprises (31/12)."""
         if self.fini or self.a_preparer:
             return set()
-        return set(self.cfg["commandants"]) - self.partage.gardes_de("FORTERESSES")
+        return set(self.cfg["commandants"])
 
     def progres(self):
         """Pour l'interface (bot_etat.json) : sans relire la carte ni rien noter."""

@@ -3075,7 +3075,7 @@ class ModuleBerimond:
         """Commandants que les autres modules ne prennent pas pendant que Berimond attaque."""
         if self.fini or self.attend or not self.cfg["attaque"]["actif"] or self.attaques_arretees or self.temps == "fini":
             return set()
-        return set(self.cfg["commandants"]) - self.partage.gardes_de("FORTERESSES")
+        return set(self.cfg["commandants"])
 
     def progres(self):
         """Pour l'interface (bot_etat.json) : sans rien demander au jeu."""

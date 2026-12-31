@@ -62,7 +62,7 @@ NOMS_UNITES = {215: "Vierge à bouclier", 2069: "Guerrier à arc court relique",
                10: "Horreur mortelle vétéran", 9: "Horreur démoniaque vétéran", 545: "Gardien écaille-lige",
                556: "Tireur de la dure écaille", 523: "Archer ailé de verre", 484: "Pisteuse esseulée", 277: "Loup féroce",
                753: "Tueur de démons"}     # noms avec accents pour la page
-VERSION = "2026-12-31-roue2"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
+VERSION = "2026-12-31-commandants"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
 ETAT_PERIME = 30            # secondes : sans nouvelle du bot depuis plus longtemps, on le considere arrete
 JOURNAUX = {"bot": lambda: bot.FICHIER_CONSOLE, "tours": lambda: tours.FICHIER_JOURNAL,
             "forteresses": lambda: forteresses.FICHIER_JOURNAL}
@@ -1799,6 +1799,12 @@ def demarrer_bot(lanceur, popen=subprocess.Popen):
                 if not tours.reglages_valides(((tout.get("tours") or {}).get("reglages") or {}).get(str(kid))):
                     raise ErreurSaisie(["Module Tours lev max : l'armée %s n'est pas réglée dans la page Tours (coche ce royaume, "
                                         "règle-le, enregistre ; tu peux le décocher ensuite)." % montee.DU_MONDE[kid]])
+        noms = {"montee": "Tours lev max", "evenements": "Événements", "berimond": "Bérimond", "iles": "Îles"}
+        doubles = bot.commandants_en_double(tout, lanceur["modules"])
+        if doubles:
+            raise ErreurSaisie(["%s %s : dans %s et dans %s. Enlève-%s d'une des deux pages." % (
+                "Commandants" if len(l) > 1 else "Commandant", ";".join(str(p) for p in l), noms.get(a, a.capitalize()), noms.get(b, b.capitalize()),
+                "les" if len(l) > 1 else "le") for a, b, l in doubles])
         try:
             os.remove(bot.FICHIER_ARRET)
         except OSError:

@@ -1522,7 +1522,7 @@ class ModuleIles:
         return [xy for _, d, xy in sorted(l) if d <= a["distance"]]
 
     def _libres(self):
-        t, gardes = self.horloge(), self.partage.gardes_de("DEFENSE")          # 31/12 : seule la defense passe avant (soldats a sauver)
+        t, gardes = self.horloge(), self.partage.gardes_par_les_autres(self.NOM_MODULE)       # 31/12 : seule la defense passe avant
         return [p for p in self.cfg["commandants"] if p not in self.absents and p not in gardes and self.partage.libre_a.get(p, 0) <= t]
 
     def _pris_a_la_main(self, cmd):

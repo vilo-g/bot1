@@ -1259,7 +1259,7 @@ function choixCotes(valeur, choisir){
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
 const nomCheval = c => (CHEVAL.find(x => x[0] === c) || ["", "?"])[1].toLowerCase();
-const VERSION = "2026-12-31-roue2";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2026-12-31-commandants";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
 const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null, berimond:null, iles:null};      // formulaires en cours
 const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false, berimond:false, iles:false};
@@ -1750,14 +1750,39 @@ function erreurChamp(i, commandants){
   if(v.rangeUnderflow || v.rangeOverflow) return a && b ? "Écris un nombre de " + fmtN(+i.min) + " à " + fmtN(+i.max) + "." : a ? "Écris au moins " + fmtN(+i.min) + "." : "Écris au plus " + fmtN(+i.max) + ".";
   return v.stepMismatch ? "Écris un nombre entier." : "";
 }
-function verifie(i, titre){
+/* 31/12 : un commandant des îles, d'un événement, de Bérimond, du Khan ou de la montée ne sert qu'à ce module : dit sous le champ si un autre
+   module coché l'a aussi, et le lancement est refusé (tours et forteresses peuvent partager) */
+const PARTAGENT = ["tours", "forteresses"];
+function commandantsDe(nom){
+  const c = (serveur || {}).config || {}, e = c.evenements || {};
+  const x = nom === "khan" ? e.khan : nom === "evenements" ? e[e.actif || "nomades"] : ["iles","berimond"].includes(nom) ? (((c[nom] || {}).attaque || {}).actif ? c[nom].attaque : null) : [...PARTAGENT, "montee"].includes(nom) ? c[nom] : null;
+  return cmdListe(cmdTexte((x || {}).commandants));
+}
+function doublons(nom, liste){
+  return [...choixModules].filter(n => n !== nom && !(PARTAGENT.includes(n) && PARTAGENT.includes(nom))).map(n => [n, commandantsDe(n).filter(x => liste.includes(x))]).filter(([, l]) => l.length);
+}
+function texteDoublons(nom, texte){
+  const d = nom ? doublons(nom, cmdListe(texte)) : []; if(!d.length) return "";
+  const l = [...new Set(d.flatMap(x => x[1]))].sort((a, b) => a - b), s = l.length > 1;
+  return (s ? "Commandants " : "Commandant ") + l.join(";") + " déjà dans " + d.map(x => nomM(x[0])).join(" et ") + ". Un commandant réservé ne sert qu'à un seul module.";
+}
+function reverifierCommandants(){
+  for(const id of ["t-cmd", "f-cmd"]) if($("#" + id).value) verifierCommandants(id);
+  if(etat.montee) verifierCmdMontee();
+  document.querySelectorAll(".msg-champ").forEach(m => { if(m.verifier) m.verifier(); });
+}
+function verifierCmdMontee(){
+  const i = $("#mt-cmd"), e = erreurChamp(i, true) || texteDoublons("montee", i.value); i.classList.toggle("faux", !!e); $("#mt-cmd-err").textContent = e;
+}
+function verifie(i, titre, module){
   const cmd = titre === "Commandants"; if(!cmd && i.type !== "number") return [i];
-  const m = el("div",{class:"msg-champ", role:"status"}), voir = () => { const e = erreurChamp(i, cmd); i.classList.toggle("faux", !!e); m.textContent = e; };
+  const m = el("div",{class:"msg-champ", role:"status"}), voir = () => { const e = erreurChamp(i, cmd) || (cmd ? texteDoublons(module, i.value) : ""); i.classList.toggle("faux", !!e); m.textContent = e; };
+  if(cmd) m.verifier = voir;
   i.addEventListener("input", voir); voir(); return [i, m];
 }
 function verifierCommandants(id){
-  const err = erreurCommandants($("#" + id).value);
-  $("#" + id).classList.toggle("faux", !!err); $("#" + id + "-err").textContent = err;
+  const err = erreurCommandants($("#" + id).value), dit = err || texteDoublons(id === "t-cmd" ? "tours" : "forteresses", $("#" + id).value);
+  $("#" + id).classList.toggle("faux", !!dit); $("#" + id + "-err").textContent = dit;
   return !err;
 }
 $("#t-achat").addEventListener("change", e => { etat.tours.achat_echelles = e.target.checked; changer("tours", false); });
@@ -3275,7 +3300,7 @@ function lignesAutoCorbeaux(n, M){
 }
 function dessinerCorbeaux(){
   const n = etat.evenements.corbeaux, M = "evenements";
-  const champ = (titre, k, attrs) => el("label",{class:"champ"}, titre, ...verifie(el("input", Object.assign({value:n[k], oninput:e => { n[k] = e.target.value.trim(); changer(M, false); }}, attrs)), titre));
+  const champ = (titre, k, attrs) => el("label",{class:"champ"}, titre, ...verifie(el("input", Object.assign({value:n[k], oninput:e => { n[k] = e.target.value.trim(); changer(M, false); }}, attrs)), titre, M));
   const lignes = [el("div",{class:"grille g3"}, champ("Commandants", "commandants", {type:"text", placeholder:"ex. 1;2;3"})), ligneDepartEv("corbeaux")];
   lignes.push(...lignesCommunes(M, n, false, "corbeaux", "Attaque des Corbeaux de sang"));
   if(n.mode === "auto") lignes.push(...lignesAutoCorbeaux(n, M));
@@ -3422,7 +3447,7 @@ function dessinerEvenements(){
 function dessinerCamp(genre){
   const ev = etat.evenements, khan = genre === "khan";
   const n = ev[genre], info = infoCamp(genre), M = genre === "khan" ? "khan" : "evenements", gain = GAINS[genre];
-  const champ = (titre, k, attrs) => el("label",{class:"champ"}, titre, ...verifie(el("input", Object.assign({value:n[k], oninput:e => { n[k] = e.target.value.trim(); changer(M, false); }}, attrs)), titre));
+  const champ = (titre, k, attrs) => el("label",{class:"champ"}, titre, ...verifie(el("input", Object.assign({value:n[k], oninput:e => { n[k] = e.target.value.trim(); changer(M, false); }}, attrs)), titre, M));
   const lignes = [khan ? el("div",{class:"grille g3"}, champ("Commandants", "commandants", {type:"text", placeholder:"ex. 4;5"}))
     : el("div",{class:"grille g3"}, champ("Camp : coordonnée X", "x", {type:"number", min:0, max:2000}), champ("Camp : coordonnée Y", "y", {type:"number", min:0, max:2000}),
     champ("Commandants", "commandants", {type:"text", placeholder:"ex. 1;2;3"}))];
@@ -4165,7 +4190,7 @@ function dessinerMontee(){
   if(!$("#mt-kid").options.length) $("#mt-kid").replaceChildren(...[3,1,2,0].map(k => el("option",{value:String(k)}, NOMS[k][0].toUpperCase() + NOMS[k].slice(1))));
   $("#mt-kid").value = String(m.kid);
   for(const [id, k] of [["mt-x","x"],["mt-y","y"],["mt-cmd","commandants"],["mt-niveau","niveau_vise"]]) if(document.activeElement !== $("#" + id)) $("#" + id).value = m[k];
-  const errCmd = erreurChamp($("#mt-cmd"), true); $("#mt-cmd").classList.toggle("faux", !!errCmd); $("#mt-cmd-err").textContent = errCmd;
+  verifierCmdMontee();
   $("#mt-passes").replaceChildren(...(info.passes || []).map(([c, t]) => el("label",{class:"passe" + (m.passes.includes(c) ? " on" : "")},
     el("input",{type:"checkbox", checked:m.passes.includes(c), onchange:e => { m.passes = e.target.checked ? [...m.passes, c] : m.passes.filter(x => x !== c); changer("montee"); }}), t)));
   $("#mt-ordre").replaceChildren(segment([["forts","Les plus forts d'abord"],["faibles","Les plus faibles d'abord"]], m.ordre_passes,
@@ -4174,9 +4199,8 @@ function dessinerMontee(){
   $("#mt-depart").replaceChildren(...(m.kid === 0 ? [el("div",{class:"champ", style:"margin-top:12px;max-width:340px"}, "Château de départ", boutonDepart(departMontee()))] : []));
   const lim = nivMax(m.kid);
   $("#mt-niveau").max = String(lim);
-  const ct = ((serveur.config || {}).tours || {}).commandants, tc = Array.isArray(ct) ? ct : cmdListe(ct), communs = cmdListe(m.commandants).filter(x => tc.includes(x));
   $("#mt-info").replaceChildren("Niveau " + lim + " au plus pour une tour " + DU[m.kid] + "."
-      + (communs.length ? " Les commandants aussi mis dans la page Tours ne servent qu'ici tant que ce module tourne." : ""),
+,
     armeeMontee(m.kid) ? "" : el("b",{style:"display:block;margin-top:6px;color:var(--orange)"}, "L'armée " + DU[m.kid] + " n'est pas réglée dans la page Tours."));
   const p = Object.values(((serveur.bot || {}).etat === "en_marche" && serveur.bot.montee) || {})[0];
   $("#mt-progres").replaceChildren(...(p ? [el("p",{class:"aide", style:"margin:8px 0 0;color:var(--text)"},
@@ -4677,7 +4701,7 @@ function dessinerBerimond(){
   const M = "berimond", c = s.camp, r = s.recharge, a = s.attaque, vu = info.camp;
   // la page est redessinée à chaque choix : le champ où tu écris garde sa place
   const actif = document.activeElement && document.activeElement.id && /^be2?-/.test(document.activeElement.id) ? document.activeElement.id : null;
-  const champ = (id, titre, o, k, attrs, apres) => el("label",{class:"champ"}, titre, ...verifie(el("input", Object.assign({id, value:o[k], oninput:e => { o[k] = e.target.value.trim(); changer(M, false); if(apres) apres(); }}, attrs)), titre));
+  const champ = (id, titre, o, k, attrs, apres) => el("label",{class:"champ"}, titre, ...verifie(el("input", Object.assign({id, value:o[k], oninput:e => { o[k] = e.target.value.trim(); changer(M, false); if(apres) apres(); }}, attrs)), titre, M));
   const tete = (o, titre, texte) => [el("div",{style:"display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap"}, el("h2",{style:"margin:0"}, titre),
     el("label",{class:"interrupteur"}, el("input",{type:"checkbox", checked:o.actif, "aria-label":titre, onchange:e => { o.actif = e.target.checked; changer(M); }}), el("i"), o.actif ? "Le bot s'en occupe" : "Le bot n'y touche pas")),
     el("p",{class:"aide"}, texte)];
@@ -4804,7 +4828,7 @@ const maxVagueBe = w => (infoBe().engins.find(e => e[0] === w) || [])[5];
 // réglages d'une armée (celle des rubis, ou celle des points) ; id : début des identifiants des champs ; avant : champ à mettre sur la même ligne que les vagues
 function armeeBe(b, id, avant){
   const M = "berimond", info = infoBe(), unites = [...(info.soldats_camp || []), ...(serveur.unites_tours || [])], l = [];
-  const champ = (cle, titre, nom, opt) => el("label",{class:"champ"}, titre, ...verifie(el("input",{id:id + "-" + cle, value:b[nom], ...opt, oninput:e => { b[nom] = e.target.value.trim(); changer(M, false); }}), titre));
+  const champ = (cle, titre, nom, opt) => el("label",{class:"champ"}, titre, ...verifie(el("input",{id:id + "-" + cle, value:b[nom], ...opt, oninput:e => { b[nom] = e.target.value.trim(); changer(M, false); }}), titre, M));
   l.push(el("div",{class:"ligne"}, el("span",{}, "Mode d'attaque"), segment([["auto","Remplissage automatique"],["vagues","Case par case"],["presets","Présélections du jeu"]], b.mode, v => { b.mode = v; changer(M); })));
   if(b.mode === "presets"){
     l.push(el("div",{class:"ligne"}, el("span",{}, "Présélection par vague"), el("div",{class:"presets"}, [0,1,2,3].map(i => el("label",{class:"champ"}, i === 3 ? "Vague 4 et +" : "Vague " + (i + 1),
@@ -4914,7 +4938,7 @@ function dessinerIles(){
   const s = etat.iles, info = infoIl(); if(!s || !info.forts) return;
   const M = "iles", a = s.attaque, r = s.recharge, h = s.chateau, p = s.passes;
   const actif = document.activeElement && document.activeElement.id && document.activeElement.id.startsWith("il-") ? document.activeElement.id : null;
-  const champ = (id, titre, o, k, attrs) => el("label",{class:"champ"}, titre, ...verifie(el("input", Object.assign({id, value:o[k], oninput:e => { o[k] = e.target.value.trim(); changer(M, false); }}, attrs)), titre));
+  const champ = (id, titre, o, k, attrs) => el("label",{class:"champ"}, titre, ...verifie(el("input", Object.assign({id, value:o[k], oninput:e => { o[k] = e.target.value.trim(); changer(M, false); }}, attrs)), titre, M));
   const oui = (id, o, k, texte, apres) => el("label",{class:"interrupteur"}, el("input",{type:"checkbox", id, checked:o[k], onchange:e => { o[k] = e.target.checked; changer(M); if(apres) apres(); }}), el("i"), texte);
   const tete = (id, o, titre, texte) => [el("div",{style:"display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap"}, el("h2",{style:"margin:0"}, titre),
     oui(id, o, "actif", o.actif ? "Le bot s'en occupe" : "Le bot n'y touche pas")), el("p",{class:"aide"}, texte)];
@@ -4936,7 +4960,7 @@ function dessinerIles(){
     la.push(el("div",{class:"grille g3"}, champ("il-cmd", "Commandants", a, "commandants", {type:"text", placeholder:"ex. 1;2;3"}),
       champ("il-distance", "Distance maximale (cases)", a, "distance", {type:"number", min:1, max:info.distance_max}),
       champ("il-pertes", "Pertes prévues au plus (%)", a, "pertes_max", {type:"number", min:1, max:100})));
-    la.push(el("p",{class:"aide"}, "Ces commandants ne servent qu'aux îles tant que ce module attaque : les autres modules prennent les leurs. Seule la Défense peut en prendre un, pour sauver des soldats."));
+    la.push(el("p",{class:"aide"}, "Ces commandants ne servent qu'aux îles tant que ce module attaque. Seule la Défense peut en prendre un, pour sauver des soldats."));
     la.push(el("p",{class:"aide"}, "Toujours en plumes. S'il n'y en a plus, en pièces."));
     la.push(el("p",{class:"aide"}, "Quand le bot choisit, il n'attaque pas s'il risque de perdre. Après " + info.defaites + " défaites de suite, il arrête d'attaquer."));
   }
@@ -5075,7 +5099,9 @@ let blocagesAffiches = false;
 function blocagesLancement(){
   return serveur.modules.map(m => m.nom).filter(n => choixModules.has(n)).map(n => sale[n] ? [n, "tes changements ne sont pas enregistrés : enregistre ou annule."]
     : !configOk(n) ? [n, n === "montee" && !erreursMontee(etatMontee(serveur.config.montee)).length ? "l'armée " + DU[etat.montee.kid] + " n'est pas réglée dans la page Tours."
-      : "les réglages sont incomplets ou faux : complète-les puis enregistre."] : null).filter(Boolean);
+      : "les réglages sont incomplets ou faux : complète-les puis enregistre."] : null).filter(Boolean)
+    .concat(serveur.modules.map(m => m.nom).filter(n => choixModules.has(n)).flatMap((n, i, tous) => doublons(n, commandantsDe(n)).filter(([x]) => tous.indexOf(x) > i)
+      .map(([x, l]) => PARTAGENT.includes(n) ? [n, x, l] : [x, n, l]).map(([a, b, l]) => [a, (l.length > 1 ? "commandants " : "commandant ") + l.join(";") + " aussi dans " + nomM(b) + " : enlève-" + (l.length > 1 ? "les" : "le") + " d'une des deux pages."])));
 }
 function afficherBlocages(){
   const l = blocagesLancement(); blocagesAffiches = l.length > 0;
@@ -5085,6 +5111,7 @@ function afficherBlocages(){
 }
 function dessinerModules(){
   if(blocagesAffiches) afficherBlocages();       // corrigé ou décoché : le message s'en va tout seul
+  reverifierCommandants();
   const zone = $("#choix-modules"); zone.replaceChildren();
   for(const m of serveur.modules){
     const ok = configOk(m.nom), on = choixModules.has(m.nom), bloc = on ? null : bloquePar(m);

@@ -1685,6 +1685,9 @@ class Partage:
       pause_joueur   : fonction () -> True quand le joueur joue dans la fenetre du jeu (lanceur, 04/12) : les modules
                        s'arretent entre deux actions, sauf ceux de permis_en_pause (Khan)"""
     ALTERNENT = ("TOURS",)
+    # 31/12, choix du joueur : les commandants de ces modules ne servent qu'a eux (ni tours, ni forteresses) ; seule la defense peut en
+    # prendre un. Le meme commandant dans deux d'entre eux (lancement refuse d'habitude, bot.commandants_en_double) : le 1er de la liste le garde
+    EXCLUSIFS = ("ILES", "BERIMOND", "KHAN", "NOMADES", "MONTEE")
 
     def __init__(self):
         self.libre_a = {}
@@ -1810,10 +1813,18 @@ class Partage:
         return p is not None and any(self.priorites.get(autre, p) < p and self._relit(autre) for autre in list(self.relectures)
                                      if autre != nom)
 
+    def gardes_exclusifs(self):
+        """Commandants des modules EXCLUSIFS qui attaquent en ce moment."""
+        return set().union(*(self.gardes_de(nom) for nom in self.EXCLUSIFS))
+
     def gardes_par_les_autres(self, nom):
         """Commandants gardes par les modules autres que `nom`. Un module qui relit ses cibles au demarrage (23/12) garde tous ses
         commandants devant les modules ALTERNENT : une forteresse trouvee libre part tout de suite."""
         res = set()
+        if nom in self.EXCLUSIFS:
+            for autre in ("DEFENSE",) + self.EXCLUSIFS[:self.EXCLUSIFS.index(nom)]:
+                res |= self.gardes_de(autre)
+            return res
         for autre in list(self.reservations):
             if autre != nom:
                 res |= self.gardes_de(autre)

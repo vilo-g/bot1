@@ -192,7 +192,7 @@ def resume_config(cfg, max_v=None):
     kid = cfg["kid"]
     niv, v = objectif(kid, cfg.get("niveau_vise", NIVEAU_VISE), max_v)
     return ["tour %s (%d,%d), montee jusqu'au niveau %d (%s victoires)" % (ROYAUMES[kid], cfg["x"], cfg["y"], niv, v if v is not None else "?"),
-            "commandants dedies : %s (le module tours ne les prend pas ; les forteresses peuvent en garder avant une forteresse)"
+            "commandants dedies : %s (ils ne servent qu'ici)"
             % ";".join(str(p) for p in cfg["commandants"]),
             "salves : tous les commandants revenus partent a 4,2 s d'ecart ; blocage saute a chaque combat avec %s, %s (jamais de rubis)"
             % (texte_passes(cfg["passes"]), "les plus petits d'abord" if cfg.get("ordre_passes") == "faibles" else "les plus longs d'abord"),
@@ -404,11 +404,10 @@ class ModuleMontee(tours.ModuleTours):
 
     # ------------------------------------------------------------------ reservations
     def commandants_gardes(self):
-        """Commandants que les AUTRES modules ne prennent pas : tous ceux de la montee, sauf ceux que le module forteresses
-        garde pour une forteresse attaquable bientot (option A : les forteresses peuvent les emprunter)."""
+        """Commandants que les AUTRES modules ne prennent pas : tous ceux de la montee, forteresses comprises (31/12)."""
         if self.fini or self.a_preparer:
             return set()
-        return set(self.cfg["commandants"]) - self.partage.gardes_de("FORTERESSES")
+        return set(self.cfg["commandants"])
 
     def _autre_urgent(self):
         return (any(self.partage.urgent(nom) for nom in list(self.partage.urgences) if nom != self.NOM_MODULE)
