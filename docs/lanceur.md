@@ -629,6 +629,17 @@ Puis l'ajouter à la liste `MODULES` en haut de `src/bot.py` : il apparaît dans
 - **Achats** (Achats, échelles, Khan) : seulement si la réponse `jaa` est bien celle du château choisi (`gca.A[3]`).
 - Testé sur un faux jeu, pas encore vu sur le vrai.
 
+## Page « Roue » (31/12)
+
+Roue des richesses inimaginables (événement 89). Ce n'est pas un module à cocher : le joueur choisit un nombre de tours dans la page « Roue » et clique, bot en marche.
+
+- Les modules finissent leur action et attendent ; la défense et le Khan passent encore. Ils reprennent après la série.
+- Le bot fait exactement le nombre de tours demandé, un toutes les 2 s environ. Les tickets gagnés sont gardés.
+- Option « S'arrêter après un gros lot », et bouton « Arrêter la roue ».
+- La page montre les tickets, le niveau, les 3 gros lots en jeu et tout ce que la dernière série a rapporté.
+- Jamais de rubis. Pas de réponse du jeu ou connexion coupée : la série s'arrête et n'est jamais reprise toute seule.
+- `src/roue.py` (messages du jeu en tête du fichier), `src/roue.json` : gros lots et noms ; `captures/roue.json` : état (privé).
+
 ## Page « Mes châteaux » (30/12)
 
 Sous Journal : pour chaque château, soldats présents / dehors / blessés (détail avec images au clic), nourriture, hydromel, miel et bœuf avec

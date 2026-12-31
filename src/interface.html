@@ -578,6 +578,16 @@ body.sans-defilement{overflow:hidden}
 .lien-page{all:unset;cursor:pointer;color:var(--accent);text-decoration:underline;text-underline-offset:3px}
 .lien-page:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:calc(3px*var(--rk))}
 /* page « Mes châteaux » : toute la largeur ; les colonnes suivent la place qu'il y a */
+#page-roue{max-width:1200px}
+.ro-haut{display:grid;grid-template-columns:auto minmax(0,1fr);gap:18px 28px;align-items:center}.ro-tickets{text-align:center;min-width:130px}.ro-tickets b{display:block;font-size:38px;line-height:1.1;font-variant-numeric:tabular-nums}.ro-tickets small,.ro-niveau small{color:var(--muted);font-size:13px}
+.ro-niveau p{margin:0 0 7px;display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 14px}.ro-niveau .kd-barre i,.ro-serie .kd-barre i{background:var(--accent)}.ro-niveau small{display:block;margin-top:7px}
+.ro-form{margin-top:18px;padding-top:16px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:12px 18px;align-items:flex-end}.ro-form .champ input{width:120px}.ro-choix{display:flex;flex-wrap:wrap;gap:6px}.ro-choix,.ro-form .interrupteur{min-height:38px;align-items:center}#ro-aide{margin:14px 0 0}
+#ro-msg:empty{display:none}.ro-note{margin-top:12px;padding:9px 13px;border-radius:calc(9px*var(--rk));background:var(--infobg);color:var(--info)}.ro-note.err{background:var(--errbg);color:var(--errtx)}
+.ro-lots{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:8px}.ro-lot{display:flex;align-items:center;gap:11px;padding:8px 11px;border:1px solid var(--line);border-radius:calc(9px*var(--rk));background:var(--panel2);min-width:0}
+.ro-lot .im{width:40px;height:44px;flex:none;display:grid;place-items:center;color:var(--accent)}.ro-lot .im img{width:40px;height:44px;object-fit:contain}.ro-lot .im svg{width:30px;height:30px}.ro-lot div{min-width:0}.ro-lot b{font-size:16px;font-variant-numeric:tabular-nums}.ro-lot small{display:block;color:var(--muted);font-size:12.5px;line-height:1.3;overflow-wrap:anywhere}
+.ro-lot.gros{border:2px solid var(--accent);background:var(--accentbg)}.ro-serie h3{margin:18px 0 8px;font-size:14px;color:var(--doux)}.ro-serie .tete{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px 14px;margin-bottom:9px}.ro-serie .tete h2{margin:0}
+.ro-derniers{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none;font-size:13px}.ro-derniers li{padding:4px 10px;border:1px solid var(--line);border-radius:calc(8px*var(--rk));background:var(--panel2)}.ro-derniers li.gros{border-color:var(--accent);font-weight:600}.ro-derniers small{color:var(--muted);margin-right:5px}
+@media(max-width:560px){.ro-haut{grid-template-columns:1fr}.ro-tickets{text-align:left}}
 #page-chateaux{container-type:inline-size}
 .chx-haut p{margin:0 0 12px}.chx-chiffres .suite{white-space:normal;line-height:1.3;margin-top:2px}.chx-chiffres{align-items:stretch}.chx-chiffres>div{margin:0}.chx-chiffres .suite>span:not([data-chx]){display:block;white-space:nowrap}.chx-chiffres.total{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
 .chx-trajet.groupe{padding:9px 12px;border:1px solid var(--line);border-radius:calc(9px*var(--rk));background:var(--panel2);grid-template-columns:auto 1fr;gap:5px 10px}.chx-trajet.groupe>.ou,.chx-trajet.groupe>.suite{grid-column:1/-1;grid-row:auto}.chx-trajet.groupe>.nombre{font-size:17px}.chx-trajet .suite{color:var(--muted);font-size:12.5px}
@@ -754,6 +764,7 @@ header{flex-wrap:wrap;gap:8px 12px;padding:12px 16px}header>div:first-child{flex
       <button data-page="bilan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20h16M7 16v-5M12 16V5M17 16V9"/></svg>Bilan</button>
       <button data-page="journal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h7M9 16h7"/></svg>Journal</button>
       <button data-page="chateaux"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 21V5h3v3h3V5h4v3h3V5h3v16z"/><path d="M10 21v-5a2 2 0 0 1 4 0v5"/></svg>Mes châteaux</button>
+      <button data-page="roue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="13" r="8.500"/><path d="M12 4.500v17M4.600 8.800l14.800 8.400M19.400 8.800L4.600 17.200M10 1.500h4l-2 3z"/></svg>Roue</button>
       <button data-page="khan-direct"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M12 8v5l3 2"/></svg>Khan en direct</button>
     </div>
     <div class="pied"><span class="point" id="pied-point"></span><span id="pied-texte">Bot arrêté</span></div>
@@ -1177,6 +1188,7 @@ header{flex-wrap:wrap;gap:8px 12px;padding:12px 16px}header>div:first-child{flex
       <!-- ===================== BILAN -->
       <section class="page" id="page-bilan"></section>
       <section class="page" id="page-chateaux"></section>
+      <section class="page" id="page-roue"></section>
 
       <!-- ===================== JOURNAL -->
       <section class="page" id="page-journal">
@@ -1234,7 +1246,7 @@ function choixCotes(valeur, choisir){
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
 const nomCheval = c => (CHEVAL.find(x => x[0] === c) || ["", "?"])[1].toLowerCase();
-const VERSION = "2026-12-31-rappel";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2026-12-31-roue";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
 const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null, berimond:null, iles:null};      // formulaires en cours
 const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false, berimond:false, iles:false};
@@ -1266,7 +1278,7 @@ const TITRES = {accueil:["Tableau de bord","Lance le bot et suis ce qu'il fait"]
   montee:["Tours lev max","Monte une tour au niveau voulu"], evenements:["Événements","Nomades, corbeaux de sang ou samouraïs"], khan:["Khan","Attaque le camp du Khan et défend ton château"],
   iles:["Îles","Attaque les forts et construit tes cargos"], berimond:["Bérimond","Construit ton camp et attaque les tours"], forteresses:["Forteresses","Attaque les forteresses les plus proches"], achats:["Achats","Dépense tes pièces en trop en engins"],
   defense:["Défense","Met tes soldats à l'abri quand on t'attaque"], transferts:["Transferts","Partage les ressources entre tes royaumes"], recrutement:["Recrutement","Remplit la caserne et l'atelier"],
-  materiaux:["Matériaux","Fabrique les matériaux des engins"], bilan:["Bilan","Ce que le bot a fait et rapporté"], journal:["Journal","Ce que fait le bot, en direct"], chateaux:["Mes châteaux","Soldats, ressources et armées en route"], "khan-direct":["Khan en direct","La défense de ton château, relue chaque minute"]};
+  materiaux:["Matériaux","Fabrique les matériaux des engins"], bilan:["Bilan","Ce que le bot a fait et rapporté"], journal:["Journal","Ce que fait le bot, en direct"], chateaux:["Mes châteaux","Soldats, ressources et armées en route"], roue:["Roue des richesses","Le bot tourne tes tickets et te montre tes gains"], "khan-direct":["Khan en direct","La défense de ton château, relue chaque minute"]};
 /* 26/12 : petite fenêtre : le menu tient sur une ligne qui défile ; la page ouverte y reste visible */
 function bordsMenu(){ const m = $("#menu"), reste = m.scrollWidth - m.clientWidth, g = m.scrollLeft > 4, d = m.scrollLeft < reste - 4;
   m.dataset.suite = !matchMedia("(max-width:820px)").matches || reste < 5 ? "" : g && d ? "deux" : g ? "gauche" : "droite"; }
@@ -1286,6 +1298,7 @@ function aller(page){
   if(page === "journal") rafraichirJournal(true);
   if(page === "khan-direct") dessinerKhanDirect();
   if(page === "chateaux"){ chx.cle = ""; dessinerChateaux(); lireChateaux(); }
+  if(page === "roue"){ roue.cle = ""; dessinerRoue(); lireRoue(); }
   if(page === "bilan" && serveur) dessinerBilan();
   if(page === "accueil" && serveur) dessinerModules();       // réglages changés dans une autre page : étiquettes à jour
   dessinerLancer();
@@ -3839,6 +3852,88 @@ function compterChx(){
   document.querySelectorAll("#page-chateaux [data-chx]").forEach(x => { const r = +x.dataset.chx - t; x.textContent = r > 0 ? dureeTxt(r) : x.tagName === "B" && x.closest(".chx-trajet") ? "maintenant" : "quelques secondes"; });
   if((serveur.bot || {}).etat === "en_marche") document.querySelectorAll("#page-chateaux [data-chx-vu]").forEach(x => { x.textContent = "il y a " + dureeTxt(t - +x.dataset.chxVu); });
 }
+/* ------------------------------------------------------------------ page « Roue » (31/12) : roue des richesses, lancée à la main */
+const roue = {d:null, cle:"", occupe:false, pret:false};
+const DESSINS_ROUE = {
+  ticket:'<path d="M3 8a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v2.500a1.500 1.500 0 0 0 0 3V16a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2v-2.500a1.500 1.500 0 0 0 0-3z"/><path d="M14 7v2M14 11v2M14 15v2"/>',
+  rubis:'<path d="M7 4h10l4 6-9 10L3 10z"/><path d="M3 10h18M9 10l3 10 3-10-3-6z"/>', gemme:'<path d="M12 3l7 5v8l-7 5-7-5V8z"/><path d="M12 8l3 2.200v3.600L12 16l-3-2.200v-3.600z"/>',
+  jeton:'<circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="5"/><path d="M12 9.500v5"/>', boite:'<path d="M3 10h18v10H3zM5 10V6h14v4M12 10v10"/><path d="M10 13h4v3h-4z"/>',
+  chantier:'<path d="M14 4l6 6-3 3-6-6zM12.500 8.500L4 17l3 3 8.500-8.500"/>', deco:'<path d="M12 3l2.600 5.600 6 .7-4.500 4.100 1.200 6L12 16.400 6.700 19.400l1.200-6L3.400 9.300l6-.7z"/>',
+  equipement:'<path d="M12 3l8 3v6c0 4.500-3.400 8.300-8 9-4.600-.7-8-4.500-8-9V6z"/>', hero:'<circle cx="12" cy="8" r="4"/><path d="M4 21c.6-4.500 3.800-7 8-7s7.400 2.500 8 7"/>'};
+function lotRoue(x){
+  const im = el("span",{class:"im", "aria-hidden":"true"}, x.image ? el("img",{src:"images/vignettes/" + x.image + ".webp?2", alt:"", loading:"lazy"}) : null);
+  if(!x.image) im.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.600" stroke-linejoin="round" stroke-linecap="round">' + (DESSINS_ROUE[x.genre] || DESSINS_ROUE.jeton) + "</svg>";
+  return el("div",{class:"ro-lot" + (x.gros ? " gros" : "")}, im, el("div",{}, el("b",{}, fmtN(x.n)), el("small",{}, x.nom + (x.fois > 1 ? " (" + x.fois + " fois)" : "")))); }
+function tourneRoue(){ const d = roue.d || {}; return d.marche && (d.en_attente || (d.serie || {}).etat === "en_cours"); }
+async function lireRoue(){
+  if(roue.occupe || document.hidden || !$("#page-roue").classList.contains("visible")) return;
+  roue.occupe = true;
+  try{ roue.d = await api("/api/roue"); dessinerRoue(); }catch(e){}
+  roue.occupe = false;
+}
+async function commanderRoue(corps){
+  const b = $("#ro-lancer"); b.disabled = $("#ro-stop").disabled = true;
+  try{ roue.d = await api("/api/roue", corps); $("#ro-msg").replaceChildren(); }
+  catch(e){ $("#ro-msg").replaceChildren(el("div",{class:"ro-note err", role:"alert"}, ((e || {}).erreurs || ["Ça n'a pas marché. Réessaie dans un instant."]).join(" "))); }
+  roue.cle = ""; dessinerRoue();
+}
+function construireRoue(){
+  roue.pret = true;
+  const nombre = el("input",{type:"number", id:"ro-tours", min:"1", max:"10000", value:"10", inputmode:"numeric", oninput:() => texteRoue()});
+  const choix = (mot, f) => el("button",{type:"button", class:"bouton petit", onclick:() => { nombre.value = f(); texteRoue(); }}, mot);
+  $("#page-roue").replaceChildren(
+    el("div",{class:"carte"}, el("div",{id:"ro-haut"}),
+      el("div",{class:"ro-form", id:"ro-form"}, el("label",{class:"champ"}, "Nombre de tours", nombre),
+        el("div",{class:"ro-choix"}, [10, 50, 100].map(n => choix(String(n), () => n)), choix("Tous", () => (roue.d || {}).tickets || 1)),
+        el("label",{class:"interrupteur"}, el("input",{type:"checkbox", id:"ro-gros"}), el("i"), "S'arrêter après un gros lot"),
+        el("button",{type:"button", class:"bouton principal", id:"ro-lancer", onclick:() => commanderRoue({action:"tourner", tours:nombre.value, stop_gros:$("#ro-gros").checked})}, "Tourner"),
+        el("button",{type:"button", class:"bouton danger", id:"ro-stop", onclick:() => commanderRoue({action:"arreter"})}, "Arrêter la roue")),
+      el("div",{id:"ro-msg"}), el("p",{class:"aide", id:"ro-aide"})),
+    el("div",{id:"ro-serie", "aria-live":"polite"}), el("div",{id:"ro-gros-lots"}));
+}
+function texteRoue(){
+  const d = roue.d || {}, n = Math.floor(+$("#ro-tours").value) || 0, tourne = tourneRoue(), absente = d.evenement === false;
+  $("#ro-lancer").textContent = n > 0 ? "Tourner " + fmtN(n) + " fois" : "Tourner";
+  $("#ro-lancer").hidden = tourne; $("#ro-stop").hidden = !tourne; $("#ro-stop").disabled = false;
+  $("#ro-lancer").disabled = !d.marche || absente || n < 1 || d.tickets === 0;
+  document.querySelectorAll("#ro-form input, .ro-choix button").forEach(x => x.disabled = !!tourne);
+  const s = Math.round(n * 2.400);
+  $("#ro-aide").textContent = tourne ? "Les autres modules attendent. La défense et le Khan continuent."
+    : !d.marche ? "Lance d'abord le bot depuis le tableau de bord."
+    : absente ? "La roue des richesses n'est pas là en ce moment."
+    : (s >= 60 ? "Environ " + dureeTxt(s) + ". " : "") + "Un ticket par tour. Les tickets gagnés sont gardés. Le bot met ses modules en attente, puis les reprend.";
+}
+function serieRoue(d){
+  const s = d.serie; if(d.en_attente && !(s && s.etat === "en_cours")) return el("div",{class:"carte ro-serie"}, el("h2",{}, "Le bot finit ce qu'il fait…"), el("p",{class:"aide"}, "La roue tourne juste après."));
+  if(!s) return null;
+  const cours = s.etat === "en_cours", tri = [...s.gagnes].sort((a, b) => b.gros - a.gros || b.fois - a.fois), gros = tri.filter(x => x.gros), autres = tri.filter(x => !x.gros);
+  return el("div",{class:"carte ro-serie"},
+    el("div",{class:"tete"}, el("h2",{}, cours ? "La roue tourne" : "Dernière série"), el("b",{}, fmtN(s.faits) + " / " + pl(s.demandes, "tour"))),
+    el("div",{class:"kd-barre"}, el("i",{style:"width:" + Math.min(100, s.faits / s.demandes * 100) + "%"})),
+    s.raison ? el("div",{class:"ro-note" + (s.etat === "erreur" ? " err" : "")}, s.raison) : null,
+    gros.length ? [el("h3",{}, "Gros lots gagnés"), el("div",{class:"ro-lots"}, gros.map(lotRoue))] : null,
+    autres.length ? [el("h3",{}, gros.length ? "Le reste" : "Gagné"), el("div",{class:"ro-lots"}, autres.map(lotRoue))] : null,
+    cours && s.derniers.length ? [el("h3",{}, "Derniers tours"), el("ul",{class:"ro-derniers"}, s.derniers.map(x => el("li",{class:x.gros ? "gros" : ""}, el("small",{}, "n° " + x.tour), fmtN(x.n) + " × " + x.nom)))] : null);
+}
+function dessinerRoue(){
+  if(!$("#page-roue").classList.contains("visible")) return;
+  if(!roue.pret) construireRoue();
+  const d = roue.d; if(!d) return;
+  const reste = d.fin ? d.fin - d.maintenant : 0, cle = JSON.stringify([Object.assign({}, d, {maintenant:0}), Math.floor(reste / 60)]);
+  if(cle === roue.cle) return;
+  roue.cle = cle;
+  $("#ro-haut").replaceChildren(el("div",{class:"ro-haut"},
+    el("div",{class:"ro-tickets"}, el("b",{}, d.tickets == null ? "?" : fmtN(d.tickets)), el("small",{}, d.tickets > 1 ? "tickets de richesse" : "ticket de richesse")),
+    el("div",{class:"ro-niveau"}, d.evenement && d.niveau ? [
+      el("p",{}, el("b",{}, "Niveau " + d.niveau + " sur 9"), el("span",{}, d.tours_niveau ? fmtN(d.tours) + " / " + pl(d.tours_niveau, "tour") : "Niveau le plus haut")),
+      d.tours_niveau ? el("div",{class:"kd-barre"}, el("i",{style:"width:" + Math.min(100, d.tours / d.tours_niveau * 100) + "%"})) : null,
+      reste > 0 ? el("small",{}, "La roue part dans " + longTxt(reste) + ".") : null]
+      : el("small",{}, !d.marche ? "Le niveau de la roue s'affiche quand le bot est lancé." : d.evenement === false ? "La roue n'est pas là en ce moment." : "Le bot regarde où en est la roue dès son premier moment calme."))));
+  const serie = serieRoue(d);
+  $("#ro-serie").replaceChildren(...(serie ? [serie] : []));
+  $("#ro-gros-lots").replaceChildren(...(d.evenement && (d.gros || []).length ? [el("div",{class:"carte"}, el("h2",{}, "Gros lots en jeu"), el("p",{class:"aide"}, "Si le prochain tour tombe sur un gros lot, c'est l'un de ces trois."), el("div",{class:"ro-lots"}, d.gros.map(lotRoue)))] : []));
+  texteRoue();
+}
 /* ------------------------------------------------------------------ page Khan en direct (16/11) */
 function majComptesKhan(){
   // compte à rebours des attaques du Khan, sans attendre la prochaine lecture de l'état
@@ -5332,7 +5427,7 @@ async function debut(){
   setInterval(() => verifierMaj(false), 30 * 60 * 1000);
   setInterval(() => rafraichirJournal(false), 1500);
   setInterval(majEtat, 4000);
-  setInterval(lireChateaux, 5000); setInterval(compterChx, 1000);
+  setInterval(lireChateaux, 5000); setInterval(lireRoue, 2000); setInterval(compterChx, 1000);
   setInterval(() => { if($("#page-khan-direct").classList.contains("visible")) majComptesKhan(); }, 1000);
   setInterval(() => { if((serveur.sessions || []).some(s => s.en_cours)) dessinerSessions(); }, 1000);   // duree en direct
 }

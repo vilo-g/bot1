@@ -50,6 +50,7 @@ import khan_defense  # noqa: E402
 import berimond     # noqa: E402
 import iles         # noqa: E402
 import chateaux_direct  # noqa: E402
+import roue  # noqa: E402
 import limite_attaques  # noqa: E402
 
 ICI = os.path.dirname(os.path.abspath(__file__))
@@ -61,7 +62,7 @@ NOMS_UNITES = {215: "Vierge à bouclier", 2069: "Guerrier à arc court relique",
                10: "Horreur mortelle vétéran", 9: "Horreur démoniaque vétéran", 545: "Gardien écaille-lige",
                556: "Tireur de la dure écaille", 523: "Archer ailé de verre", 484: "Pisteuse esseulée", 277: "Loup féroce",
                753: "Tueur de démons"}     # noms avec accents pour la page
-VERSION = "2026-12-31-rappel"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
+VERSION = "2026-12-31-roue"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
 ETAT_PERIME = 30            # secondes : sans nouvelle du bot depuis plus longtemps, on le considere arrete
 JOURNAUX = {"bot": lambda: bot.FICHIER_CONSOLE, "tours": lambda: tours.FICHIER_JOURNAL,
             "forteresses": lambda: forteresses.FICHIER_JOURNAL}
@@ -1221,6 +1222,46 @@ def chateaux_en_direct():
     return {"maintenant": time.time(), "vu": d.get("vu"), "commandants": d.get("commandants"), "chateaux": d["chateaux"], "unites": {str(w): _unites[w] for w in ids if w in _unites}}
 
 
+def roue_en_direct():
+    """Page « Roue » (31/12) : ce que le bot a ecrit (roue.py). Demander cette page dit au bot qu'elle est ouverte."""
+    roue.signaler_page()
+    d = roue.lire()
+    if d.get("compte") != str((tours.lire_config() or {}).get("pseudo") or ""):
+        d = {}
+    e = etat_bot()
+    marche = e.get("etat") == "en_marche" and not e.get("simulation")
+    s = d.get("serie")
+    if s and s.get("etat") == "en_cours" and not marche:                 # bot ferme d'un coup
+        d["serie"] = dict(s, etat="arrete", raison="Le bot s'est arrêté.")
+    return dict(d, maintenant=time.time(), marche=marche, en_attente=marche and roue.en_attente())
+
+
+def commander_roue(data):
+    """{"action": "tourner", "tours": n, "stop_gros": bool} ou {"action": "arreter"}."""
+    d = roue_en_direct()
+    if data.get("action") == "arreter":
+        roue.demander_arret()
+        return dict(d, ok=True)
+    if data.get("action") != "tourner":
+        raise ErreurSaisie(["Action inconnue."])
+    if not d["marche"]:
+        raise ErreurSaisie(["Lance d'abord le bot : la roue ne tourne que quand il est en marche."])
+    if d["en_attente"] or (d.get("serie") or {}).get("etat") == "en_cours":
+        raise ErreurSaisie(["La roue tourne déjà."])
+    if d.get("evenement") is False:
+        raise ErreurSaisie(["La roue des richesses n'est pas là en ce moment."])
+    erreurs = []
+    n = _entier(data.get("tours"), "Nombre de tours", 1, roue.TOURS_MAX, erreurs)
+    if n is not None and isinstance(d.get("tickets"), int) and n > d["tickets"]:
+        erreurs.append("Tu as %d ticket%s : choisis %d tours au plus." % (d["tickets"], "s" if d["tickets"] > 1 else "", d["tickets"]) if d["tickets"] else "Tu n'as pas de ticket.")
+    if not isinstance(data.get("stop_gros", False), bool):
+        erreurs.append("Arrêt après un gros lot : oui ou non.")
+    if erreurs:
+        raise ErreurSaisie(erreurs)
+    roue.demander(n, data.get("stop_gros", False))
+    return dict(roue_en_direct(), ok=True)
+
+
 def chateaux_connus():
     """Chateaux du vert vus par le bot (captures/chateaux.json, ecrit au lancement des modules) : {"principal": {"x","y","id"}
     ou None, "avant_postes": [{"n","x","y","id"}]}, ou None avant le premier lancement."""
@@ -1924,6 +1965,8 @@ class Gestionnaire(BaseHTTPRequestHandler):
             return self._json(200, tout_etat())
         if u.path == "/api/chateaux":
             return self._json(200, chateaux_en_direct())
+        if u.path == "/api/roue":
+            return self._json(200, roue_en_direct())
         if u.path == "/api/maj":
             return self._json(200, etat_maj(forcer=parse_qs(u.query).get("forcer") == ["1"]))
         if u.path == "/api/carte-forteresses":
@@ -1978,6 +2021,8 @@ class Gestionnaire(BaseHTTPRequestHandler):
                     except serveurs.ErreurServeur:
                         pass                                   # refait, et dit, au lancement du bot
                 return self._json(200, {"ok": True, "compte": e})
+            if chemin == "/api/roue":
+                return self._json(200, commander_roue(data))
             if chemin == "/api/compte/effacer":
                 return self._json(200, {"ok": True, "compte": coffre.effacer_mdp()})
             if chemin == "/api/sessions/supprimer":
