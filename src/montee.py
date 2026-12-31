@@ -790,9 +790,8 @@ class ModuleMontee(tours.ModuleTours):
             self.absents.add(pos)
             self._noter("   %s : ce numero est ignore." % e)
             return 0.5
-        if info["manques"]:
-            for m in info["manques"][:2]:
-                self._noter("   ATTENTION : " + m)
+        for m in self._manques_a_dire(info, 2):
+            self._noter("   ATTENTION : " + m)
         if self.simulation:
             self._noter("[SIMULATION] commandant %d (%s) -> %s niv %s : paquet NON envoye" % (pos, info["nom"], nom, info["niveau"]))
             self.libre_a[pos] = self.horloge() + 120

@@ -362,6 +362,7 @@ def gemmes_a_vendre(inventaire, raretes, niveaux, tables, garder=None):
 
 # Achat automatique d'echelles en bois (option "achat_echelles" du module tours) : message sbp, comme l'armurier du jeu
 ECHELLES_SEUIL = 3000           # en dessous, le bot en rachete dans le chateau de depart du royaume
+ECHELLES_REDIRE = 3600          # « plus d'echelles » : redit au plus une fois par heure
 ECHELLES_LOT = 10000            # quantite rachetee d'un coup...
 ACHAT_PAR_MESSAGE = 1000        # ... par paquets de 1000 (comme l'interface du jeu)
 PIECES_RESERVE = 5000000        # jamais d'achat qui ferait descendre les pieces sous 5 millions
@@ -1952,6 +1953,7 @@ class ModuleTours:
         self.gemmes_prochaine = self.horloge()   # 20/12 : prochain essai de vente des gemmes
         self.gemmes_refusees = set()     # gemmes que le jeu a refuse de vendre : plus essayees pendant ce lancement
         self.gemmes_inconnues_dites = False
+        self.echelles_dites = {}   # royaume -> heure du dernier « plus d'echelles »
         self.refus_suite = []      # commandants des refus consecutifs (tous commandants confondus)
         # 26/12 : de quoi payer le voyage, et refus passagers du jeu (code 90)
         self.pause_envoi, self.pause_envoi_texte = 0, ""      # aucune attaque avant cet instant ; pourquoi (interface)
@@ -2191,6 +2193,15 @@ class ModuleTours:
                     f.write("%s  %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(self.horloge())), texte.strip()))
             except OSError:
                 pass
+
+    def _manques_a_dire(self, info, nb):
+        """31/12 : ce qui manque dans cette attaque (nb lignes au plus). Plus d'echelles : une fois par heure et par royaume, pas a chaque attaque."""
+        autres = [m for m in info["manques"] if not m.endswith(combat.SANS_ECHELLES)]
+        kid, t = info.get("kid"), self.horloge()
+        if len(autres) < len(info["manques"]) and t - self.echelles_dites.get(kid, -ECHELLES_REDIRE) >= ECHELLES_REDIRE:
+            self.echelles_dites[kid] = t
+            autres.insert(0, "royaume %s : plus assez d'echelles en stock, des attaques partent sans (redit dans 1 h si ca dure)" % ROYAUMES.get(kid, kid))
+        return autres[:nb]
 
     def _attente_msg(self, cle, texte, redire=300):
         """Affiche un message d'attente seulement quand la raison change (ou toutes les `redire` secondes)."""
@@ -2790,9 +2801,8 @@ class ModuleTours:
             self.absents.add(pos)
             self._noter("   %s : ce numero est ignore." % e)
             return False
-        if info["manques"]:
-            for m in info["manques"][:3]:
-                self._noter("   ATTENTION : " + m)
+        for m in self._manques_a_dire(info, 3):
+            self._noter("   ATTENTION : " + m)
         if self.a_confirmer:
             await self._confirmer(cra, info, tour)
         if self.simulation:

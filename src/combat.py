@@ -335,6 +335,7 @@ def vers_paquet(vague):
 ANCIENS_COTES = {"F": "L", "FF": "LR", "A": "M", "AF": "LM", "AFF": "LMR"}
 COTES = {code: tuple(code) for code in ("L", "M", "R", "LM", "LR", "MR", "LMR")}
 COTES.update({ancien: COTES[code] for ancien, code in ANCIENS_COTES.items()})
+SANS_ECHELLES = " : plus d'echelles en stock"          # fin de ce message : tours.py ne le redit pas a chaque attaque
 NOMS_COTES = {"L": "flanc gauche", "R": "flanc droit", "M": "centre"}
 
 
@@ -390,7 +391,7 @@ def remplir_cotes(stock, unite, cotes, niveau_cible, nb_vagues, nb_echelles=0, i
                     stock[id_echelle] -= e
                     vague[c]["T"].append([id_echelle, e])
                 else:
-                    manques.append("vague 1, %s : plus d'echelles en stock" % NOMS_COTES[c])
+                    manques.append("vague 1, %s%s" % (NOMS_COTES[c], SANS_ECHELLES))
         vagues.append(vague)
     return vagues, stock, manques
 
@@ -461,7 +462,7 @@ def remplir_cotes_complets(stock, ordre, cotes, niveau_cible, nb_vagues, bonus_f
                     stock[id_echelle] -= e
                     vague[c]["T"].append([id_echelle, e])
                 else:
-                    manques.append("vague 1, %s : plus d'echelles en stock" % NOMS_COTES[c])
+                    manques.append("vague 1, %s%s" % (NOMS_COTES[c], SANS_ECHELLES))
         vagues.append(vague)
     return vagues, stock, manques, utilisees
 
