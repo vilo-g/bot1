@@ -26,6 +26,9 @@ l'événement (coffres et bannières compris). Corbeaux : dans ce mode, le bot n
   vague 1, coffres de tablettes aux vagues suivantes, option : soldats dans la cour) ou présélections du jeu. Soldats à niveaux
   (Valkyrie pisteuse, Vierge à bouclier, Guerriers à arc court et à hache reliques) : le plus haut niveau en stock d'abord,
   complété par le niveau en dessous, etc.
+- Vagues d'engins 0 / 1 (31/12, aussi pour le Khan ; `"vagues_engins"`, 1 si absent) : à 0, toutes les vagues, dès la première,
+  partent avec les coffres cochés (Khan : les outils de rage) et les soldats de `soldats_suite`. Plus aucun outil coché en stock
+  pour un côté de la vague 1 : le bot attend.
 - Places d'une vague : plafond du niveau × (1 + bonus du commandant + bonus du château lus dans le jeu). Vérifié sur la
   capture du 15/11 : 186 / 429 soldats, 212 / 505 avec un commandant à +40 %.
 - S'il manque des soldats ou un engin pour la vague 1 : pas d'attaque, pause et message. Sans coffre : l'attaque part.
@@ -68,7 +71,7 @@ page : voir « Châteaux de départ » dans `docs/module-tours.md`. Les soldats 
   il ne la lit plus. Un camp vaincu n'est plus compté : dès qu'un commandant est prêt, le bot cherche de nouveau jusqu'à 10 (une
   même zone relue au plus une fois par minute ; 3 zones par passage s'il y a déjà un camp libre à attaquer). Un ancien réglage
   `rayon` de `config.json` est ignoré.
-- Armée : 1 à 3 premières vagues « d'engins » (boutons 1 / 2 / 3), chacune avec ses propres engins choisis case par case (2
+- Armée : 0 à 3 premières vagues « d'engins » (boutons 0 / 1 / 2 / 3 ; 0 = que des bannières dès la vague 1, 31/12), chacune avec ses propres engins choisis case par case (2
   par flanc, 3 au centre, 50 par côté au plus, pas de bélier sur un flanc) ; une vague ouverte pour la première fois reprend les
   engins de la vague 1. Les vagues suivantes sont remplies des bannières de gloire cochées (les plus fortes ou les plus faibles
   d'abord), 50 par côté. Soldats des vagues d'engins et des vagues de bannières au choix. Dans `config.json`, `"engins"` est la

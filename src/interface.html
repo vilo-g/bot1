@@ -1261,7 +1261,7 @@ function choixCotes(valeur, choisir){
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
 const nomCheval = c => (CHEVAL.find(x => x[0] === c) || ["", "?"])[1].toLowerCase();
-const VERSION = "2026-12-31-soldats";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2026-12-31-bannieres";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
 const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null, berimond:null, iles:null};      // formulaires en cours
 const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false, berimond:false, iles:false};
@@ -3226,10 +3226,10 @@ function etatCorbeaux(n){ n = copie(n);
   const k = n.bannieres || {types:[], ordre:"forts"}, vmax = info.vagues_max || 3;
   // une grille par vague d'engins (18/11) ; l'ancien format (une seule grille pour toutes les vagues) est recopie dans chaque vague
   const g = Array.isArray(n.engins) ? n.engins : n.engins ? [n.engins] : [d];
-  const ve = Math.min(vmax, Math.max(1, Math.round(+(n.vagues_engins ?? 1)) || 1));
+  const ve = Math.min(vmax, Math.max(0, Math.round(+(n.vagues_engins ?? 1)) || 0));
   const engins = Array.from({length: vmax}, (_, i) => { const e = g[i] || g[0] || d; return {flanc: eng(e.flanc, 2), centre: eng(e.centre, 3)}; });
   return {commandants: cmdTexte(n.commandants), mode: n.mode === "cases" ? "cases" : "auto", grille: etatGrille(n.grille), cotes: codeCotes(n.cotes || "LMR") || "LMR", cheval: n.cheval || "F", distance_plumes: n.distance_plumes ?? 20,
-    soldats: (n.soldats || [216]).slice(), soldats_suite: (n.soldats_suite || []).slice(), vagues_engins: String(ve), ouvertes: ve,
+    soldats: (n.soldats || [216]).slice(), soldats_suite: ((n.soldats_suite || []).length || ve ? n.soldats_suite || [] : n.soldats || [216]).slice(), vagues_engins: String(ve), ouvertes: ve || Math.min(vmax, g.length) || 1,
     engins, bannieres: {types: (k.types || []).slice(), ordre: k.ordre === "faibles" ? "faibles" : "forts"},
     max_attaques: String(n.max_attaques ?? 0), cour: n.remplir_cour ?? true, depart: departModule(n)};
 }
@@ -3239,7 +3239,8 @@ function erreursCorbeaux(n){
   const parCases = n.mode === "cases", ve = parCases ? 0 : +n.vagues_engins;
   if(parCases) e.push(...erreursGrille(n.grille, "Corbeaux de sang"));
   if(!parCases && !n.soldats.length) e.push("Corbeaux de sang : choisis au moins une unité de soldats pour les vagues d'engins.");
-  if(!parCases && !(nb(n.vagues_engins) && ve >= 1 && ve <= vmax)) e.push("Corbeaux de sang : de 1 à " + vmax + " vagues d'engins.");
+  if(!parCases && !(nb(n.vagues_engins) && ve >= 0 && ve <= vmax)) e.push("Corbeaux de sang : de 0 à " + vmax + " vagues d'engins.");
+  if(!parCases && ve === 0 && !n.bannieres.types.length) e.push("Corbeaux de sang : sans vague d'engins, coche au moins une bannière.");
   for(let i = 0; i < Math.min(ve, vmax) || 0; i++){
     const grille = n.engins[i], v = "Corbeaux de sang, vague d'engins " + (i + 1);
     for(const g of ["flanc","centre"]){
@@ -3265,7 +3266,7 @@ function erreursCorbeaux(n){
 function corpsCorbeaux(n){
   const eng = l => l.filter(p => p[0]).map(p => [p[0], +p[1]]);
   return {commandants:n.commandants, mode:n.mode, grille:n.grille, cotes:n.cotes, cheval:n.cheval, distance_plumes:+n.distance_plumes, soldats:n.soldats, soldats_suite:n.soldats_suite,
-    vagues_engins:+n.vagues_engins, engins:n.engins.slice(0, +n.vagues_engins).map(g => ({flanc:eng(g.flanc), centre:eng(g.centre)})), bannieres:n.bannieres, max_attaques:+n.max_attaques, remplir_cour:n.cour, depart:n.depart};
+    vagues_engins:+n.vagues_engins, engins:n.engins.slice(0, +n.vagues_engins || n.ouvertes).map(g => ({flanc:eng(g.flanc), centre:eng(g.centre)})), bannieres:n.bannieres, max_attaques:+n.max_attaques, remplir_cour:n.cour, depart:n.depart};
 }
 function dessinerSous(){
   const ev = etat.evenements, info = (serveur && serveur.evenements) || {};
@@ -3279,11 +3280,23 @@ function dessinerSous(){
   $("#ev-carte-samourais").hidden = ev.actif !== "samourais";
   majFond();                                               // le paysage suit l'événement activé
 }
+// 0 vague d'engins (31/12) : que des bannières ou des coffres ; un seul choix de soldats, celui de ces vagues
+function sansEngins(n){ if(!n.soldats_suite.length) n.soldats_suite = n.soldats.slice(); n.vagues_engins = "0"; }
+function ligneVaguesEngins(n, vmax, choisir, quoi){
+  return el("div",{class:"ligne haut"}, el("span",{},"Vagues d'engins"), el("div",{},
+    segment(Array.from({length: vmax + 1}, (_, i) => [String(i), String(i)]), String(n.vagues_engins), choisir),
+    el("p",{class:"aide", style:"margin:8px 0 0"}, n.vagues_engins === "0" ? "Toutes les vagues partent avec " + quoi + ". S'il n'en reste plus, le bot n'attaque pas." : "0 = toutes les vagues avec " + quoi + ".")));
+}
 function lignesAutoCorbeaux(n, M){
   const info = infoCorbeaux(), place = info.place || 50, lignes = [];
-  const ve = +n.vagues_engins || 1;
-  lignes.push(el("div",{class:"ligne haut"}, el("span",{},"Vagues d'engins : soldats"), choixSoldats(n, M)));
-  lignes.push(el("div",{class:"ligne haut"}, el("span",{},"Vagues de bannières : soldats"), el("div",{},
+  const ve = +n.vagues_engins, vmax = info.vagues_max || 3;
+  const copie = g => ({flanc: g.flanc.map(p => p.slice()), centre: g.centre.map(p => p.slice())});
+  // une vague ouverte pour la premiere fois reprend les engins de la vague 1 ; ensuite elle garde les siens
+  const nombre = v => { const k = +v; if(!k) sansEngins(n); for(let i = n.ouvertes || 1; i < k; i++) n.engins[i] = copie(n.engins[0]); n.ouvertes = Math.max(n.ouvertes || 1, k); n.vagues_engins = v; changer(M); };
+  lignes.push(ligneVaguesEngins(n, vmax, nombre, "des bannières"));
+  if(!ve) lignes.push(el("div",{class:"ligne haut"}, el("span",{},"Soldats"), choixSoldats({mode:"auto", soldats:n.soldats_suite}, M)));
+  else lignes.push(el("div",{class:"ligne haut"}, el("span",{},"Vagues d'engins : soldats"), choixSoldats(n, M)));
+  if(ve) lignes.push(el("div",{class:"ligne haut"}, el("span",{},"Vagues de bannières : soldats"), el("div",{},
     n.soldats_suite.length ? choixSoldats({mode:"auto", soldats:n.soldats_suite, vide_ok:true}, M)
       : el("button",{type:"button", class:"ajouter-soldat", onclick:() => ouvrirGalerie({mode:"auto", soldats:n.soldats_suite}, false, M)}, el("span",{class:"plus"}, "+"), "Choisir d'autres soldats"),
     n.soldats_suite.length ? el("button",{type:"button", class:"bouton", style:"margin-top:8px", onclick:() => { n.soldats_suite.length = 0; changer(M); }}, "Reprendre les soldats des vagues d'engins") : null,
@@ -3296,25 +3309,20 @@ function lignesAutoCorbeaux(n, M){
       choixEngin(p, grille[g], (info.engins || []).filter(e => g === "centre" || e[4] !== "beliers"), () => changer(M), {bonus: e => e[2]}),
       p[0] ? el("input",{type:"number", min:1, max:place, value:p[1], title:"quantité", oninput:e => { p[1] = e.target.value.trim(); maj(); changer(M, false); }}) : el("span",{}))));
   };
-  const copie = g => ({flanc: g.flanc.map(p => p.slice()), centre: g.centre.map(p => p.slice())});
-  // une vague ouverte pour la premiere fois reprend les engins de la vague 1 ; ensuite elle garde les siens
-  const nombre = v => { const k = +v; for(let i = n.ouvertes || 1; i < k; i++) n.engins[i] = copie(n.engins[0]); n.ouvertes = Math.max(n.ouvertes || 1, k); n.vagues_engins = v; changer(M); };
-  const vmax = info.vagues_max || 3;
   const vague = i => el("div",{class:"vague-engins"},
     el("div",{class:"tete"}, el("b",{}, "Vague " + (i + 1)),
       i ? el("button",{type:"button", class:"bouton", onclick:() => { n.engins[i] = copie(n.engins[0]); changer(M); }}, "Reprendre les engins de la vague 1") : null),
     el("div",{class:"engins-ev"}, bloc(n.engins[i], "flanc", "Chaque flanc"), bloc(n.engins[i], "centre", "Centre")));
-  lignes.push(el("div",{class:"ligne haut"}, el("span",{},"Vagues d'engins"), el("div",{},
-    el("div",{class:"en-ligne"}, "Nombre de vagues d'engins", segment(Array.from({length: vmax}, (_, i) => [String(i + 1), String(i + 1)]), String(ve), nombre)),
+  if(ve) lignes.push(el("div",{class:"ligne haut"}, el("span",{},"Engins"), el("div",{},
     ...Array.from({length: Math.min(ve, vmax)}, (_, i) => vague(i)),
     el("p",{class:"aide", style:"margin:8px 0 0"}, "S'il manque un engin ou des soldats pour la vague 1, le bot n'attaque pas."))));
   const k = n.bannieres;
-  lignes.push(el("div",{class:"ligne haut"}, el("span",{},"Vagues suivantes : bannières"), el("div",{},
+  lignes.push(el("div",{class:"ligne haut"}, el("span",{}, ve ? "Vagues suivantes : bannières" : "Toutes les vagues : bannières"), el("div",{},
     el("div",{class:"choix-passes", style:"margin-top:0"}, (info.bannieres || []).map(([w, nom, b, image]) => el("label",{class:"passe" + (k.types.includes(w) ? " on" : ""), title:nom},
       el("input",{type:"checkbox", checked:k.types.includes(w), onchange:e => { k.types = e.target.checked ? [...k.types, w] : k.types.filter(x => x !== w); changer(M); }}),
       image ? el("img",{src:image, alt:nom, style:"width:28px;height:28px;object-fit:contain;vertical-align:middle;margin-right:6px"}) : nom + " ", "+" + b + " % gloire"))),
     el("div",{style:"margin-top:8px"}, segment([["forts","Les plus forts d'abord"],["faibles","Les plus faibles d'abord"]], k.ordre, v => { k.ordre = v; changer(M); })),
-    el("p",{class:"aide", style:"margin:8px 0 0"}, "Coche celles que le bot peut utiliser. Sans bannière, ces vagues partent sans outils."))));
+    el("p",{class:"aide", style:"margin:8px 0 0"}, ve ? "Coche celles que le bot peut utiliser. Sans bannière, ces vagues partent sans outils." : "Coche celles que le bot peut utiliser."))));
   return lignes;
 }
 function dessinerCorbeaux(){
@@ -3338,7 +3346,8 @@ function etatCamp(n, genre="nomades"){ n = copie(n);
   const eng = (l, cases) => { const r = (l || []).map(p => [p[0], String(p[1])]); while(r.length < cases) r.push([0, ""]); return r.slice(0, cases); };
   const e = n.engins || d, k = n.coffres || {actif:true, types:[], ordre:"forts"};
   return {x: String(n.x ?? ""), y: String(n.y ?? ""), commandants: cmdTexte(n.commandants), mode: n.mode === "cases" ? "cases" : "auto", grille: etatGrille(n.grille), cotes: codeCotes(n.cotes || "LMR") || "LMR",
-    soldats: (n.soldats || [216]).slice(), soldats_suite: (n.soldats_suite || []).slice(), presets: (n.presets || [1,1,1,1]).slice(), cheval: n.cheval || "F", distance_plumes: n.distance_plumes ?? 20,
+    vagues_engins: n.vagues_engins === 0 ? "0" : "1",
+    soldats: (n.soldats || [216]).slice(), soldats_suite: ((n.soldats_suite || []).length || n.vagues_engins !== 0 ? n.soldats_suite || [] : n.soldats || [216]).slice(), presets: (n.presets || [1,1,1,1]).slice(), cheval: n.cheval || "F", distance_plumes: n.distance_plumes ?? 20,
     engins: {flanc: eng(e.flanc, 2), centre: eng(e.centre, 3)}, coffres: {actif: !!k.actif, types: (k.types || []).slice(), ordre: k.ordre || "forts"},
     cour: !!(n.remplir_cour || n.soldats_cour), passes: (n.passes || ["MS5","MS4","MS3"]).slice(),
     max_attaques: String(n.max_attaques ?? 0), max_tablettes: String(n[MAX_GAIN[genre]] ?? 0),   // samouraïs : jetons
@@ -3414,8 +3423,9 @@ function erreursCamp(n, genre){
   if(!cmdListe(n.commandants).length) e.push(N + " : au moins un commandant (ex. " + (genre === "khan" ? "4;5" : "1;2;3") + ").");
   if(n.mode === "auto"){
     if(!n.soldats.length) e.push(C + " : choisis au moins une unité de soldats.");
-    const qmax = info.quantite_max || 50;
-    for(const g of ["flanc","centre"]){
+    const qmax = info.quantite_max || 50, ve = +n.vagues_engins;
+    if(!ve && genre !== "khan" && !(n.coffres.actif && n.coffres.types.length)) e.push(C + " : sans vague d'engins, coche au moins un coffre.");
+    for(const g of ve ? ["flanc","centre"] : []){
       const pris = n.engins[g].filter(p => p[0]);
       if(pris.some(p => !nb(p[1]) || +p[1] < 1 || +p[1] > qmax)) e.push(C + ", engins de la vague 1 (" + g + ") : quantité de 1 à " + qmax + " pour chaque engin choisi.");
       const place = (info.place_engins || {flanc:40, centre:50})[g], total = pris.reduce((a, p) => a + (+p[1] || 0), 0);
@@ -3424,7 +3434,7 @@ function erreursCamp(n, genre){
       if(pris.some(p => !(info.engins || []).some(x => x[0] === p[0]))) e.push(C + ", engins de la vague 1 (" + g + ") : engin d'un autre événement, choisis-en un de la liste.");
       if(new Set(pris.map(p => p[0])).size !== pris.length) e.push(C + ", engins de la vague 1 (" + g + ") : le même engin est choisi deux fois.");
     }
-    if(genre !== "khan" && n.coffres.actif && !n.coffres.types.length) e.push(C + " : coche au moins un coffre, ou désactive les coffres.");
+    if(ve && genre !== "khan" && n.coffres.actif && !n.coffres.types.length) e.push(C + " : coche au moins un coffre, ou désactive les coffres.");
   } else e.push(...erreursGrille(n.grille, N));
   if(n.cheval === "CF" && !(+n.distance_plumes > 0)) e.push(C + " : distance à partir de laquelle utiliser les plumes.");
   if(!n.passes.length) e.push(C + " : coche au moins un passe-temps.");
@@ -3448,7 +3458,7 @@ function corpsEvenements(ev){
 }
 function corpsCamp(n, genre){
   const eng = l => l.filter(p => p[0]).map(p => [p[0], +p[1]]);
-  const c = {x:+n.x, y:+n.y, commandants:n.commandants, mode:n.mode, grille:n.grille, cotes:n.cotes, soldats:n.soldats, soldats_suite:n.soldats_suite, presets:n.presets.map(Number),
+  const c = {x:+n.x, y:+n.y, commandants:n.commandants, mode:n.mode, grille:n.grille, cotes:n.cotes, soldats:n.soldats, soldats_suite:n.soldats_suite, vagues_engins:+n.vagues_engins, presets:n.presets.map(Number),
     cheval:n.cheval, distance_plumes:+n.distance_plumes, engins:{flanc:eng(n.engins.flanc), centre:eng(n.engins.centre)}, coffres:n.coffres,
     remplir_cour: n.cour, passes:n.passes, max_attaques:+n.max_attaques, [MAX_GAIN[genre]]:+n.max_tablettes, depart:n.depart};
   if(genre === "khan"){
@@ -3473,8 +3483,11 @@ function dessinerCamp(genre){
   lignes.push(ligneDepartEv(genre));
   lignes.push(...lignesCommunes(M, n, false, genre, "Attaque : " + NOMS_CAMPS[genre]));
   if(n.mode === "auto"){
-    lignes.push(el("div",{class:"ligne haut"}, el("span",{},"Vague 1 : soldats"), choixSoldats(n, M)));
-    lignes.push(el("div",{class:"ligne haut"}, el("span",{},"Vagues suivantes : soldats"), el("div",{},
+    const ve = +n.vagues_engins;
+    lignes.push(ligneVaguesEngins(n, 1, v => { if(v === "0"){ sansEngins(n); n.coffres.actif = true; } n.vagues_engins = v; changer(M); }, khan ? "des outils de rage" : "des coffres"));
+    if(!ve) lignes.push(el("div",{class:"ligne haut"}, el("span",{},"Soldats"), choixSoldats({mode:"auto", soldats:n.soldats_suite}, M)));
+    else lignes.push(el("div",{class:"ligne haut"}, el("span",{},"Vague 1 : soldats"), choixSoldats(n, M)));
+    if(ve) lignes.push(el("div",{class:"ligne haut"}, el("span",{},"Vagues suivantes : soldats"), el("div",{},
       n.soldats_suite.length ? choixSoldats({mode:"auto", soldats:n.soldats_suite, vide_ok:true}, M)
         : el("button",{type:"button", class:"ajouter-soldat", onclick:() => ouvrirGalerie({mode:"auto", soldats:n.soldats_suite}, false, M)}, el("span",{class:"plus"}, "+"), "Choisir d'autres soldats"),
       n.soldats_suite.length ? el("button",{type:"button", class:"bouton", style:"margin-top:8px", onclick:() => { n.soldats_suite.length = 0; changer(M); }}, "Reprendre les soldats de la vague 1") : null,
@@ -3488,22 +3501,22 @@ function dessinerCamp(genre){
         choixEngin(p, n.engins[g], (info.engins || []).filter(e => g === "centre" || e[4] !== "beliers"), () => changer(M)),   // pas de bélier sur un flanc
         p[0] ? el("input",{type:"number", min:1, max:places[g], value:p[1], title:"quantité", oninput:e => { p[1] = e.target.value.trim(); maj(); changer(M, false); }}) : el("span",{}))));
     };
-    lignes.push(el("div",{class:"ligne haut"}, el("span",{},"Vague 1 : engins"), el("div",{},
+    if(ve) lignes.push(el("div",{class:"ligne haut"}, el("span",{},"Vague 1 : engins"), el("div",{},
       el("div",{class:"engins-ev"}, bloc("flanc", "Chaque flanc"), bloc("centre", "Centre")),
       el("p",{class:"aide", style:"margin:8px 0 0"}, "Mets les mêmes quantités que le jeu propose pour ce camp. S'il en manque, le bot n'attaque pas."))));
     const k = n.coffres;
-    if(khan) lignes.push(el("div",{class:"ligne haut"}, el("span",{},"Vagues suivantes : rage"), el("div",{},
+    if(khan) lignes.push(el("div",{class:"ligne haut"}, el("span",{}, ve ? "Vagues suivantes : rage" : "Toutes les vagues : rage"), el("div",{},
       el("div",{class:"choix-passes", style:"margin-top:0"}, (info.bannieres || []).map(([w, nom, b, image]) => el("label",{class:"passe" + (n.bannieres.includes(w) ? " on" : ""), title:nom},
         el("input",{type:"checkbox", checked:n.bannieres.includes(w), onchange:e => { n.bannieres = e.target.checked ? [...n.bannieres, w] : n.bannieres.filter(x => x !== w); changer(M); }}),
         image ? el("img",{src:image, alt:nom, style:"width:30px;height:30px;object-fit:contain;vertical-align:middle;margin-right:6px"}) : nom + " ", "+" + b + " % de rage"))),
       el("p",{class:"aide", style:"margin:8px 0 0"}, "Le bot met juste ce qu'il faut pour remplir ta barre de rage."))));
-    else lignes.push(el("div",{class:"ligne haut"}, el("span",{},"Vagues suivantes : coffres"), el("div",{},
-      el("label",{class:"interrupteur"}, el("input",{type:"checkbox", checked:k.actif, onchange:e => { k.actif = e.target.checked; changer(M); }}), el("i"), "Remplir de coffres de " + gain),
+    else lignes.push(el("div",{class:"ligne haut"}, el("span",{}, ve ? "Vagues suivantes : coffres" : "Toutes les vagues : coffres"), el("div",{},
+      ve ? el("label",{class:"interrupteur"}, el("input",{type:"checkbox", checked:k.actif, onchange:e => { k.actif = e.target.checked; changer(M); }}), el("i"), "Remplir de coffres de " + gain) : null,
       k.actif ? el("div",{class:"choix-passes"}, (info.coffres || []).map(([w, b, nom, image]) => el("label",{class:"passe" + (k.types.includes(w) ? " on" : ""), title:nom || ""},
         el("input",{type:"checkbox", checked:k.types.includes(w), onchange:e => { k.types = e.target.checked ? [...k.types, w] : k.types.filter(x => x !== w); changer(M); }}),
         image ? el("img",{src:image, alt:nom, style:"width:30px;height:30px;object-fit:contain;vertical-align:middle;margin-right:6px"}) : null, "+" + b + " %"))) : null,
       k.actif ? el("div",{style:"margin-top:8px"}, segment([["forts","Les plus forts d'abord"],["faibles","Les plus faibles d'abord"]], k.ordre, v => { k.ordre = v; changer(M); })) : null,
-      k.actif ? el("p",{class:"aide", style:"margin:8px 0 0"}, "Coche ceux que le bot peut utiliser. Sans coffre, l'attaque part quand même.") : null)));
+      k.actif ? el("p",{class:"aide", style:"margin:8px 0 0"}, ve ? "Coche ceux que le bot peut utiliser. Sans coffre, l'attaque part quand même." : "Coche ceux que le bot peut utiliser.") : null)));
   }
   lignes.push(el("div",{class:"ligne"}, el("span",{},"Cour (ligne ★)"),
     el("label",{class:"interrupteur"}, el("input",{type:"checkbox", checked:n.cour, onchange:e => { n.cour = e.target.checked; changer(M); }}), el("i"), "Remplir la cour à chaque attaque")));

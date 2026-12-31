@@ -158,6 +158,8 @@ def nomades_valides(c, genre="nomades", engins=None):
                     and all(w in d["coffres"] for w in k["types"]) and len(set(k["types"])) == len(k["types"])
                     and k.get("ordre") in ("forts", "faibles") and (k["types"] or not k["actif"])):
                 return False
+            if c.get("vagues_engins", 1) not in (0, 1):   # 31/12 : 0 = que des coffres, des la vague 1
+                return False
         elif c.get("mode") == cases.MODE:
             if not cases.valide(c.get("grille"), tours.IDS_UNITES_TOURS, engins or engins_grille(genre)):
                 return False
@@ -323,8 +325,11 @@ def construire_attaque(cfg, adi, pos, camp, chateau, effets, appris, camps=None,
         # vague 1 : les soldats choisis pour elle ; vagues suivantes (coffres) : les leurs, s'ils sont choisis (15/11 :
         # en general soldats a distance en vague 1, de melee ensuite), sinon les memes
         # (soldats a niveaux : tous leurs niveaux, le plus haut d'abord, voir tours.deplier)
+        # aucune vague d'engins (31/12) : la vague 1 est deja une vague de coffres (ou de bannieres de rage), avec ses soldats
         suite = tours.deplier(cfg.get("soldats_suite") or b["soldats"])
-        vagues, reste, _, utilisees = combat.remplir_cotes_complets(stock, tours.deplier(b["soldats"]), cotes, niv, 1, bonus_f, bonus_a,
+        n_eng = 1 if cfg.get("vagues_engins", 1) else 0
+        premiers = b["soldats"] if n_eng else cfg.get("soldats_suite") or b["soldats"]
+        vagues, reste, _, utilisees = combat.remplir_cotes_complets(stock, tours.deplier(premiers), cotes, niv, 1, bonus_f, bonus_a,
                                                                    0, tours.ID_ECHELLE)
         if nb_vagues > 1:
             v2, reste, _, u2 = combat.remplir_cotes_complets(reste, suite, cotes, niv, nb_vagues - 1, bonus_f, bonus_a, 0, tours.ID_ECHELLE)
@@ -334,9 +339,9 @@ def construire_attaque(cfg, adi, pos, camp, chateau, effets, appris, camps=None,
             n = sum(q for _, q in vagues[0][c]["U"])
             if n < places[c]:
                 raise PlusDeSoldats("%s : plus assez de soldats pour remplir la vague 1 (%s : %d sur %d, unites %s)."
-                                    % (ev["nom"], combat.NOMS_COTES[c], n, places[c], ";".join(map(str, b["soldats"]))))
+                                    % (ev["nom"], combat.NOMS_COTES[c], n, places[c], ";".join(map(str, premiers))))
         engins = cfg.get("engins") or {}
-        for c in cotes:
+        for c in cotes if n_eng else ():
             genre = "centre" if c == "M" else "flanc"
             m = _poser_outils(vagues[0], c, engins.get(genre) or [], permises[(c, "T")], place_outils[c], reste)
             if m:
@@ -347,7 +352,7 @@ def construire_attaque(cfg, adi, pos, camp, chateau, effets, appris, camps=None,
         if outils_suite is not None:
             # Khan : bannieres aux vagues suivantes, juste assez pour atteindre le bonus de rage voulu (suite["pourcent"])
             ordre = sorted(outils_suite["types"], key=lambda w: outils_suite["bonus"].get(w, 0), reverse=True)
-            for vague in vagues[1:]:
+            for vague in vagues[n_eng:]:
                 for c in cotes:
                     place, nb_cases = place_outils[c], permises[(c, "T")]
                     for w in ordre:
@@ -360,15 +365,19 @@ def construire_attaque(cfg, adi, pos, camp, chateau, effets, appris, camps=None,
                             place -= q
                             bonus_suite += q * outils_suite["bonus"][w]
                             vague[c]["T"].append([w, q])
+            if not n_eng and outils_suite["pourcent"] > 0 and not bonus_suite:
+                raise PlusDeSoldats("Khan : plus aucun outil de rage choisi en stock (aucune vague d'engins) : pas d'attaque.")
         elif k.get("actif") and k.get("types"):
             ordre = sorted(k["types"], key=lambda w: ev["coffres"].get(w, 0), reverse=k.get("ordre") != "faibles")
             sans = 0
-            for vague in vagues[1:]:
+            for i, vague in enumerate(vagues[n_eng:]):
                 for c in cotes:
                     if not vague[c]["U"]:
                         continue
                     _poser_outils(vague, c, [[w, place_outils[c]] for w in ordre if reste.get(w, 0) > 0],
                                   permises[(c, "T")], place_outils[c], reste)
+                    if not n_eng and i == 0 and not vague[c]["T"]:
+                        raise PlusDeSoldats("%s : plus aucun coffre choisi en stock pour la vague 1 (%s)." % (ev["nom"], combat.NOMS_COTES[c]))
                     if sum(q for _, q in vague[c]["T"]) < place_outils[c]:
                         sans += 1
             if sans:
@@ -387,7 +396,8 @@ def construire_attaque(cfg, adi, pos, camp, chateau, effets, appris, camps=None,
         else:
             manques.append("cour pas remplie : le jeu n'a pas encore donne ton niveau (il arrive apres le premier combat)")
     if n_cour > 0:
-        candidats = tours.deplier(b.get("soldats") or []) + [w for c in "MLR" for w, _ in vagues[0][c]["U"]]
+        aussi = [] if cfg.get("vagues_engins", 1) else cfg.get("soldats_suite") or []
+        candidats = tours.deplier(list(aussi) + list(b.get("soldats") or [])) + [w for c in "MLR" for w, _ in vagues[0][c]["U"]]
         u = next((w for w in candidats if reste.get(w, 0) > 0), None)
         if u is not None:
             cour = [[u, min(n_cour, reste[u])]] + [[-1, 0]] * 7
@@ -425,12 +435,16 @@ def resume_config(cfg):
         l += ["   " + x for x in cases.resume(b["grille"], tours.nom_unite, nom_engin)]
     else:
         e = cfg["engins"]
-        l.append("armee : REMPLISSAGE AUTOMATIQUE, cotes : %s, soldats vague 1 : %s, vagues suivantes : %s" % (
-            combat.texte_cotes(b["cotes"]), ";".join(map(str, b["soldats"])), ";".join(map(str, cfg.get("soldats_suite") or [])) or "les memes"))
-        l.append("vague 1, engins : flanc %s ; centre %s" % tuple(
-            " + ".join("%d x %s" % (q, ev["engins"][w][0]) for w, q in e[g]) or "aucun" for g in ("flanc", "centre")))
+        if cfg.get("vagues_engins", 1):
+            l.append("armee : REMPLISSAGE AUTOMATIQUE, cotes : %s, soldats vague 1 : %s, vagues suivantes : %s" % (
+                combat.texte_cotes(b["cotes"]), ";".join(map(str, b["soldats"])), ";".join(map(str, cfg.get("soldats_suite") or [])) or "les memes"))
+            l.append("vague 1, engins : flanc %s ; centre %s" % tuple(
+                " + ".join("%d x %s" % (q, ev["engins"][w][0]) for w, q in e[g]) or "aucun" for g in ("flanc", "centre")))
+        else:
+            l.append("armee : REMPLISSAGE AUTOMATIQUE, cotes : %s, aucune vague d'engins, soldats : %s" % (
+                combat.texte_cotes(b["cotes"]), ";".join(map(str, cfg.get("soldats_suite") or b["soldats"]))))
         k = cfg["coffres"]
-        l.append("vagues suivantes, coffres : %s" % ("%s, les plus %s d'abord" % (
+        l.append("%s, coffres : %s" % ("vagues suivantes" if cfg.get("vagues_engins", 1) else "toutes les vagues","%s, les plus %s d'abord" % (
             ", ".join("+%d %%" % ev["coffres"][w] for w in sorted(k["types"], key=ev["coffres"].get)), "forts" if k["ordre"] == "forts" else "faibles")
             if k["actif"] else "aucun"))
     if cfg.get("remplir_cour"):
@@ -1106,11 +1120,11 @@ def config_khan(tout):
 
 
 def resume_khan(cfg):
-    l = [x for x in resume_config(cfg) if not x.startswith(("vagues suivantes, coffres", "arret :"))]
+    l = [x for x in resume_config(cfg) if not x.startswith(("vagues suivantes, coffres", "toutes les vagues, coffres", "arret :"))]
     l[0] = "KHAN : camp du Khan de l'alliance, commandants %s (le module tours ne les prend pas)" % ";".join(str(p) for p in cfg["commandants"])
     if tours.cfg_royaume(cfg, KID)["mode"] != cases.MODE:
-        l.append("vagues suivantes : bannieres de rage (%s), juste ce qu'il faut pour remplir la barre" % ", ".join(
-            "+%d %%" % BANNIERES[w] for w in cfg["bannieres"]))
+        l.append("%s : bannieres de rage (%s), juste ce qu'il faut pour remplir la barre" % (
+            "vagues suivantes" if cfg.get("vagues_engins", 1) else "toutes les vagues", ", ".join("+%d %%" % BANNIERES[w] for w in cfg["bannieres"])))
     if cfg["declencher"]:
         l.append("le bot garde %d attaque(s) du Khan en route vers ton chateau principal (il declenche le Khan des que la barre est "
                  "pleine et qu'il en manque une)" % cfg["en_cours"])
@@ -1309,10 +1323,10 @@ def corbeaux_valides(c):
         if not (isinstance(s2, list) and len(s2) <= tours.NB_SOLDATS_MAX and all(entier(u) is not None and u > 0 for u in s2) and len(set(s2)) == len(s2)):
             return False
         n = c.get("vagues_engins")
-        if not (entier(n) is not None and 1 <= n <= VAGUES_ENGINS_MAX):
+        if not (entier(n) is not None and 0 <= n <= VAGUES_ENGINS_MAX):       # 31/12 : 0 = que des bannieres, des la vague 1
             return False
         cotes = combat.normaliser_cotes(c.get("cotes"))
-        for e in engins_par_vague(migrer_engins_corbeaux(c.get("engins")), n) or [None]:
+        for e in (engins_par_vague(migrer_engins_corbeaux(c.get("engins")), n) or [None]) if n else ():
             if not (isinstance(e, dict) and _paires(e.get("flanc"), 2, ENGINS_CORBEAUX_FLANC, PLACE_CORBEAUX)
                     and _paires(e.get("centre"), 3, ENGINS_CORBEAUX, PLACE_CORBEAUX) and (e["flanc"] or e["centre"])):
                 return False
@@ -1393,6 +1407,8 @@ def construire_corbeaux(cfg, adi, pos, camp, chateau, effets, appris, types_effe
     # vagues d'engins : les soldats choisis pour elles ; vagues de bannieres : les leurs s'ils sont choisis, sinon les memes
     suite = tours.deplier(cfg.get("soldats_suite") or b["soldats"])
     vagues, reste, utilisees = [], dict(stock), []
+    sans_engins = not par_cases and n_eng == 0        # 31/12 : que des bannieres, des la vague 1
+    premiers = cfg.get("soldats_suite") or b["soldats"] if sans_engins else b["soldats"]
     if par_cases:
         vagues, reste = cases.remplir(b["grille"], stock, nb_vagues, places, place_outils, tours.niveaux_unite, PlusDeSoldats, "Corbeaux de sang", niv)
         utilisees = list(dict.fromkeys(w for v in vagues for c in "MLR" for w, _ in v[c]["U"]))
@@ -1406,7 +1422,7 @@ def construire_corbeaux(cfg, adi, pos, camp, chateau, effets, appris, types_effe
         q = sum(x for _, x in vagues[0][c]["U"])
         if q < surs[c]:
             raise PlusDeSoldats("Corbeaux de sang : plus assez de soldats pour remplir la vague 1 (%s : %d sur %d, unites %s)."
-                                % (combat.NOMS_COTES[c], q, surs[c], ";".join(map(str, b["soldats"]))))
+                                % (combat.NOMS_COTES[c], q, surs[c], ";".join(map(str, premiers))))
     manques = []
     grilles = engins_par_vague(cfg.get("engins"), int(cfg.get("vagues_engins", 1))) or []
     for i in range(n_eng):
@@ -1426,12 +1442,14 @@ def construire_corbeaux(cfg, adi, pos, camp, chateau, effets, appris, types_effe
     k = cfg.get("bannieres") or {}
     ordre = sorted(k.get("types") or [], key=lambda w: BANNIERES_CORBEAUX.get(w, 0), reverse=k.get("ordre") != "faibles")
     sans = 0
-    for vague in vagues[n_eng:]:
+    for i, vague in enumerate(vagues[n_eng:]):
         for c in cotes:
             if not vague[c]["U"] or not ordre:
                 continue
             _poser_outils(vague, c, [[w, place_outils[c]] for w in ordre if reste.get(w, 0) > 0], permises[(c, "T")],
                           place_outils[c], reste)
+            if sans_engins and i == 0 and not vague[c]["T"]:
+                raise PlusDeSoldats("Corbeaux de sang : plus aucune banniere choisie en stock pour la vague 1 (%s)." % combat.NOMS_COTES[c])
             if sum(q for _, q in vague[c]["T"]) < place_outils[c]:
                 sans += 1
     if sans:
@@ -1447,7 +1465,7 @@ def construire_corbeaux(cfg, adi, pos, camp, chateau, effets, appris, types_effe
             n_cour = places_cour(niveau_joueur, niv,
                                  combat.bonus_commandant(cmd, effets, zone, EFFET_COUR_BONUS, plafond=10 ** 6) if effets else 0,
                                  combat.bonus_commandant(cmd, effets, zone, EFFET_COUR_BOOST, plafond=10 ** 6) if effets else 0)
-            for u in tours.deplier(b["soldats"]) + suite + [w for c in "MLR" for w, _ in vagues[0][c]["U"]]:
+            for u in tours.deplier(premiers) + suite + [w for c in "MLR" for w, _ in vagues[0][c]["U"]]:
                 q = min(n_cour - sum(x for _, x in dans_cour), reste.get(u, 0))
                 if len(dans_cour) >= CASES_COUR or q <= 0 or u in (w for w, _ in dans_cour):
                     continue
@@ -1487,10 +1505,10 @@ def resume_corbeaux(cfg):
     armee = ["armee : CASE PAR CASE"] + ["   " + x for x in cases.resume(b["grille"], tours.nom_unite, nom_engin)] if b["mode"] == cases.MODE else [
             "armee : cotes %s, soldats des vagues d'engins : %s, des vagues de bannieres : %s" % (
                 combat.texte_cotes(b["cotes"]), ";".join(map(str, b["soldats"])), ";".join(map(str, cfg.get("soldats_suite") or [])) or "les memes"),
-            " ; ".join("vague %d d'engins : flanc %s, centre %s" % ((i + 1,) + tuple(
+            "aucune vague d'engins" if not cfg["vagues_engins"] else " ; ".join("vague %d d'engins : flanc %s, centre %s" % ((i + 1,) + tuple(
                 " + ".join("%d x %s" % (q, ENGINS_CORBEAUX[w][0]) for w, q in g[cote]) or "aucun" for cote in ("flanc", "centre")))
                 for i, g in enumerate(engins_par_vague(e, cfg["vagues_engins"]))),
-            "vagues suivantes : %s" % ("bannieres %s, les plus %s d'abord" % (
+            "%s : %s" % ("vagues suivantes" if cfg["vagues_engins"] else "toutes les vagues","bannieres %s, les plus %s d'abord" % (
                 ", ".join("+%d" % BANNIERES_CORBEAUX[w] for w in sorted(k["types"], key=BANNIERES_CORBEAUX.get)), k["ordre"])
                 if k["types"] else "sans bannieres")]
     return ["CORBEAUX DE SANG : les %d camps du royaume vert a moins de %d cases du chateau principal, le plus proche libre d'abord ; commandants %s "
@@ -1970,7 +1988,7 @@ def config_corbeaux(tout):
     cfg = {"sous_module": "corbeaux", "commandants": list(c["commandants"]), "royaumes": [KID], "reglages": {str(KID): bloc},
            "chateaux": tours.chateaux_module(ct, c), "vagues_base": ct.get("vagues_base", tours.NB_VAGUES_BASE), "avec_bonus": True,
            "niveau_min": 0, "achat_echelles": False, "vagues_engins": 0 if par_cases else c["vagues_engins"],
-           "engins": [] if par_cases else [{g: [list(p) for p in e[g]] for g in ("flanc", "centre")}
+           "engins": [] if par_cases or not c["vagues_engins"] else [{g: [list(p) for p in e[g]] for g in ("flanc", "centre")}
                       for e in engins_par_vague(migrer_engins_corbeaux(c["engins"]), c["vagues_engins"])],
            "bannieres": {"types": [], "ordre": "forts"} if par_cases else {"types": list(c["bannieres"]["types"]), "ordre": c["bannieres"]["ordre"]},
            "soldats_suite": [] if par_cases else list(c.get("soldats_suite") or []), "max_attaques": c.get("max_attaques", 0),
@@ -2008,6 +2026,7 @@ def config_module(tout, engins=None):
            "engins": {g: [list(p) for p in (c.get("engins") or d["defaut"])[g]] for g in ("flanc", "centre")},
            "coffres": dict(c.get("coffres") or {"actif": False, "types": [], "ordre": "forts"}),
            "soldats_suite": [] if c["mode"] == cases.MODE else list(c.get("soldats_suite") or []),
+           "vagues_engins": c.get("vagues_engins", 1),
            "remplir_cour": bool(c.get("remplir_cour") or c.get("soldats_cour")), "max_attaques": c.get("max_attaques", 0),
            d["cle_max"]: c.get(d["cle_max"], 0), "sous_module": genre}
     if "chateaux_manuels" in ct:

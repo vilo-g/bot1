@@ -63,7 +63,7 @@ NOMS_UNITES = {215: "Vierge à bouclier", 2069: "Guerrier à arc court relique",
                556: "Tireur de la dure écaille", 523: "Archer ailé de verre", 484: "Pisteuse esseulée", 277: "Loup féroce"}     # noms avec accents pour la page
 # 31/12 : les autres soldats, nom du jeu (src/unites.json)
 NOMS_UNITES = {**{w: u[0] for w, u in chateaux_direct.lire_unites().items() if w in tours.IDS_UNITES_TOURS}, 299: "Valkyrie pisteuse de Pâques", **NOMS_UNITES}
-VERSION = "2026-12-31-soldats"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
+VERSION = "2026-12-31-bannieres"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
 ETAT_PERIME = 30            # secondes : sans nouvelle du bot depuis plus longtemps, on le considere arrete
 JOURNAUX = {"bot": lambda: bot.FICHIER_CONSOLE, "tours": lambda: tours.FICHIER_JOURNAL,
             "forteresses": lambda: forteresses.FICHIER_JOURNAL}
@@ -1583,10 +1583,15 @@ def _normaliser_corbeaux(d, erreurs, ancienne=None):
             erreurs.append("Corbeaux de sang : choisis de %d à %d unités de soldats %s." % (mini, tours.NB_SOLDATS_MAX, texte))
         else:
             n[cle] = list(s)
-    ve = n["vagues_engins"] = _entier(d.get("vagues_engins", 1), "Corbeaux de sang, vagues d'engins", 1, evenements.VAGUES_ENGINS_MAX, erreurs)
+    ve = n["vagues_engins"] = _entier(d.get("vagues_engins", 1), "Corbeaux de sang, vagues d'engins", 0, evenements.VAGUES_ENGINS_MAX, erreurs)
     grilles = evenements.migrer_engins_corbeaux(d.get("engins"))
     grilles = [grilles] * (ve or 1) if isinstance(grilles, dict) else grilles if isinstance(grilles, list) else []
     n["engins"] = []
+    for g in grilles[:evenements.VAGUES_ENGINS_MAX] if ve == 0 else []:      # 0 vague d'engins : ceux déjà choisis restent notés, jamais bloquants
+        muet, g = [], g if isinstance(g, dict) else {}
+        g = {"flanc": _engins_corbeaux(g.get("flanc"), "", 2, muet), "centre": _engins_corbeaux(g.get("centre"), "", 3, muet)}
+        if not muet and (g["flanc"] or g["centre"]):
+            n["engins"].append(g)
     for i in range(ve or 0):
         e = grilles[i] if i < len(grilles) and isinstance(grilles[i], dict) else {}
         g = {"flanc": _engins_corbeaux(e.get("flanc"), "Corbeaux de sang, vague d'engins %d, chaque flanc" % (i + 1), 2, erreurs),
@@ -1601,6 +1606,8 @@ def _normaliser_corbeaux(d, erreurs, ancienne=None):
     k = d.get("bannieres") if isinstance(d.get("bannieres"), dict) else {}
     n["bannieres"] = {"types": [w for w in evenements.BANNIERES_CORBEAUX if w in (k.get("types") or [])],
                       "ordre": "faibles" if k.get("ordre") == "faibles" else "forts"}
+    if ve == 0 and not n["bannieres"]["types"]:
+        erreurs.append("Corbeaux de sang : sans vague d'engins, coche au moins une bannière.")
     if par_cases:
         if erreurs:
             for cle in ("soldats", "soldats_suite", "vagues_engins", "engins"):
@@ -1645,16 +1652,22 @@ def _normaliser_camp(d, genre, erreurs, ancienne=None):
             n["soldats_suite"] = list(s2)
         e = d.get("engins") if isinstance(d.get("engins"), dict) else {}
         g_eng = "samourais" if genre == "samourais" else "nomades"
-        n["engins"] = {"flanc": _engins_nomades(e.get("flanc"), "Engins de la vague 1, flanc", 2, erreurs, g_eng),
-                       "centre": _engins_nomades(e.get("centre"), "Engins de la vague 1, centre", 3, erreurs, g_eng)}
+        ve = n["vagues_engins"] = _entier(d.get("vagues_engins", 1), "Nomades, vagues d'engins", 0, 1, erreurs)
+        bilan_eng = erreurs if ve else []                 # 0 vague d'engins : ceux déjà choisis restent notés, jamais bloquants
+        n["engins"] = {"flanc": _engins_nomades(e.get("flanc"), "Engins de la vague 1, flanc", 2, bilan_eng, g_eng),
+                       "centre": _engins_nomades(e.get("centre"), "Engins de la vague 1, centre", 3, bilan_eng, g_eng)}
+        if ve == 0:
+            n["engins"] = {g: l or [] for g, l in n["engins"].items()}
         k = d.get("coffres") if isinstance(d.get("coffres"), dict) and not khan else {}
         types = [w for w in tables["coffres"] if w in (k.get("types") or [])]
         if k.get("actif") and not types:
             erreurs.append("Nomades : coche au moins un coffre, ou désactive les coffres.")
+        if ve == 0 and not khan and not (k.get("actif") and types):
+            erreurs.append("Nomades : sans vague d'engins, coche au moins un coffre.")
         n["coffres"] = {"actif": bool(k.get("actif")), "types": types, "ordre": "faibles" if k.get("ordre") == "faibles" else "forts"}
     if par_cases:
         if erreurs:
-            for cle in ("soldats", "soldats_suite", "engins", "coffres"):
+            for cle in ("soldats", "soldats_suite", "vagues_engins", "engins", "coffres"):
                 n.pop(cle, None)
         erreurs = bilan
     p = d.get("passes")
