@@ -96,6 +96,8 @@ header .espace{flex:1}
 .g2{grid-template-columns:repeat(2,minmax(0,1fr))}.g3{grid-template-columns:repeat(3,minmax(0,1fr))}.g4{grid-template-columns:repeat(4,minmax(0,1fr))}
 .champ{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--muted)}
 input[type=text],input[type=number],input[type=password],input[type=time],select{background:var(--panel2);border:1px solid var(--line2);border-radius:calc(9px*var(--rk));padding:9px 12px;color:var(--text);outline:none;width:100%}
+input.cherche-unite{background:var(--panel2);border:1px solid var(--line2);border-radius:calc(9px*var(--rk));padding:9px 12px;color:var(--text);outline:none;width:100%;max-width:340px;margin:0 0 12px}
+.cherche-unite:focus-visible{border-color:var(--accent)}.galerie>[hidden],.choix-att>[hidden]{display:none}
 input[type=time]{color-scheme:var(--schema)}input[type=time]:disabled{opacity:.5}
 input:focus,select:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accentbg)}
 input.faux{border-color:var(--err)}
@@ -1259,7 +1261,7 @@ function choixCotes(valeur, choisir){
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
 const nomCheval = c => (CHEVAL.find(x => x[0] === c) || ["", "?"])[1].toLowerCase();
-const VERSION = "2026-12-31-vagues";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2026-12-31-soldats";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
 const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null, berimond:null, iles:null};      // formulaires en cours
 const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false, berimond:false, iles:false};
@@ -1455,7 +1457,7 @@ function ligneAttaque(M, g, o){
 function ouvrirAttaque(M, g, o){
   const retour = document.activeElement, tous = {T:o.engins, U:o.soldats};
   const PLACE_ATT = o.places || PLACES_ATT;                  // un fort de bas niveau a moins de place
-  let onglet = 0, choisie = null, change = false;            // choisie : [côté, "T" ou "U", rang], ["cour", "U", rang] dans la cour
+  let onglet = 0, choisie = null, change = false, cherchee = "";            // choisie : [côté, "T" ou "U", rang], ["cour", "U", rang] dans la cour
   const noter = () => { change = true; changer(M, false); };
   const fermer = () => { document.removeEventListener("keydown", clavier); fond.remove(); if(change) changer(M);
     const b = [...document.querySelectorAll("[data-regler-attaque]")].find(x => x.dataset.reglerAttaque === o.titre) || retour; if(b) b.focus({preventScroll:true}); if(o.fini) o.fini(); };
@@ -1496,13 +1498,14 @@ function ouvrirAttaque(M, g, o){
     const choix = el("div",{class:"choix-att"}, tous[k].filter(y => !(flanc && y.centre)).map(y => el("button",{type:"button", class: y.id === p[0] ? "on" : "", "data-choix":y.id, title:y.nom + (y.effet ? " (" + y.effet + ")" : ""),
       onclick:() => { p[0] = y.id; if(y.max && +p[1] > y.max) p[1] = String(y.max); noter(); dessinerCases(); dessinerOnglets(); dessinerReglage(); const b = reglage.querySelector(`[data-choix="${y.id}"]`); if(b) b.focus({preventScroll:true}); }},
       visuel(y), el("small",{}, y.nom), y.effet ? el("b",{}, y.effet) : null)));
-    if(!x){ reglage.replaceChildren(el("b",{}, k === "T" ? "Quel engin ?" : "Quel soldat ?"), choix); return; }
+    const cherche = k === "U" && tous.U.length > 20 ? chercheUnites(choix, b => b.title, {valeur:cherchee, noter:v => { cherchee = v; }}) : null, trouver = cherche ? [cherche.champ, cherche.vide] : [];
+    if(!x){ reglage.replaceChildren(el("b",{}, k === "T" ? "Quel engin ?" : "Quel soldat ?"), ...trouver, choix); return; }
     // le curseur va de 1 à la place, puis « max » ; un nombre plus grand s'écrit à la main (bonus du commandant)
     const nombre = el("input",{type:"number", min:1, max: k === "T" ? haut : 100000, value:p[1], placeholder:"max", "aria-label":"Nombre (vide = max)", oninput:e => { let v = e.target.value.trim();
       if(k === "T" && +v > haut){ v = String(haut); e.target.value = v; } p[1] = v; glisse.value = v === "" ? haut + 1 : Math.min(+v || 1, haut); noter(); dessinerCases(); }});
     const glisse = el("input",{type:"range", min:1, max:haut + 1, step:1, value: p[1] === "" ? haut + 1 : Math.min(+p[1] || 1, haut), "aria-label":"Nombre, tout à droite : max", oninput:e => { p[1] = +e.target.value > haut ? "" : e.target.value; nombre.value = p[1]; noter(); dessinerCases(); }});
     reglage.replaceChildren(el("div",{class:"quantite-att"}, el("b",{}, x.nom), glisse, nombre, el("button",{type:"button", class:"bouton", onclick:() => { p[1] = ""; nombre.value = ""; glisse.value = haut + 1; noter(); dessinerCases(); }}, "Max"),
-      el("button",{type:"button", class:"bouton", onclick:() => { p[0] = 0; p[1] = ""; noter(); tout(); }}, "Vider la case")), choix);
+      el("button",{type:"button", class:"bouton", onclick:() => { p[0] = 0; p[1] = ""; noter(); tout(); }}, "Vider la case")), ...trouver, choix);
   }
   const tout = () => { dessinerOnglets(); dessinerCases(); dessinerReglage(); };
   const outil = (texte, titre, action) => el("button",{type:"button", class:"bouton", title:titre, onclick:() => { action(); choisie = null; noter(); tout(); }}, texte);
@@ -2366,6 +2369,17 @@ $("#b-style").addEventListener("click", ouvrirStyles);
 // nom de la page au survol, puis son état (voir plus bas) : en petite fenêtre, l'état n'est qu'un point
 document.querySelectorAll("#menu button").forEach(b => { b.title = [...b.childNodes].find(n => n.nodeType === 3).textContent.trim(); });
 
+// 31/12 : longue liste de soldats : un champ de recherche (nom, sans accents ; plusieurs mots possibles) qui cache les autres cartes
+const sansAccents = t => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+function chercheUnites(zone, texteDe, o={}){
+  const vide = el("p",{class:"aide", hidden:true}, "Aucun soldat trouvé.");
+  const filtrer = () => { const mots = sansAccents(champ.value).split(/\s+/).filter(Boolean); let n = 0;
+    for(const c of zone.children){ const t = sansAccents(texteDe(c)); c.hidden = !mots.every(m => t.includes(m)); n += !c.hidden; }
+    vide.hidden = n > 0; if(o.noter) o.noter(champ.value); };
+  const champ = el("input",{type:"search", class:"cherche-unite", placeholder:"Chercher un soldat", "aria-label":"Chercher un soldat", autocomplete:"off", value:o.valeur || "", oninput:filtrer});
+  filtrer();
+  return {champ, vide, filtrer};
+}
 function ouvrirGalerie(b, remplacer, mod="tours"){
   const fermer = () => { fond.remove(); document.removeEventListener("keydown", echap); };
   const echap = e => { if(e.key === "Escape") fermer(); };
@@ -2378,9 +2392,10 @@ function ouvrirGalerie(b, remplacer, mod="tours"){
       el("div",{class:"cadre"}, portrait(u)), el("b",{}, u.nom), el("small",{}, infosUnite(u)),
       pris ? el("span",{class:"puce ok"}, "déjà choisie") : el("span",{class:"puce"}, u.niveaux ? "tous niveaux" : "n° " + u.id)));
   }
+  const cherche = chercheUnites(grille, c => c.textContent);
   fond.append(el("div",{class:"modal"}, el("div",{class:"tete-modal"}, el("div",{}, el("h2",{}, "Choisir une unité"),
       el("p",{class:"aide", style:"margin:2px 0 0"}, remplacer ? "Elle remplace les soldats qui manquent dans tes présélections." : "Seules celles présentes au château partent.")),
-    el("button",{type:"button", class:"fermer", title:"Fermer", onclick:fermer}, "×")), grille));
+    el("button",{type:"button", class:"fermer", title:"Fermer", onclick:fermer}, "×")), ...(grille.children.length > 20 ? [cherche.champ, cherche.vide] : []), grille));
   document.body.append(fond); document.addEventListener("keydown", echap);
 }
 
@@ -4274,14 +4289,16 @@ function ouvrirPain(depart, valider){
         i >= 0 ? el("span",{class:"rang"}, String(i + 1)) : null, el("div",{class:"cadre"}, portrait(u)), el("b",{}, u.nom), el("small",{}, infosUnite(u))); }));
     ok.disabled = !choix.length;
     compte.textContent = !choix.length ? "Choisis au moins un soldat." : choix.length === 1 ? "Tu peux en ajouter d'autres." : "Le n° 1 part d'abord, les suivants complètent.";
+    cherche.filtrer();
     if(cible != null) grille.querySelector(`[data-pain="${cible}"]`).focus();
   };
+  const cherche = chercheUnites(grille, c => c.textContent);
   const fond = el("div",{class:"fond-modal", onclick:e => { if(e.target === fond) fermer(); }},
     el("div",{class:"modal modal-pain", role:"dialog", "aria-modal":"true", "aria-label":"Soldats pain du départ"},
       el("div",{class:"tete-modal"}, el("div",{}, el("h2",{}, "Quels soldats pain envoyer au départ ?"),
         el("p",{class:"aide", style:"margin:2px 0 0"}, "Au début, le camp n'a ni hydromel ni bœuf : le bot envoie d'abord ces soldats.")),
         el("button",{type:"button", class:"fermer", title:"Fermer", "aria-label":"Fermer", onclick:fermer}, "×")),
-      grille, el("div",{class:"pied-pain"}, compte, ok)));
+      ...((infoBe().pain || []).length > 20 ? [cherche.champ, cherche.vide] : []), grille, el("div",{class:"pied-pain"}, compte, ok)));
   dessiner(); document.body.append(fond); document.addEventListener("keydown", clavier); (grille.querySelector("[data-pain]") || ok).focus();
 }
 const affichageBe = {rubis:0, vu:"", n:0};       // total de rubis écrit dans la page ; données utilisées pour la dessiner ; nombre d'enregistrements

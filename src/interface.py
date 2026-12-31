@@ -62,7 +62,9 @@ NOMS_UNITES = {215: "Vierge à bouclier", 2069: "Guerrier à arc court relique",
                10: "Horreur mortelle vétéran", 9: "Horreur démoniaque vétéran", 545: "Gardien écaille-lige",
                556: "Tireur de la dure écaille", 523: "Archer ailé de verre", 484: "Pisteuse esseulée", 277: "Loup féroce",
                753: "Tueur de démons"}     # noms avec accents pour la page
-VERSION = "2026-12-31-vagues"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
+# 31/12 : les autres soldats, nom du jeu (src/unites.json)
+NOMS_UNITES = {**{w: u[0] for w, u in chateaux_direct.lire_unites().items() if w in tours.IDS_UNITES_TOURS}, 299: "Valkyrie pisteuse de Pâques", **NOMS_UNITES}
+VERSION = "2026-12-31-soldats"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
 ETAT_PERIME = 30            # secondes : sans nouvelle du bot depuis plus longtemps, on le considere arrete
 JOURNAUX = {"bot": lambda: bot.FICHIER_CONSOLE, "tours": lambda: tours.FICHIER_JOURNAL,
             "forteresses": lambda: forteresses.FICHIER_JOURNAL}
@@ -1486,7 +1488,7 @@ def _config_evenements_page(c):
 
 
 def _image(dossier, nom):
-    return "images/%s/%s.png" % (dossier, nom) if os.path.exists(os.path.join(DOSSIER_IMAGES, dossier, "%s.png" % nom)) else None
+    return next(("images/%s/%s.%s" % (dossier, nom, e) for e in ("png", "webp") if os.path.exists(os.path.join(DOSSIER_IMAGES, dossier, "%s.%s" % (nom, e)))), None)
 
 
 def _engins_nomades(liste, nom, cases, erreurs, genre="nomades"):

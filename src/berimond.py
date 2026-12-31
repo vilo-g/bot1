@@ -87,7 +87,9 @@ NOMS_SOLDATS_CAMP = {13: "Auxiliaire de melee (du camp)", 14: "Auxiliaire a dist
 NB_SOLDATS_MAX = 6
 # soldats qui ne mangent pas du pain : reserve du camp (champ du jeu), quantite par soldat et par heure (items.json : meadSupply, beefSupply)
 REGIMES = {216: ("MEAD", 2), 215: ("MEAD", 2), 483: ("MEAD", 2), 484: ("MEAD", 2),
-           545: ("BEEF", 2), 556: ("BEEF", 2), 534: ("BEEF", 2), 523: ("BEEF", 2)}
+           545: ("BEEF", 2), 556: ("BEEF", 2), 534: ("BEEF", 2), 523: ("BEEF", 2),
+           **{w: ("MEAD", 2) for w in (494, 495, 498, 499, 485, 486, 479, 480, 15, 358, 288, 299, 477, 478)}}      # 31/12
+PAS_AU_CAMP = (1270,)          # Vierge a bouclier niveau 11 : le jeu ne la laisse pas aller a Berimond (items.json : allowedToTravel)
 REGIMES_NIVEAUX = {w: r for base, r in REGIMES.items() for w in tours.niveaux_unite(base)}
 SOLDATS_PAIN = tuple(w for w in tours.IDS_UNITES_TOURS if w not in REGIMES)
 NOMS_RESERVES = {"MEAD": "d'hydromel", "BEEF": "de boeuf"}
@@ -1969,7 +1971,7 @@ class ModuleBerimond:
         limites, manque = {}, None
         for reserve, ration in dict.fromkeys(REGIMES[w] for w in r["soldats"] if w in REGIMES):
             limites[reserve] = n = self._nourris(reserve, ration)
-            dispo = sum(chez.get(w, 0) for b in r["soldats"] if REGIMES.get(b, ("",))[0] == reserve for w in tours.niveaux_unite(b))
+            dispo = sum(chez.get(w, 0) for b in r["soldats"] if REGIMES.get(b, ("",))[0] == reserve for w in tours.niveaux_unite(b) if w not in PAS_AU_CAMP)
             if n < MIN_RECHARGE:
                 limites[reserve] = 0
             if n < min(place, max(dispo, MIN_RECHARGE)):
@@ -1979,6 +1981,8 @@ class ModuleBerimond:
             ordre = list(dict.fromkeys([w for w in ordre if w in REGIMES] + self._pain() + ordre))
         envoi, reste = [], place
         for w in tours.deplier(ordre):
+            if w in PAS_AU_CAMP:
+                continue
             reserve = REGIMES_NIVEAUX.get(w, (None,))[0]
             q = min(reste, chez.get(w, 0), limites.get(reserve, reste))
             if q > 0:

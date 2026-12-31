@@ -102,7 +102,8 @@ Deux façons de dire au bot quoi construire (`camp.mode` dans `config.json`) : *
 - **Soldats pain du départ** (`recharge.pain`) : le camp n'a ni hydromel ni bœuf au début, les tours du milieu en donnent (15 801 de chaque pour une
   tour de niveau 82 dans la capture). Avant chaque envoi, le bot calcule combien de soldats à l'hydromel la réserve peut nourrir 6 h, ceux déjà là
   compris (`_nourris`). S'il n'y en a pas assez, il complète avec les soldats pain choisis. À réserve vide, aucun soldat à l'hydromel ne part.
-- Régimes : `REGIMES` (Valkyrie pisteuse et Vierge à bouclier : 2 hydromels par heure) ; les 6 autres soldats du bot mangent du pain. Le choix est demandé
+- Régimes : `REGIMES` (soldats à l'hydromel et au bœuf : 2 par heure) ; les autres soldats du bot mangent du pain. La Vierge à bouclier niveau 11
+  n'est jamais envoyée au camp, le jeu ne le permet pas (`PAS_AU_CAMP`). Le choix est demandé
   dans une fenêtre à l'enregistrement, seulement si la recharge utilise un soldat à l'hydromel. Sans ce choix, le module ne se lance pas.
 - Les soldats pain encore au camp ensuite prennent, dans tous les modes d'attaque, la place des soldats qui manquent.
 - Quand un envoi arrive, le bot relit le camp toutes les 10 s pendant 1 min. Moins de la moitié des soldats attendus : il prévient dans le journal.
