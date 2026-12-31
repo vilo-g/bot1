@@ -226,6 +226,8 @@ class ModuleMontee(tours.ModuleTours):
         self.stock = {}              # passe-temps -> stock (message sce du jeu)
         self.passes_ecartes = {}     # 26/12 : passe-temps refuse -> pas reessaye avant cet instant (le stock, lui, vient du jeu)
         self.sauts_rates = 0         # sauts de suite arretes par des refus
+        self.sauts_prevus = 0        # 31/12 : passe-temps qu'il faudra pour le plus long blocage prevu (voir _ecart)
+        self.blocage_vu = 0          # 31/12 : plus long blocage vu apres un combat (s) : ce que coutera l'attaque suivante
         self.utilises = {c: 0 for c in PASSES}
         self.victoires_gagnees = 0
         self.pertes = self.sans_hausse = self.refus_de_suite = 0
@@ -358,6 +360,8 @@ class ModuleMontee(tours.ModuleTours):
             tt = m.get("TT")
             if isinstance(tt, (int, float)):
                 self.libre_a[pos] = t + tt + 1
+        if sa[5] > 0:
+            self.blocage_vu = max(self.blocage_vu, sa[5])
         self.combats.append({"lid": lid, "pos": pos, "v": sa[4], "T": sa[5], "t": t, "tt_connu": connu})
 
     def _retour(self, payload):
@@ -427,6 +431,37 @@ class ModuleMontee(tours.ModuleTours):
         if self.salve is None or self.salve.get("fermee"):
             return []
         return self._libres()
+
+    # ---- 31/12 : une attaque qui en suit une autre arrive sur une cible bloquee : sans assez de passe-temps, elle serait perdue
+    def _blocages_prevus(self, n):
+        """Blocages (s) laisses par les `n` attaques deja en route ; longueur pas encore connue : 1 s (il faut au moins un passe-temps)."""
+        return [self.blocage_vu or 1] * n
+
+    def _passes_suffisent(self):
+        """Le stock du jeu couvre-t-il les blocages de toutes les attaques deja en route ? Stock pas donne par le jeu : oui."""
+        self.sauts_prevus = 0
+        blocages = self._blocages_prevus(len(self.vol) + len(self.combats))
+        if not any(b > 0 for b in blocages):
+            return True
+        tours.stock_passes(self.jeu, self.stock, PASSES)
+        t = self.horloge()
+        durees = {c: PASSES[c] for c in self.cfg["passes"] if c in PASSES and self.passes_ecartes.get(c, 0) <= t}
+        reste = {c: self.stock[c] for c in durees if c in self.stock}
+        for b in blocages:
+            if b <= 0:
+                continue
+            plan = plan_passes(b, durees, self.cfg.get("ordre_passes", "forts"), reste, PASSES_PAR_BLOCAGE)
+            if sum(PASSES[c] for c in plan) < b:
+                return False
+            self.sauts_prevus = max(self.sauts_prevus, len(plan))
+            for c in plan:
+                if c in reste:
+                    reste[c] -= 1
+        return True
+
+    def _ecart(self):
+        """Secondes entre deux arrivees : assez pour envoyer tous les passe-temps du blocage (~0,27 s chacun ; ex. 90 x 1 min)."""
+        return max(self.espacement, 0.3 * self.sauts_prevus + 2.4)
 
     def _sauter_utile(self, t):
         b = self._blocage()
@@ -614,6 +649,7 @@ class ModuleMontee(tours.ModuleTours):
                             % (texte_passes(self.cfg["passes"]), duree(b), self.LA_CIBLE))
                 break
             code = plan[0]
+            avant = self.stock.get(code)
             rep = await self._demander_msd(code)
             d = T.json_ou_none(rep[2]) if rep and rep[1] == 0 else None
             ai = d.get("AI") if isinstance(d, dict) else None
@@ -629,6 +665,10 @@ class ModuleMontee(tours.ModuleTours):
                                "", ", on complete avec les autres" if dispo else ""))
                 continue
             self._noter_entree(ai)
+            if avant is not None and self.stock.get(code) == avant:      # 31/12 : le jeu n'a pas encore redonne le stock : un de moins
+                self.stock[code] = avant - 1
+                if isinstance(getattr(self.jeu, "monnaies", None), dict) and self.jeu.monnaies.get(code) == avant:
+                    self.jeu.monnaies[code] = avant - 1
             utilises.append(code)
             self.sauts_rates = 0
             self.utilises[code] += 1
@@ -716,13 +756,18 @@ class ModuleMontee(tours.ModuleTours):
         # trajet d'un commandant pas encore parti : estimation prudente (le plus court deja vu - 10 %) ; avec le plus long, un
         # commandant plus rapide arrivait 1 s apres le precedent, pendant le saut du blocage (14/11, commandants 19 et 27)
         tt = self.tt.get(pos) or (min(self.tt.values()) * 0.9 if self.tt else None)
-        if tt is not None and t + tt < self.derniere_arrivee + self.espacement:
-            return self.derniere_arrivee + self.espacement - (t + tt)   # arrivee trop proche de la precedente : on decale
+        assez, ecart = self._passes_suffisent(), self._ecart()
+        if tt is not None and t + tt < self.derniere_arrivee + ecart:
+            return self.derniere_arrivee + ecart - (t + tt)   # arrivee trop proche de la precedente : on decale
         b = self._blocage()
         if b is not None and b > 0:
             if b > self._tolerance(t):
                 return 0.1                        # blocage a sauter d'abord (fait au passage suivant)
             return b + 0.3                        # presque fini : on attend plutot que gacher un passe-temps
+        if not assez:
+            self._attente_msg("passes-courts", "En attente : pas assez de passe-temps choisis (%s) pour une attaque de plus vers %s ; elle partira "
+                              "apres le prochain combat." % (texte_passes(self.cfg["passes"]), self.LA_CIBLE), redire=3600)
+            return None
         return await self._attaquer(pos)
 
     # ---- textes et regles propres a la cible (le module nomades les remplace)
@@ -779,8 +824,7 @@ class ModuleMontee(tours.ModuleTours):
         if isinstance((adi.get("gui") or {}).get("I"), list):
             self.echelles[kid] = combat.inventaire_depuis_adi(adi["gui"]["I"]).get(tours.ID_ECHELLE, 0)
         tour = self._entree_cible(ai)
-        if self.COUR_DU_MODULE_TOURS:
-            await self._assurer_niveau()             # cour remplie (reglage du module tours) : niveau du joueur
+        await self._assurer_niveau()                 # vagues permises et cour remplie : niveau du joueur (31/12 : evenements aussi)
         try:
             cra, info = self._construire(adi, pos, tour, kid, (cx, cy))
         except PlusDeSoldats as e:

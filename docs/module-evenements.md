@@ -19,6 +19,9 @@ l'événement (coffres et bannières compris). Corbeaux : dans ce mode, le bot n
 - Tant que le camp n'a pas de délai (en Maître+ : niveaux 101 à 109), les salves s'enchaînent. À son dernier niveau (110), le
   jeu bloque le camp après chaque victoire (1 h 30, moins avec le bonus d'alliance) : le bot lit le délai exact et le saute
   avec les passe-temps cochés (24 h, 5 h, 1 h, 30 min, 10 min, 5 min, 1 min), les plus longs d'abord. Jamais de rubis.
+  Avant chaque départ, le bot regarde aussi si le stock suffit pour sauter le délai de toutes les attaques déjà en route : sinon
+  l'attaque suivante attend le prochain combat (elle arriverait sur un camp bloqué et serait perdue). Pareil pour les samouraïs et
+  « Tours lev max ». Le niveau du joueur est demandé avant la première attaque (nombre de vagues permis).
 - Armée : remplissage automatique (soldats choisis sur les côtés choisis à toutes les vagues, engins nomades choisis à la
   vague 1, coffres de tablettes aux vagues suivantes, option : soldats dans la cour) ou présélections du jeu. Soldats à niveaux
   (Valkyrie pisteuse, Vierge à bouclier, Guerriers à arc court et à hache reliques) : le plus haut niveau en stock d'abord,

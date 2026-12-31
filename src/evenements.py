@@ -568,6 +568,19 @@ class ModuleNomades(montee.ModuleMontee):
             reste = 0
         return reste
 
+    def _blocages_prevus(self, n):
+        """Delai du camp apres chacune des `n` attaques en route : le camp monte d'un niveau par victoire (blocage aux niveaux 20, 30...),
+        et reste au dernier niveau, toujours bloque."""
+        niv = self.niveau_camp()
+        if niv is None:
+            return super()._blocages_prevus(n)
+        par_niveau = {p.get("niveau"): p.get("blocage") or 0 for p in self.camps.values()}
+        res, dernier = [], 0
+        for k in range(n):
+            dernier = par_niveau.get(niv + k, 0) or dernier       # le niveau d'un camp bloque est peut-etre le dernier
+            res.append(dernier)
+        return res
+
     def _raison_fin(self, utiles):
         g = self.cfg.get(self.ev["cle_max"]) or 0
         if g and self.tablettes_gagnees >= g:
@@ -815,6 +828,9 @@ class ModuleKhan(ModuleNomades):
 
     def points(self):
         return self.tablettes_gagnees + POINTS_MEDAILLE * self.medailles_gagnees
+
+    def _blocages_prevus(self, n):
+        return [self.blocage_vu] * n                 # le camp du Khan : seulement ce qui a ete vu
 
     def _objectif_atteint(self):
         """Raison de l'arret si l'objectif choisi (declenchements du Khan, points nomades) est atteint, sinon None.
