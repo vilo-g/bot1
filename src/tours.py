@@ -122,7 +122,7 @@ IDS_UNITES_FORTERESSES = tuple(u[0] for u in UNITES_RAPIDES) + IDS_UNITES_TOURS
 # n'est en stock, c'est comme pour les autres unites (unite suivante choisie, sinon cote incomplet).
 NIVEAUX_UNITES = {
     216: (508, 216, 214, 213, 212, 211, 210, 209, 208, 207, 206, 205),     # MeadRanger : niveau 11 (gloire), 10 ... 0
-    215: (215, 204, 203, 202, 201, 200, 199, 198, 197, 196, 195),          # MeadShieldMaiden : niveau 10 ... 0
+    215: (1270, 215, 204, 203, 202, 201, 200, 199, 198, 197, 196, 195),    # MeadShieldMaiden : niveau 11 (31/12), 10 ... 0
     2069: (2069, 2068, 2067, 2066, 2065, 2064, 2063, 2062, 2061, 2060, 149),   # RelicShortBow : niveau 10 ... 0
     2029: (2029, 2028, 2027, 2026, 2025, 2024, 2023, 2022, 2021, 2020, 148),   # RelicAxe : niveau 10 ... 0
     545: tuple(range(545, 534, -1)),                                       # ScaleBoundGuardian : niveau 10 ... 0
