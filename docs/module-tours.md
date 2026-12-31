@@ -125,6 +125,19 @@ Ordre d'affichage du jeu = champ `VIS` de `gli.C` de la réponse `adi` (puis `ID
   dans `items.json` et dans le stock du château (`adi`, `gui.I`) ; images dans `src/images/unites/<numéro>.png` (interface).
   Correspondances nom du jeu → numéro à confirmer en vrai pour 35 (kunai), 10 et 9 (horreurs : unités « EliteDemons »).
 
+### Cases ouvertes selon le niveau de la cible (31/12)
+
+Le jeu limite le nombre de sortes de soldats et d'engins par côté selon le niveau de la **cible** (`combat.cases_permises`, relu dans
+`ggs.dll` : `CombatConst.LEVELS_*WALL_*`). Tous les modules d'attaque l'appliquent ; avant, le jeu refusait (code 313).
+
+| | flanc | centre |
+|---|---|---|
+| soldats | 1, puis 2 dès le niveau 13 | 2, puis 4 au niveau 13, 6 au niveau 26 |
+| engins | 1, puis 2 dès le niveau 37 | 1, puis 2 au niveau 11, 3 au niveau 37 |
+
+Trop de choix dans un réglage : les premiers sont gardés. Pas d'échelles ni d'engins sur un côté sans soldat. Un refus écrit dans le
+journal le code du jeu et les soldats de chaque vague.
+
 ## Soldats dans la cour (30/11)
 
 Case « Remplir la cour à chaque attaque » (page Tours, réglage `"remplir_cour"` de la rubrique `"tours"`,

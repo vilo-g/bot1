@@ -103,8 +103,9 @@ def _voulus(piles, place, plafond):
 
 def remplir_soldats(piles, reste, nb_cases, place, niveaux, secours=()):
     """Soldats d'un cote. `reste` (stock) est diminue. niveaux : soldat choisi -> ses numeros, du plus haut niveau au plus bas (chaque niveau
-    prend une case). -> (piles posees, nombre de soldats qui manquent)"""
-    piles = fusionner(piles)
+    prend une case). Plus de choix que de cases ouvertes (cible de petit niveau) : les premiers. -> (piles posees, nombre de soldats qui
+    manquent)"""
+    piles = fusionner(piles)[:nb_cases]
     voulus, manque = _voulus(piles, place, lambda w: sum(reste.get(x, 0) for x in niveaux(w)))
     pose, en_defaut = [], []
 
@@ -159,10 +160,11 @@ def _niveau_engin(w, reste, pris, voulu):
     return x, limite(x)
 
 
-def remplir_engins(piles, reste, place, pris):
-    """Engins d'un cote. pris : ceux deja poses dans cette vague (limite par vague). -> (piles posees, nombre d'engins qui manquent)"""
+def remplir_engins(piles, reste, place, pris, nb_cases=None):
+    """Engins d'un cote. pris : ceux deja poses dans cette vague (limite par vague) ; nb_cases : cases ouvertes (les premiers choix).
+    -> (piles posees, nombre d'engins qui manquent)"""
     choix, limites = [], {}
-    for w, q in fusionner(piles):
+    for w, q in fusionner(piles)[:nb_cases]:
         x, limites[x] = _niveau_engin(w, reste, pris, min(q or place, place))
         choix.append((x, min(q, limites[x]) if q else 0) if limites[x] else (x, -1))
     choix = [(x, q) for x, q in choix if q >= 0]          # limite de la vague deja atteinte par un autre cote
@@ -178,18 +180,18 @@ def remplir_engins(piles, reste, place, pris):
     return pose, sum(ideal.values()) - sum(q for _, q in pose)
 
 
-def remplir(g, stock, nb, places, places_outils, niveaux, erreur, nom):
-    """Toutes les vagues. places / places_outils : {"L", "M", "R"} de la cible. erreur : exception levee s'il manque quelque chose
+def remplir(g, stock, nb, places, places_outils, niveaux, erreur, nom, niveau):
+    """Toutes les vagues. places / places_outils : {"L", "M", "R"} de la cible, niveau : le sien (cases ouvertes). erreur : exception levee s'il manque quelque chose
     (PlusDeSoldats : le module attend). -> (vagues, stock restant)"""
-    reste, vagues = dict(stock), []
+    reste, vagues, permises = dict(stock), [], combat.cases_permises(niveau)
     for i, v in enumerate(vagues_de(g, nb)):
         vague, pris = {c: {"T": [], "U": []} for c in ("L", "R", "M")}, {}
         for c in "LMR":
             ou = "vague %d, %s" % (i + 1, combat.NOMS_COTES[c])
-            vague[c]["U"], manque = remplir_soldats(v[c]["U"], reste, combat.NB_CASES[(c, "U")], places[c], niveaux, g.get("secours") or ())
+            vague[c]["U"], manque = remplir_soldats(v[c]["U"], reste, permises[(c, "U")], places[c], niveaux, g.get("secours") or ())
             if manque:
                 raise erreur("%s : il manque %d soldat(s) (%s)." % (nom, manque, ou))
-            vague[c]["T"], manque = remplir_engins(v[c]["T"], reste, places_outils[c], pris)
+            vague[c]["T"], manque = remplir_engins(v[c]["T"], reste, places_outils[c], pris, permises[(c, "T")])
             if manque:
                 raise erreur("%s : il manque %d engin(s) (%s)." % (nom, manque, ou))
         vagues.append(vague)
@@ -198,16 +200,16 @@ def remplir(g, stock, nb, places, places_outils, niveaux, erreur, nom):
     return vagues, reste
 
 
-def controler(vagues, places, places_outils):
+def controler(vagues, places, places_outils, niveau):
     """Dernier controle avant l'envoi : aucun cote n'a plus de soldats, d'engins ou de cases que permis ; ce qui depasse est retire (la derniere
     pile d'abord). -> textes de ce qui a ete retire ([] : tout etait bon)"""
-    textes = []
+    textes, permises = [], combat.cases_permises(niveau)
     for i, v in enumerate(vagues):
         pris = {}
         for c in "LMR":
             for genre, place in (("U", places[c]), ("T", places_outils[c])):
                 avant, garde, libre = sum(q for _, q in v[c][genre]), [], place
-                for w, q in v[c][genre][:combat.NB_CASES[(c, genre)]]:
+                for w, q in v[c][genre][:permises[(c, genre)]]:
                     n = min(q, libre, LIMITE_VAGUE.get(w, NOMBRE_MAX) - pris.get(w, 0)) if genre == "T" else min(q, libre)
                     if n > 0:
                         garde.append([w, n])

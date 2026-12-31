@@ -277,10 +277,11 @@ def construire_attaque(cfg, adi, pos, camp, chateau, effets, appris, camps=None,
     places = {"L": combat.soldats_flanc(niv, bonus_f), "R": combat.soldats_flanc(niv, bonus_f), "M": combat.soldats_centre(niv, bonus_a)}
     place_outils = {"L": combat.outils_flanc(niv), "R": combat.outils_flanc(niv), "M": combat.outils_front(niv)}
     stock = combat.inventaire_depuis_adi((adi.get("gui") or {}).get("I", []))
+    permises = combat.cases_permises(niv)
     manques = []
     if par_cases:
         vagues, reste = cases.remplir(b["grille"], stock, nb_vagues, places, place_outils, tours.niveaux_unite, PlusDeSoldats,
-                                      "Khan" if outils_suite else ev["nom"])
+                                      "Khan" if outils_suite else ev["nom"], niv)
         if outils_suite:
             bonus_suite = sum(q * outils_suite["bonus"].get(w, 0) for v in vagues for c in "LRM" for w, q in v[c]["T"])
         soldat_affiche = "+".join(str(w) for w in dict.fromkeys(w for v in vagues for c in "MLR" for w, _ in v[c]["U"]))
@@ -296,7 +297,7 @@ def construire_attaque(cfg, adi, pos, camp, chateau, effets, appris, camps=None,
             for (cote, genre), entrees in zip(combat.GROUPES_PRESELECTION, fiche["groupes"]):
                 libre = places[cote] if genre == "U" else place_outils[cote]
                 for wid, voulu in entrees:
-                    if len(vague[cote][genre]) >= combat.NB_CASES[(cote, genre)] or libre <= 0:
+                    if len(vague[cote][genre]) >= permises[(cote, genre)] or libre <= 0:
                         break
                     q = min(voulu, libre)
                     if reste.get(wid, 0) < q:
@@ -337,7 +338,7 @@ def construire_attaque(cfg, adi, pos, camp, chateau, effets, appris, camps=None,
         engins = cfg.get("engins") or {}
         for c in cotes:
             genre = "centre" if c == "M" else "flanc"
-            m = _poser_outils(vagues[0], c, engins.get(genre) or [], CASES_ENGINS[genre], place_outils[c], reste)
+            m = _poser_outils(vagues[0], c, engins.get(genre) or [], permises[(c, "T")], place_outils[c], reste)
             if m:
                 wid, voulu, a = m[0]
                 raise PlusDeSoldats("%s : plus assez d'engins pour la vague 1 (%s : %d x %s voulus, %d en stock)."
@@ -348,7 +349,7 @@ def construire_attaque(cfg, adi, pos, camp, chateau, effets, appris, camps=None,
             ordre = sorted(outils_suite["types"], key=lambda w: outils_suite["bonus"].get(w, 0), reverse=True)
             for vague in vagues[1:]:
                 for c in cotes:
-                    place, nb_cases = place_outils[c], CASES_ENGINS["centre" if c == "M" else "flanc"]
+                    place, nb_cases = place_outils[c], permises[(c, "T")]
                     for w in ordre:
                         manque = outils_suite["pourcent"] - bonus_suite
                         if manque <= 0 or place <= 0 or len(vague[c]["T"]) >= nb_cases or not vague[c]["U"]:
@@ -367,7 +368,7 @@ def construire_attaque(cfg, adi, pos, camp, chateau, effets, appris, camps=None,
                     if not vague[c]["U"]:
                         continue
                     _poser_outils(vague, c, [[w, place_outils[c]] for w in ordre if reste.get(w, 0) > 0],
-                                  CASES_ENGINS["centre" if c == "M" else "flanc"], place_outils[c], reste)
+                                  permises[(c, "T")], place_outils[c], reste)
                     if sum(q for _, q in vague[c]["T"]) < place_outils[c]:
                         sans += 1
             if sans:
@@ -375,7 +376,7 @@ def construire_attaque(cfg, adi, pos, camp, chateau, effets, appris, camps=None,
         soldat_affiche, mode = "+".join(str(u) for u in utilisees), "R %s" % code
     while len(vagues) > 1 and not any(vagues[-1][c]["U"] for c in "LRM"):
         vagues.pop()                                  # vagues finales sans aucun soldat (stock epuise) : inutiles
-    manques = cases.controler(vagues, places, place_outils) + manques
+    manques = cases.controler(vagues, places, place_outils, niv) + manques
     cour = [[-1, 0]] * 8
     n_cour = 0
     if cfg.get("remplir_cour"):
@@ -1262,6 +1263,8 @@ def _poser_engins_corbeaux(vague, cote, liste, cases, place, stock):
     et de place dans la limite par vague de son niveau (tous cotes de la vague confondus) ; sinon celui qui en a le plus."""
     manques = []
     for wid, voulu in liste:
+        if len(vague[cote]["T"]) >= cases:
+            break
         if wid == TOUR_GLOIRE:
             dispo = {w: max(0, min(stock.get(w, 0), LIMITE_NIVEAU[w] - sum(q for c in "LRM" for x, q in vague.get(c, {}).get("T", []) if x == w)))
                      for w in NIVEAUX_TOUR_GLOIRE}
@@ -1386,11 +1389,12 @@ def construire_corbeaux(cfg, adi, pos, camp, chateau, effets, appris, types_effe
     code = combat.normaliser_cotes(b.get("cotes") or "LMR")
     cotes = combat.COTES[code]
     n_eng = min(int(cfg.get("vagues_engins", 1)), nb_vagues)
+    permises = combat.cases_permises(niv)
     # vagues d'engins : les soldats choisis pour elles ; vagues de bannieres : les leurs s'ils sont choisis, sinon les memes
     suite = tours.deplier(cfg.get("soldats_suite") or b["soldats"])
     vagues, reste, utilisees = [], dict(stock), []
     if par_cases:
-        vagues, reste = cases.remplir(b["grille"], stock, nb_vagues, places, place_outils, tours.niveaux_unite, PlusDeSoldats, "Corbeaux de sang")
+        vagues, reste = cases.remplir(b["grille"], stock, nb_vagues, places, place_outils, tours.niveaux_unite, PlusDeSoldats, "Corbeaux de sang", niv)
         utilisees = list(dict.fromkeys(w for v in vagues for c in "MLR" for w, _ in v[c]["U"]))
         n_eng, cotes = 0, ()                          # tout est dans la grille : rien d'autre a poser
     for n, unites in () if par_cases else ((n_eng, tours.deplier(b["soldats"])), (nb_vagues - n_eng, suite)):
@@ -1411,7 +1415,7 @@ def construire_corbeaux(cfg, adi, pos, camp, chateau, effets, appris, types_effe
             if not vagues[i][c]["U"]:
                 continue
             genre = "centre" if c == "M" else "flanc"
-            m = _poser_engins_corbeaux(vagues[i], c, engins.get(genre) or [], CASES_ENGINS[genre], place_outils[c], reste)
+            m = _poser_engins_corbeaux(vagues[i], c, engins.get(genre) or [], permises[(c, "T")], place_outils[c], reste)
             if m:
                 wid, voulu, a = m[0]
                 nom = nom_engin_corbeaux(wid)
@@ -1426,7 +1430,7 @@ def construire_corbeaux(cfg, adi, pos, camp, chateau, effets, appris, types_effe
         for c in cotes:
             if not vague[c]["U"] or not ordre:
                 continue
-            _poser_outils(vague, c, [[w, place_outils[c]] for w in ordre if reste.get(w, 0) > 0], CASES_ENGINS["centre" if c == "M" else "flanc"],
+            _poser_outils(vague, c, [[w, place_outils[c]] for w in ordre if reste.get(w, 0) > 0], permises[(c, "T")],
                           place_outils[c], reste)
             if sum(q for _, q in vague[c]["T"]) < place_outils[c]:
                 sans += 1
@@ -1434,7 +1438,7 @@ def construire_corbeaux(cfg, adi, pos, camp, chateau, effets, appris, types_effe
         manques.append("plus assez de bannieres choisies en stock : %d cote(s) de vague sans bannieres ou incomplets" % sans)
     while len(vagues) > 1 and not any(vagues[-1][c]["U"] for c in "LRM"):
         vagues.pop()                                  # vagues finales sans aucun soldat (stock epuise) : inutiles
-    manques = cases.controler(vagues, places, place_outils) + manques
+    manques = cases.controler(vagues, places, place_outils, niv) + manques
     # cour (ligne etoile, 19/11) : remplie au maximum comme pour les nomades, avec les soldats qui restent apres les vagues
     # (ceux des vagues d'engins d'abord) ; places : formule du jeu (places_cour), niveau de la cible = niveau du camp
     dans_cour = []

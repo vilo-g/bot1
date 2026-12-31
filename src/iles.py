@@ -1739,7 +1739,7 @@ class ModuleIles:
                   else combat.soldats_flanc(niveau, 0 if sans_bonus else int(b[auto.PLACES_FLANC])) for c in "LMR"}
         outils = {c: combat.outils_front(niveau) if c == "M" else combat.outils_flanc(niveau) for c in "LMR"}
         try:
-            vagues, reste = cases.remplir(g, presents, nb, places, outils, niveaux, ManqueArmee, "attaque reglee")
+            vagues, reste = cases.remplir(g, presents, nb, places, outils, niveaux, ManqueArmee, "attaque reglee", niveau)
         except ManqueArmee as e:
             return None, str(e).rstrip(".")
         dans_cour = []
@@ -1748,7 +1748,7 @@ class ModuleIles:
             manque = min(places_cour, sum(q for _, q in g["cour"])) - sum(q for _, q in dans_cour)
             if manque > 0:                                # les nombres ecrits ; « max » : ce qu'il reste
                 return None, "attaque reglee : il manque %d soldat(s) (cour)" % manque
-        cases.controler(vagues, places, outils)
+        cases.controler(vagues, places, outils, niveau)
         cotes = [c for c in auto.COTES if any(v[c]["U"] for v in vagues)]
         return {"vagues": vagues, "cour": dans_cour, "cotes": cotes, "regle": True, "au_dessus": cases.au_dessus(vagues, niveau),
                 "envoyes": sum(q for v in vagues for c in "LMR" for _, q in v[c]["U"]) + sum(q for _, q in dans_cour)}, "ton reglage"

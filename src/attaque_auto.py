@@ -236,19 +236,16 @@ def choisir_engins(besoins, stock, tables, places, cases, permis, flanc):
 
 
 def _soldats(ordre, stock, places, cases):
-    res = []
-    for w in ordre:
-        q = min(places, stock.get(w, 0))
-        if q > 0 and len(res) < cases:
-            res.append([w, q])
-            stock[w] -= q
-            places -= q
+    res = [[w, q] for w, q in combat.repartir(stock, ordre, places, cases)]       # 31/12 : peu de cases : le soldat qui remplit le mieux
+    for w, q in res:
+        stock[w] -= q
     return res
 
 
 def _essai(cotes, g, fort, b, tables, stock, ordre, vagues_max, permis, places_cour, marge, renforts, butin, sans_bonus):
     """Une attaque sur ces cotes -> {"vagues", "cour", "pertes", "envoyes"}, ou None si elle risque de perdre."""
     stock, niveau = dict(stock), fort["niveau"]
+    permises = combat.cases_permises(niveau)
     place = {c: combat.soldats_centre(niveau, 0 if sans_bonus else int(b[PLACES_CENTRE])) if c == "M"
              else combat.soldats_flanc(niveau, 0 if sans_bonus else int(b[PLACES_FLANC])) for c in COTES}
     vagues, survivants, pertes, battus = [], collections.Counter(), 0.0, []
@@ -260,7 +257,7 @@ def _essai(cotes, g, fort, b, tables, stock, ordre, vagues_max, permis, places_c
                 return None
             if i == len(vagues):
                 vagues.append(vide())
-            u = _soldats(ordre, stock, place[c], combat.NB_CASES[(c, "U")])
+            u = _soldats(ordre, stock, place[c], permises[(c, "U")])
             if not u:
                 return None
             m, d = _attaque(u, tables, b, c)
@@ -270,7 +267,7 @@ def _essai(cotes, g, fort, b, tables, stock, ordre, vagues_max, permis, places_c
             besoins = [("mur", fort["mur"] - b[MUR])] + ([] if flanc else [("porte", fort["porte"] - b[PORTE])]) + [("fosse", fort["fosse"] - b[FOSSE])]
             besoins += [("melee", g[c]["melee"])] if pm > 0.5 else [("distance", g[c]["distance"])]
             t, annule = choisir_engins(besoins, stock, tables, combat.outils_flanc(niveau) if flanc else combat.outils_front(niveau),
-                                       combat.NB_CASES[(c, "T")], permis, flanc)
+                                       permises[(c, "T")], permis, flanc)
             protection = sum(max(0, v - annule[nom]) for nom, v in besoins if nom in ("mur", "porte", "fosse"))
             defense = reste * _defense(g[c]["soldats"], tables, pm, g[c]["melee"] - annule["melee"], g[c]["distance"] - annule["distance"], protection)
             vagues[i][c] = {"T": t, "U": u}
@@ -325,7 +322,7 @@ def _essai(cotes, g, fort, b, tables, stock, ordre, vagues_max, permis, places_c
             vagues.append(vide())
         for c in sorted(cotes, key=lambda c: c != "M"):
             if not vagues[i][c]["U"] and porte() < butin:
-                vagues[i][c]["U"] = _soldats(ordre, stock, place[c], combat.NB_CASES[(c, "U")])
+                vagues[i][c]["U"] = _soldats(ordre, stock, place[c], permises[(c, "U")])
         i += 1
     while vagues and not any(vagues[-1][c]["U"] for c in COTES):
         vagues.pop()

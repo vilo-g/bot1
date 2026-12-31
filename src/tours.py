@@ -1486,7 +1486,7 @@ def construire_attaque(cfg, adi, pos, tour, kid, chateau, effets, appris, cheval
     place_outils = {"L": combat.outils_flanc(niv), "R": combat.outils_flanc(niv), "M": combat.outils_front(niv)}
     if par_cases:
         vagues, stock = cases.remplir(cfg["grille"], stock, nb_vagues, place_soldats, place_outils, niveaux_unite, PlusDeSoldats,
-                                      "royaume %s" % ROYAUMES.get(kid, kid))
+                                      "royaume %s" % ROYAUMES.get(kid, kid), niv)
         manques, nb_vagues = [], len(vagues)
         nb_remplies = nb_vagues
         soldat_affiche = "+".join(str(w) for w in dict.fromkeys(w for v in vagues for c in "MLR" for w, _ in v[c]["U"]))
@@ -1515,6 +1515,11 @@ def construire_attaque(cfg, adi, pos, tour, kid, chateau, effets, appris, cheval
             if not any(vague[c]["U"] for c in "LRM"):        # plus aucun soldat nulle part : vague vide, sans outils non plus
                 stock_apres, avert = stock, []
                 vague = {c: {"T": [], "U": []} for c in ("L", "R", "M")}
+            for c in "LRM":                                  # 31/12 : cote sans soldat : ses engins restent au chateau
+                if vague[c]["T"] and not vague[c]["U"]:
+                    for w, q in vague[c]["T"]:
+                        stock_apres[w] = stock_apres.get(w, 0) + q
+                    vague[c]["T"] = []
             stock = stock_apres
             vagues.append(vague)
             manques += ["vague %d (preselection %d) : %s" % (i + 1, num, a) for a in avert]
@@ -1548,7 +1553,7 @@ def construire_attaque(cfg, adi, pos, tour, kid, chateau, effets, appris, cheval
         manques = mp + manques
         if not any(vg[c]["U"] for vg in pleines for c in "LRM"):
             raise PlusDeSoldats("Plus aucun soldat de l'unite %d en stock dans le royaume %s." % (cfg.get("soldat", ID_SOLDAT), kid))
-    verifies = cases.controler(vagues, place_soldats, place_outils)
+    verifies = cases.controler(vagues, place_soldats, place_outils, niv)
     if verifies:
         manques = verifies + list(manques)
     # cour (30/11) : remplie au maximum, avec les soldats qui restent une fois les vagues pleines (jamais pris aux vagues)
@@ -1591,6 +1596,28 @@ def texte_niveau(info):
         return "%s" % info["niveau"]
     k = combat.victoires_avant_niveau_suivant(v)
     return "%s (%d victoire(s), encore %d pour le niveau %d)" % (info["niveau"], v, k, info["niveau"] + 1)
+
+
+def texte_refus(rep):
+    """Pourquoi le jeu a refuse : son code, ou pas de reponse du tout."""
+    if not rep:
+        return "attaque ignoree par le serveur (pas de reponse)"
+    return "code %s, reponse %s" % (rep[1], str(rep[2])[:200])
+
+
+def texte_armee(cra):
+    """Soldats de chaque vague d'un paquet cra, pour le journal d'un refus : 'vague 1 : flanc gauche 5 x 216 + 4 x 212 ; ...'."""
+    try:
+        res = []
+        for i, v in enumerate(cra["A"]):
+            cotes = ["%s %s" % (combat.NOMS_COTES[c], " + ".join("%d x %d" % (q, w) for w, q in v[c]["U"] if q > 0))
+                     for c in "LMR" if any(q > 0 for _, q in v[c]["U"])]
+            if cotes:
+                res.append("vague %d : %s" % (i + 1, ", ".join(cotes)))
+        n = sum(q for _, q in cra.get("RW") or [] if q > 0)
+        return (" ; ".join(res + (["cour %d" % n] if n else [])) or "aucun soldat")[:500]
+    except (KeyError, IndexError, TypeError, ValueError):
+        return "?"
 
 
 def texte_vagues(info):
@@ -2907,25 +2934,20 @@ class ModuleTours:
                     self.refus_cibles[c] -= 1
             self.refus_commandant[pos] = []
             self.libre_a[pos] = self.horloge() + COMMANDANT_REFUSE
-            self._noter("   REFUS : commandant %d -> %s : attaque ignoree par le serveur, 2e refus de suite pour ce commandant sur une "
-                        "autre cible : il n'est sans doute pas au chateau (encore en route ?). Commandant mis de cote %s, ses cibles "
-                        "sont remises dans la liste." % (pos, nom, duree(COMMANDANT_REFUSE)))
+            self._noter("   REFUS : commandant %d -> %s : %s, 2e refus de suite pour ce commandant sur une autre cible%s. Armee : %s. "
+                        "Commandant mis de cote %s, ses cibles sont remises dans la liste."
+                        % (pos, nom, texte_refus(rep), "" if rep else " : il n'est sans doute pas au chateau (encore en route ?)",
+                           texte_armee(cra), duree(COMMANDANT_REFUSE)))
             self._sauver_etat()
             return self._arret_si_trop_de_refus()
         # le probleme vient de la CIBLE (le meme refus pour tous les commandants) : on la laisse de cote, le commandant reste libre
         n = self.refus_cibles[cle] = self.refus_cibles.get(cle, 0) + 1
         pause = CIBLE_REFUSEE[min(n, len(CIBLE_REFUSEE)) - 1]
         self.engagees[cle] = self.horloge() + pause
-        try:
-            flancs = ", ".join("%s %d" % (combat.NOMS_COTES[c], sum(q for _, q in cra["A"][0][c]["U"] if q > 0))
-                               for c in ("L", "M", "R") if any(q > 0 for _, q in cra["A"][0][c]["U"]))
-        except (KeyError, IndexError, TypeError, ValueError):
-            flancs = "?"
-        self._noter("   REFUS : commandant %d -> %s niv %s : %s. Vague 1 : %s ; %s. Cible laissee de cote %s, le commandant "
+        self._noter("   REFUS : commandant %d -> %s niv %s : %s. Armee : %s ; %s. Cible laissee de cote %s, le commandant "
                     "reste disponible pour une autre cible."
                     % (pos, nom, texte_niveau(info),
-                       "code %s, reponse %s" % (rep[1], rep[2][:200]) if rep else "attaque ignoree par le serveur (pas de reponse)",
-                       flancs or "aucun soldat", texte_vagues(info), duree(pause)))
+                       texte_refus(rep), texte_armee(cra), texte_vagues(info), duree(pause)))
         self._sauver_etat()
         return self._arret_si_trop_de_refus()
 

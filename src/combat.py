@@ -385,7 +385,7 @@ def remplir_cotes(stock, unite, cotes, niveau_cible, nb_vagues, nb_echelles=0, i
             if q < voulu:
                 manques.append("vague %d, %s : %d soldats au lieu de %d (stock de l'unite %d insuffisant)"
                                % (n + 1, NOMS_COTES[c], q, voulu, unite))
-            if n == 0 and nb_echelles > 0:
+            if n == 0 and nb_echelles > 0 and q > 0:        # 31/12 : pas d'echelles sur un cote sans soldat
                 e = min(nb_echelles, stock.get(id_echelle, 0))
                 if e > 0:
                     stock[id_echelle] -= e
@@ -436,9 +436,10 @@ def remplir_cotes_complets(stock, ordre, cotes, niveau_cible, nb_vagues, bonus_f
                            id_echelle=614):
     """Comme remplir_cotes, mais avec PLUSIEURS unites : chaque cote recoit le plafond de la cible, avec la 1re unite de
     `ordre` (la plus rapide), completee par la suivante si elle manque, etc. Au plus 2 unites differentes par flanc et 6 au
-    front (cases du jeu) : si les cases ne suffisent pas avec cet ordre, les piles sont choisies pour remplir le cote au mieux
+    front, moins contre une cible de petit niveau (cases_permises) : si les cases ne suffisent pas avec cet ordre, les piles sont choisies pour remplir le cote au mieux
     (voir repartir). Retourne (vagues, stock_restant, manques, unites_utilisees)."""
     stock = dict(stock)
+    permises = cases_permises(niveau_cible)
     manques, vagues, utilisees = [], [], []
     for n in range(nb_vagues):
         vague = {c: {"T": [], "U": []} for c in ("L", "R", "M")}
@@ -447,7 +448,7 @@ def remplir_cotes_complets(stock, ordre, cotes, niveau_cible, nb_vagues, bonus_f
                 continue
             voulu = plafond_cote(c, niveau_cible, bonus_flanc, bonus_front)
             reste = voulu
-            for wid, q in repartir(stock, ordre, voulu, NB_CASES[(c, "U")]):
+            for wid, q in repartir(stock, ordre, voulu, permises[(c, "U")]):
                 stock[wid] -= q
                 reste -= q
                 vague[c]["U"].append([wid, q])
@@ -456,7 +457,7 @@ def remplir_cotes_complets(stock, ordre, cotes, niveau_cible, nb_vagues, bonus_f
             if reste > 0:
                 manques.append("vague %d, %s : %d soldats au lieu de %d (plus assez de soldats offensifs en stock)"
                                % (n + 1, NOMS_COTES[c], voulu - reste, voulu))
-            if n == 0 and nb_echelles > 0:              # echelles sur la 1re vague de chaque cote, comme remplir_cotes
+            if n == 0 and nb_echelles > 0 and vague[c]["U"]:    # echelles sur la 1re vague de chaque cote, comme remplir_cotes
                 e = min(nb_echelles, stock.get(id_echelle, 0))
                 if e > 0:
                     stock[id_echelle] -= e
@@ -473,6 +474,15 @@ def remplir_cotes_complets(stock, ordre, cotes, niveau_cible, nb_vagues, bonus_f
 # du compte : groupe 3 = [216, 1060] (front), groupes 4 et 5 = [216, 361] (flancs), groupes 0 a 2 = outils.
 GROUPES_PRESELECTION = (("M", "T"), ("L", "T"), ("R", "T"), ("M", "U"), ("L", "U"), ("R", "U"))
 NB_CASES = {("M", "T"): 3, ("L", "T"): 2, ("R", "T"): 2, ("M", "U"): 6, ("L", "U"): 2, ("R", "U"): 2}
+# 31/12 : niveau de la CIBLE ou chaque case s'ouvre (ggs.dll, CombatConst.LEVELS_*WALL_*). Avant : 2 sortes de soldats par flanc
+# partout, refus 313 sur les tours de niveau 1 a 12 des qu'une sorte finissait et que la suivante completait
+NIVEAUX_CASES = {("M", "T"): (0, 11, 37), ("L", "T"): (0, 37), ("R", "T"): (0, 37),
+                 ("M", "U"): (0, 0, 13, 13, 26, 26), ("L", "U"): (0, 13), ("R", "U"): (0, 13)}
+
+
+def cases_permises(niveau):
+    """Cases ouvertes contre une cible de ce niveau : {(cote, genre): nombre de sortes de soldats 'U' ou d'engins 'T'}."""
+    return {k: sum(1 for n in v if niveau >= n) for k, v in NIVEAUX_CASES.items()}
 
 
 def outils_front(niveau):
@@ -541,10 +551,11 @@ def appliquer_preselection(groupes, stock, niveau, outil_ok=None):
     stock = dict(stock)
     vague = {c: {"T": [], "U": []} for c in ("L", "R", "M")}
     avert = []
+    permises = cases_permises(niveau)
     for (cote, genre), entrees in zip(GROUPES_PRESELECTION, groupes):
         libre = plafond_groupe(cote, genre, niveau)
         for wid, voulu in entrees:
-            if len(vague[cote][genre]) >= NB_CASES[(cote, genre)]:
+            if len(vague[cote][genre]) >= permises[(cote, genre)]:
                 break
             if genre == "T" and outil_ok is not None and not outil_ok(wid):
                 avert.append("outil %d interdit sur cette cible (%s) : ignore" % (wid, NOMS_COTES[cote]))
@@ -590,6 +601,7 @@ def completer_preselection(vague, groupes, stock, niveau, ordre, nb_echelles=0, 
     Retourne (vague, stock_restant, ajouts [(cote, unite, quantite)], manques [textes])."""
     stock = dict(stock)
     ajouts, manques = [], []
+    permises = cases_permises(niveau)
     for (cote, genre), entrees in zip(GROUPES_PRESELECTION, groupes):
         if genre != "U" or not entrees:
             continue
@@ -599,7 +611,7 @@ def completer_preselection(vague, groupes, stock, niveau, ordre, nb_echelles=0, 
         if manque <= 0:
             continue
         presents = [pl[0] for pl in vague[cote]["U"]]
-        for wid, q in repartir(stock, ordre, manque, NB_CASES[(cote, "U")] - len(presents), deja=presents):
+        for wid, q in repartir(stock, ordre, manque, permises[(cote, "U")] - len(presents), deja=presents):
             pile = next((pl for pl in vague[cote]["U"] if pl[0] == wid), None)
             stock[wid] -= q
             manque -= q
