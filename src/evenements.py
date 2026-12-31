@@ -251,6 +251,80 @@ def _poser_outils(vague, cote, liste, cases, place, stock):
     return manques
 
 
+def listes_soldats(vagues, places, n_eng, nb_vagues, premiers, suite, n_cour, auto):
+    """31/12 : soldats d'une attaque COMPLETE (vagues pleines et cour pleine), meme si celle-ci n'a pas pu l'etre -> [[unites dans l'ordre ou
+    elles sont prises, nombre], ...]. Preselections et case par case : ceux des vagues, puis la cour."""
+    if auto:
+        un = sum(places.values())
+        res = [[premiers, un * n_eng], [suite, un * (nb_vagues - n_eng)]]
+    else:
+        total = {}
+        for v in vagues:
+            for c in "MLR":
+                for w, q in v[c]["U"]:
+                    total[w] = total.get(w, 0) + q
+        res = [[[w], q] for w, q in total.items()]
+    aussi = list(dict.fromkeys(list(premiers) + list(suite) + [w for l, _ in res for w in l]))
+    return [[list(l), int(n)] for l, n in res + [[aussi, n_cour]] if l and n > 0]
+
+
+class GardeSoldats:
+    """31/12 : les tours prenaient les soldats de l'evenement (cour a moitie vide). Pendant les GARDE_AVANT dernieres secondes avant sa
+    prochaine attaque, elles laissent au chateau de quoi la remplir. Plusieurs commandants deja rentres : une attaque pour chacun, GARDE_MAX
+    au plus (sinon une tour partait entre deux camps avec leurs soldats). Plus rien n'est garde si rien ne part GARDE_RETARD secondes apres
+    l'heure prevue (plus d'engins, aucun camp...) : les tours ne sont jamais arretees pour rien."""
+    GARDE_AVANT, GARDE_RETARD, GARDE_MAX = 480, 120, 3
+    besoins = {}                 # commandant -> listes_soldats de sa derniere attaque (gardees apres un arret du bot)
+    _retard_depuis = None
+
+    def _reprendre_besoins(self):
+        self.besoins = {}
+        try:
+            for p, l in ((self._etat_lu or {}).get("besoins") or {}).items():
+                self.besoins[int(p)] = [[[int(w) for w in u], int(n)] for u, n in l]
+        except (TypeError, ValueError, AttributeError):
+            self.besoins = {}
+
+    def _etat_en_plus(self):
+        return dict(super()._etat_en_plus(), besoins={str(p): l for p, l in self.besoins.items()})
+
+    def _noter_besoin(self, pos, info, marge=1.0):
+        self.besoins[pos] = [[l, int(math.ceil(n * marge))] for l, n in info.get("listes") or []]
+        self._retard_depuis = None
+
+    def _depart_prevu(self, t):
+        """Heure prevue de la prochaine attaque (passee : elle peut partir), None s'il n'y en a plus a faire."""
+        retours = [self.libre_a.get(p, 0) for p in self.cfg["commandants"] if p not in self.absents]
+        return max(min(retours), self.pause_envoi) if retours else None
+
+    def _attaques_restantes(self):
+        """Attaques encore permises par les limites choisies (None : pas de limite connue)."""
+        return None
+
+    def soldats_a_garder(self):
+        t = self.horloge()
+        if self.fini or self.a_preparer or self.simulation or not self.besoins or self.partage.limite_atteinte():
+            return None
+        quand = self._depart_prevu(t)
+        if quand is None or quand > t + self.GARDE_AVANT:
+            self._retard_depuis = None
+            return None
+        if quand > t:
+            self._retard_depuis = None
+        else:
+            self._retard_depuis = self._retard_depuis or t
+            if t - self._retard_depuis > self.GARDE_RETARD:
+                return None
+        ordre = sorted((p for p in self.cfg["commandants"] if p not in self.absents), key=lambda p: self.libre_a.get(p, 0))
+        rentres = sum(self.libre_a.get(p, 0) <= t for p in ordre)
+        reste = self._attaques_restantes()
+        n = max(1, min(rentres, self.GARDE_MAX, reste if reste is not None else self.GARDE_MAX))
+        defaut = max(self.besoins.values(), key=lambda l: sum(q for _, q in l))
+        listes = [x for p in ordre[:n] for x in self.besoins.get(p) or defaut]
+        src = self.sources[KID]
+        return {"kid": KID, "x": src["x"], "y": src["y"], "listes": listes}
+
+
 def construire_attaque(cfg, adi, pos, camp, chateau, effets, appris, camps=None, types_effets=None, presets=None, cheval_inconnu_ok=False,
                        niveau_joueur=None, zone=ZONE_CAMP, indice_palier=8, outils_suite=None, genre="nomades", sans_bonus=False):
     """Paquet cra du commandant numero `pos` sur le camp nomade `camp` (entree de carte [27,x,y,...]). -> (cra, infos).
@@ -281,6 +355,7 @@ def construire_attaque(cfg, adi, pos, camp, chateau, effets, appris, camps=None,
     stock = combat.inventaire_depuis_adi((adi.get("gui") or {}).get("I", []))
     permises = combat.cases_permises(niv)
     manques = []
+    tous, n_eng, prem, suite, cotes = nb_vagues, 0, [], [], ()      # pour listes_soldats
     if par_cases:
         vagues, reste = cases.remplir(b["grille"], stock, nb_vagues, places, place_outils, tours.niveaux_unite, PlusDeSoldats,
                                       "Khan" if outils_suite else ev["nom"], niv)
@@ -329,6 +404,7 @@ def construire_attaque(cfg, adi, pos, camp, chateau, effets, appris, camps=None,
         suite = tours.deplier(cfg.get("soldats_suite") or b["soldats"])
         n_eng = 1 if cfg.get("vagues_engins", 1) else 0
         premiers = b["soldats"] if n_eng else cfg.get("soldats_suite") or b["soldats"]
+        prem = tours.deplier(premiers)
         vagues, reste, _, utilisees = combat.remplir_cotes_complets(stock, tours.deplier(premiers), cotes, niv, 1, bonus_f, bonus_a,
                                                                    0, tours.ID_ECHELLE)
         if nb_vagues > 1:
@@ -403,6 +479,7 @@ def construire_attaque(cfg, adi, pos, camp, chateau, effets, appris, camps=None,
             cour = [[u, min(n_cour, reste[u])]] + [[-1, 0]] * 7
         else:
             manques.append("cour : plus de soldats en stock")
+    listes = listes_soldats(vagues, {c: places[c] for c in cotes}, 1, tous, prem, suite, n_cour, b.get("mode") not in ("presets", cases.MODE))
     opt = tours.option_cheval(b, distance)
     champs = tours.champs_pour_cheval(opt, appris)
     cheval_inconnu = champs is None
@@ -417,7 +494,7 @@ def construire_attaque(cfg, adi, pos, camp, chateau, effets, appris, camps=None,
     infos = {"pos": pos, "kid": KID, "lid": cmd["ID"], "nom": cmd.get("N", ""), "niveau": niv if palier else "?", "niveau_brut": camp[4],
              "victoires": camp[4], "distance": distance, "cheval": champs.get("remplace", opt), "sans_plumes": "remplace" in champs, "cheval_inconnu": cheval_inconnu, "soldat": soldat_affiche,
              "vagues_remplies": len(vagues), "mode": mode, "vagues": len(vagues), "vagues_en_plus": extra, "manques": manques,
-             "plafond_flanc": places["L"], "plafond_front": places["M"], "cour": cour[0][1] if cour[0][0] != -1 else 0,
+             "plafond_flanc": places["L"], "plafond_front": places["M"], "cour": cour[0][1] if cour[0][0] != -1 else 0, "cour_places": n_cour, "listes": listes,
              "coffres": sum(q for v in vagues for c in "LRM" for w, q in v[c]["T"] if w in ev["coffres"]),
              "bonus_suite": bonus_suite, "cases": par_cases, "bonus": bonus_f or bonus_a, "au_dessus": cases.au_dessus(vagues, niv)}
     return cra, infos
@@ -457,7 +534,7 @@ def resume_config(cfg):
 
 
 # ============================================================================== le module
-class ModuleNomades(montee.ModuleMontee):
+class ModuleNomades(GardeSoldats, montee.ModuleMontee):
     NOM_MODULE = "NOMADES"
     NOM_CIBLE = "camp"
     TYPE_CIBLE = ZONE_CAMP
@@ -484,6 +561,20 @@ class ModuleNomades(montee.ModuleMontee):
         self._blocage_detecte = None     # (instant, fin) du dernier blocage qui a demarre
         self._saut_t = float("-inf")     # instant du dernier passe-temps accepte
         self.niveau_joueur = None        # niveau + niveau legendaire (message gxp) : pour les places de la cour
+        self._reprendre_besoins()
+
+    def _attaques_restantes(self):
+        return self._attaques_utiles()
+
+    def _depart_prevu(self, t):
+        """31/12 : une salve part quand toutes les attaques de la precedente sont arrivees."""
+        utiles = self._attaques_utiles()
+        if utiles is not None and utiles <= 0:
+            return None
+        quand = super()._depart_prevu(t)
+        if quand is None or self.salve is not None and not self.salve.get("fermee") and quand <= t:
+            return quand
+        return max([quand, self.pause_jusqua] + [a["arrivee"] for a in self.vol])
 
     # ------------------------------------------------------------------ etat du camp
     def _ecouter(self, msg):
@@ -680,9 +771,11 @@ class ModuleNomades(montee.ModuleMontee):
         self._sauver_etat()
 
     def _construire(self, adi, pos, tour, kid, chateau):
-        return construire_attaque(self.cfg, adi, pos, tour, chateau, self.effets, self._chevaux(kid), self.camps, self.types_effets,
-                                  presets=self.presets, cheval_inconnu_ok=self.simulation, niveau_joueur=self.niveau_joueur,
-                                  zone=self.TYPE_CIBLE, genre=self.GENRE, sans_bonus=pos in self.cases_sans_bonus)
+        cra, info = construire_attaque(self.cfg, adi, pos, tour, chateau, self.effets, self._chevaux(kid), self.camps, self.types_effets,
+                                       presets=self.presets, cheval_inconnu_ok=self.simulation, niveau_joueur=self.niveau_joueur,
+                                       zone=self.TYPE_CIBLE, genre=self.GENRE, sans_bonus=pos in self.cases_sans_bonus)
+        self._noter_besoin(pos, info)
+        return cra, info
 
 
 class ModuleSamourais(ModuleNomades):
@@ -1095,6 +1188,7 @@ class ModuleKhan(ModuleNomades):
                                        cheval_inconnu_ok=self.simulation, niveau_joueur=self.niveau_joueur, zone=ZONE_KHAN,
                                        indice_palier=9, outils_suite={"types": self.cfg["bannieres"], "bonus": BANNIERES, "pourcent": pourcent},
                                        sans_bonus=pos in self.cases_sans_bonus)
+        self._noter_besoin(pos, info)
         attendue = int(p["rage_attaque"] * (1 + info["bonus_suite"] / 100.0))
         self.rage_prevue[info["lid"]] = attendue
         credit = self.credit_khan()[0]
@@ -1459,7 +1553,7 @@ def construire_corbeaux(cfg, adi, pos, camp, chateau, effets, appris, types_effe
     manques = cases.controler(vagues, places, place_outils, niv) + manques
     # cour (ligne etoile, 19/11) : remplie au maximum comme pour les nomades, avec les soldats qui restent apres les vagues
     # (ceux des vagues d'engins d'abord) ; places : formule du jeu (places_cour), niveau de la cible = niveau du camp
-    dans_cour = []
+    dans_cour, n_cour = [], 0
     if cour and cfg.get("remplir_cour", True):
         if niveau_joueur:
             n_cour = places_cour(niveau_joueur, niv,
@@ -1475,6 +1569,7 @@ def construire_corbeaux(cfg, adi, pos, camp, chateau, effets, appris, types_effe
                 manques.append("cour : plus de soldats en stock")
         else:
             manques.append("cour pas remplie : le jeu n'a pas donne ton niveau")
+    listes = listes_soldats(vagues, {c: places[c] for c in cotes}, n_eng, nb_vagues, tours.deplier(premiers), suite, n_cour, not par_cases)
     opt = tours.option_cheval(b, distance)
     champs = tours.champs_pour_cheval(opt, appris)
     cheval_inconnu = champs is None
@@ -1495,7 +1590,7 @@ def construire_corbeaux(cfg, adi, pos, camp, chateau, effets, appris, types_effe
              "cases": par_cases, "bonus": bonus_f or bonus_a, "au_dessus": cases.au_dessus(vagues, niv),
              "manques": manques, "plafond_flanc": places["L"], "plafond_front": places["M"], "extra": extra, "outils_flanc": place_outils["L"],
              "bannieres": sum(q for v in vagues for c in "LRM" for w, q in v[c]["T"] if w in BANNIERES_CORBEAUX), "gloire": gloire,
-             "cour": sum(q for _, q in dans_cour)}
+             "cour": sum(q for _, q in dans_cour), "cour_places": n_cour, "listes": listes}
     return cra, infos
 
 
@@ -1517,7 +1612,7 @@ def resume_corbeaux(cfg):
             "arret : %s" % ("apres %d attaques" % cfg["max_attaques"] if cfg.get("max_attaques") else "aucune limite (jusqu'a l'arret du bot)")]
 
 
-class ModuleCorbeaux(tours.ModuleTours):
+class ModuleCorbeaux(GardeSoldats, tours.ModuleTours):
     """Attaques des camps des Corbeaux de sang : la mecanique du module tours (cible la plus proche libre, verifiee juste
     avant le depart), sur les camps de type 21 / 34 au lieu des tours. Carte : lue jusqu'a connaitre les 10 camps (_chercher_camps)."""
     NOM_MODULE = "NOMADES"         # = LANCEUR_CLE du module Evenements : priorite et reservations du lanceur commun
@@ -1544,6 +1639,7 @@ class ModuleCorbeaux(tours.ModuleTours):
         self.extras = self._charger_bonus()   # commandant -> [% accepte par le jeu, % refuse (ou None)]
         self.niveau_joueur = None        # niveau + niveau legendaire (jaa au lancement, puis gxp) : places de la cour
         self.sans_cour = set()           # commandants dont le jeu a refuse la cour remplie (ce lancement)
+        self._reprendre_besoins()
         if isinstance(getattr(jeu, "ecouteurs", None), list):
             jeu.ecouteurs.append(self._ecouter)
 
@@ -1661,11 +1757,20 @@ class ModuleCorbeaux(tours.ModuleTours):
         return None
 
     def _construire(self, adi, pos, tour, kid, chateau, extra=None):
-        bas = self.extras.get(pos, [0, None])[0]
-        return construire_corbeaux(self.cfg, adi, pos, tour, chateau, self.effets, self._chevaux(kid), self.types_effets,
-                                   cheval_inconnu_ok=self.simulation, legende=self.legende,
-                                   extra=bas if extra is None else extra, extra_sur=bas, niveau_joueur=self.niveau_joueur,
-                                   cour=pos not in self.sans_cour, sans_bonus=pos in self.cases_sans_bonus)
+        bas, haut = self.extras.get(pos, [0, None])
+        cra, info = construire_corbeaux(self.cfg, adi, pos, tour, chateau, self.effets, self._chevaux(kid), self.types_effets,
+                                        cheval_inconnu_ok=self.simulation, legende=self.legende,
+                                        extra=bas if extra is None else extra, extra_sur=bas, niveau_joueur=self.niveau_joueur,
+                                        cour=pos not in self.sans_cour, sans_bonus=pos in self.cases_sans_bonus)
+        # le maximum du commandant est encore cherche : la prochaine attaque peut demander un peu plus
+        self._noter_besoin(pos, info, 1.0 if info["cases"] or haut is not None and haut - bas <= EXTRA_PRECISION else 1.1)
+        return cra, info
+
+    def _attaques_restantes(self):
+        return self.max_corbeaux - self.nb_attaques if self.max_corbeaux else None
+
+    def _depart_prevu(self, t):
+        return None if self.max_corbeaux and self.nb_attaques >= self.max_corbeaux else super()._depart_prevu(t)
 
     async def _lire_niveau(self):
         """Niveau + niveau legendaire du joueur (places de la cour) : reponse jaa a jca (gca.O : L, LL), comme le jeu au
@@ -1823,9 +1928,9 @@ class ModuleCorbeaux(tours.ModuleTours):
                 self.deja_signale_pris.pop(pos, None)
                 self.refus_suite = []
                 self._noter("ATTAQUE %d : commandant %d (%s) -> %s, dist %.1f, soldats %d par flanc / %d au centre, soldat %s, %d vague(s) "
-                            "dont %d d'engins, %d banniere(s), %d soldat(s) dans la cour, cheval %s, trajet %s"
+                            "dont %d d'engins, %d banniere(s), %s, cheval %s, trajet %s"
                             % (self.nb_attaques, pos, info["nom"], nom, info["distance"], info["plafond_flanc"], info["plafond_front"],
-                               info["soldat"], info["vagues"], info["vagues_engins"], info["bannieres"], info["cour"], info["cheval"], duree(tt)))
+                               info["soldat"], info["vagues"], info["vagues_engins"], info["bannieres"], tours.texte_cour(info), info["cheval"], duree(tt)))
                 self._sauver_etat()
                 return True
             if rep and rep[1] == CODE_TROP_DE_SOLDATS and info.get("cour") and e == self.extras.get(pos, [0, None])[0] \

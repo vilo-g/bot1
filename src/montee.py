@@ -871,7 +871,7 @@ class ModuleMontee(tours.ModuleTours):
             self.salve["lances"] += 1
             self._noter("ATTAQUE %d : commandant %d (%s) -> %s niv %s (%d victoires), %s%s, arrivee dans %s."
                         % (self.nb_attaques, pos, info["nom"], nom, info["niveau"], ai[4], tours.texte_vagues(info),
-                           ", %d soldat(s) dans la cour" % info["cour"] if info.get("cour") else "", duree(tt)))
+                           ", " + tours.texte_cour(info) if info.get("cour") else "", duree(tt)))
             self._sauver_etat()
             return 0
         if self.combats or (self._blocage() or 0) > 0:

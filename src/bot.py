@@ -697,7 +697,7 @@ def liberer(e):
     if hasattr(e.module, "fini"):
         e.module.fini = True                             # 26/12 : arret apres plusieurs erreurs : ses commandants sont rendus
         getattr(partage, "cibles_gardees", set()).discard(getattr(e.module, "cle", None))
-    for nom in ("urgences", "relectures", "departs", "reservations", "besoins"):
+    for nom in ("urgences", "relectures", "departs", "reservations", "besoins", "soldats"):
         d = getattr(partage, nom, None) or {}
         for cle in [c for c, f in d.items() if getattr(f, "__self__", None) is e.module]:
             del d[cle]
@@ -1066,6 +1066,8 @@ async def demarrer(jeu, prets, args, sortie=print, lire=None):
             partage.urgences[m.LANCEUR_CLE] = module.urgence      # les modules moins prioritaires lui laissent la place
         if getattr(module, "relecture_demarrage", None) is not None:
             partage.relectures[m.LANCEUR_CLE] = module.relecture_demarrage      # 23/12 : les tours attaquent entre deux morceaux
+        if getattr(module, "soldats_a_garder", None) is not None:
+            partage.soldats[m.LANCEUR_CLE] = module.soldats_a_garder      # 31/12 : les tours laissent ceux de la prochaine attaque
         if getattr(module, "prochain_envoi", None) is not None:
             partage.departs[m.LANCEUR_CLE] = module.prochain_envoi      # 27/12 : aucune tour envoyee juste avant une forteresse
         partage.etapes[m.LANCEUR_CLE] = getattr(module, "DUREE_ETAPE", tours.ETAPE)

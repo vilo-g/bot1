@@ -526,6 +526,7 @@ Chaque module ne connaît que l'objet commun `Partage` (`src/tours.py`) :
 | `libre_a` | quand chaque commandant revient : un commandant parti avec un module est absent pour les autres |
 | `dernier_envoi` | 4 s au moins entre deux attaques, tous modules confondus (sinon le serveur ignore l'attaque) |
 | `reservations` | commandants gardés par un module (ex. forteresses avant qu'une forteresse soit attaquable) : les autres ne les prennent pas |
+| `soldats` | soldats de la prochaine attaque d'un événement : le module tours les laisse dans ce château (`soldats_a_garder`) |
 | `commandants` | liste des commandants de chaque module lancé (pour trouver les commandants communs) |
 | `routeur` | chaque message de retour d'armée (`cat`) est donné à tous les modules ; seul celui qui a envoyé l'armée le reconnaît |
 | `priorites`, `urgences` | priorité de chaque module ; « j'ai une attaque à faire tout de suite » (les moins prioritaires s'interrompent) |

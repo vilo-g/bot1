@@ -410,6 +410,7 @@ DIRE_REFUS = 2                 # 27/12 : s de refus avant de le dire dans le jou
 CARTE_APRES = 15                # la carte n'est relue (prise par un autre joueur ?) qu'apres 15 s de refus, puis toutes les 30 s
 OUVERTE_DEPUIS = 20             # 27/12 : ouverte depuis plus longtemps que ca d'apres la carte : relue des le 1er refus
 ESSAIS_RAPIDES_MAX = 240        # ... pendant 4 min au plus, puis 1 min, 5, 15, 30 min comme les autres refus
+PAUSE_GARDES = 20               # 31/12 : secondes avant de regarder de nouveau quand les soldats sont gardes pour un evenement
 PAUSE_SANS_STOCK = 300          # secondes pendant lesquelles un royaume sans soldat 216 est laisse de cote
 TYPES_CHATEAU = {1: "chateau", 4: "avant-poste", 12: "avant-poste"}   # types vus dans la liste des chateaux du compte (autres : "type N")
 TYPES_PRINCIPAUX = (1, 12)      # chateau principal (grand empire) / chateau d'un royaume
@@ -435,6 +436,34 @@ class CibleEnAttente(Exception):
 
 class PlusDeSoldats(ArretModule):
     """Le chateau de depart n'a plus de soldat de l'unite choisie (les armees sont propres a chaque chateau)."""
+
+
+class SoldatsGardes(PlusDeSoldats):
+    """31/12 : il y a des soldats, mais ils sont gardes pour la prochaine attaque d'un evenement (Partage.soldats_a_garder)."""
+
+
+def retirer_soldats(adi, listes):
+    """31/12 : copie de la reponse adi sans les soldats gardes -> (adi, nombre garde). `listes` : [[unites dans l'ordre ou elles seront prises,
+    nombre voulu], ...]."""
+    stock, garde = combat.inventaire_depuis_adi((adi.get("gui") or {}).get("I", [])), 0
+    for unites, voulu in listes:
+        for w in unites:
+            q = min(voulu, stock.get(w, 0))
+            if q > 0:
+                stock[w] -= q
+                voulu, garde = voulu - q, garde + q
+    return dict(adi, gui=dict(adi.get("gui") or {}, I=[[w, q] for w, q in stock.items()])), garde
+
+
+def soldats_des_vagues(cra):
+    return sum(q for v in cra["A"] for c in "LMR" for _, q in v[c]["U"] if q > 0)
+
+
+def texte_cour(info):
+    """'996 soldat(s) dans la cour (sur 2064 places : ...)' : dit pourquoi elle n'est pas pleine."""
+    n, places = info.get("cour") or 0, info.get("cour_places") or 0
+    return "%d soldat(s) dans la cour%s" % (n, " (sur %d places : %s)" % (places, "le reste est garde pour l'evenement" if info.get("cour_gardee")
+                                               else "plus assez de soldats au chateau") if n < places else "")
 
 
 # ============================================================================== assistant de configuration
@@ -1557,7 +1586,7 @@ def construire_attaque(cfg, adi, pos, tour, kid, chateau, effets, appris, cheval
     if verifies:
         manques = verifies + list(manques)
     # cour (30/11) : remplie au maximum, avec les soldats qui restent une fois les vagues pleines (jamais pris aux vagues)
-    dans_cour = []
+    dans_cour, places = [], 0
     if cour and cfg.get("remplir_cour"):
         if niveau_joueur:
             places = combat.places_cour_commandant(cmd, effets, zone, niveau_joueur, niv)
@@ -1585,7 +1614,7 @@ def construire_attaque(cfg, adi, pos, tour, kid, chateau, effets, appris, cheval
              "cases": par_cases, "bonus": bonus_f or bonus_a, "au_dessus": cases.au_dessus(vagues, niv),
              "mode": "case par case" if par_cases else "P (preselections)" if cfg.get("mode") == "presets" else "R %s" % cfg.get("cotes"), "vagues": nb_vagues, "vagues_en_plus": extra, "manques": manques,
              "plafond_flanc": place_soldats["L"], "plafond_front": place_soldats["M"],
-             "cour": sum(q for _, q in dans_cour)}
+             "cour": sum(q for _, q in dans_cour), "cour_places": places}
     return cra, infos
 
 
@@ -1734,6 +1763,8 @@ class Partage:
                        modules ALTERNENT attaquent entre deux morceaux de cette relecture au lieu d'attendre la fin
       departs        : nom du module -> fonction () -> secondes avant sa prochaine attaque deja prevue, ou None (forteresse qui
                        s'ouvre, 27/12) : les modules moins prioritaires n'envoient rien juste avant (place_a_laisser)
+      soldats        : nom du module -> fonction () -> {"x", "y", "kid", "listes"} : soldats de sa prochaine attaque, toute proche (31/12,
+                       evenements) ; le module tours les laisse dans ce chateau (voir soldats_a_garder)
       etapes         : nom du module -> duree d'une de ses etapes en s (27/12) : pas commencee si une attaque prevue tombe
                        pendant (depart_bientot)
       pause_joueur   : fonction () -> True quand le joueur joue dans la fenetre du jeu (lanceur, 04/12) : les modules
@@ -1757,6 +1788,7 @@ class Partage:
         self.urgences = {}
         self.relectures = {}
         self.departs = {}
+        self.soldats = {}
         self.etapes = {}
         self.retenus = {}                  # 27/12 : module retenu pour une attaque prevue -> (depuis, derniere fois)
         self.horloge = time.time
@@ -1798,6 +1830,17 @@ class Partage:
             return set()
         res = self._derniers_gardes[nom] = self._question(nom, lambda: set(f()), self._derniers_gardes.get(nom, set()))
         return set(res)
+
+    def soldats_a_garder(self, nom, kid, x, y):
+        """31/12 : [[unites, nombre], ...] a laisser dans ce chateau pour la prochaine attaque des modules plus prioritaires que `nom`."""
+        res = []
+        for autre, f in list(self.soldats.items()):
+            if autre == nom or self.au_repos.get(autre, 0) > time.time() or self.priorites.get(autre, 0) >= self.priorites.get(nom, 0):
+                continue
+            d = self._question(autre, f, None)
+            if d and (d["kid"], d["x"], d["y"]) == (kid, x, y):
+                res += d["listes"]
+        return res
 
     def limite_atteinte(self):
         """La limite d'attaques par jour est atteinte (23/12) : plus aucun module n'attaque avant le lendemain."""
@@ -1897,7 +1940,7 @@ ATTENTES = {"commandants": "attend le retour d'un commandant", "gardes": "comman
             "lecture": "lit la carte", "minuteurs": "lit la carte", "prochaine": "attend la prochaine forteresse",
             "aucune-forteresse": "aucune forteresse dans la distance choisie",
             "pause-prioritaire": "laisse passer un module prioritaire"}
-AUTRES_ATTENTES = {"sans-soldats": "attend des soldats", "aucun-soldat": "plus de soldats", "carte-muette": "attend la carte du jeu",
+AUTRES_ATTENTES = {"soldats-gardes": "soldats gardés pour l'événement", "sans-soldats": "attend des soldats", "aucun-soldat": "plus de soldats", "carte-muette": "attend la carte du jeu",
                    "defense": "château attaqué : attend", "khan_plein": "attend les attaques du Khan",
                    "khan_credit": "attend une attaque du Khan"}
 
@@ -1955,6 +1998,8 @@ class ModuleTours:
         self.bilans = {}           # (royaume, x, y) -> (identifiant, victoires, defaites) du commandant au depart (combat ou pas, 01/12)
         self.attend_soldats = False    # plus de soldats nulle part, deja dit
         self.sans_stock_suite = {}     # royaume -> fois de suite sans soldats (remis a 0 par une attaque)
+        self.gardes_fin = {}       # 31/12 : royaume -> fin de sa mise de cote quand les soldats sont gardes pour un evenement
+        self.gardes_dits = {}      # royaume -> derniere fois que c'est ecrit dans le journal
         self.sans_stock = {}       # royaume -> instant jusqu'auquel on le laisse de cote (plus de soldat dans son chateau)
         self.refus_cibles = {}     # (royaume, x, y) -> nombre de fois ou le serveur a ignore une attaque sur cette cible
         self.sans_info = {}        # (royaume, x, y) -> demandes d'infos (adi/abi) restees sans reponse de suite
@@ -2362,7 +2407,7 @@ class ModuleTours:
         le royaume est repris tout de suite, sans attendre la fin des 5 minutes."""
         t = self.horloge()
         for kid, fin in list(self.sans_stock.items()):
-            if fin <= t:
+            if fin <= t or self.gardes_fin.get(kid) == fin:
                 continue
             debut = fin - self._pause_stock(kid)
             rentres = [p for p, k in self.royaume_du_commandant.items() if k == kid and debut < self.libre_a.get(p, 0) <= t]
@@ -2381,6 +2426,14 @@ class ModuleTours:
         self.sans_stock[kid] = self.horloge() + self._pause_stock(kid)
         if n == 1:
             self._noter("   %s Ce royaume est laisse de cote ; le bot regarde de nouveau toutes les 5 a 10 min." % raison)
+
+    def _attendre_gardes(self, kid, raison):
+        """31/12 : les soldats de ce chateau attendent l'attaque d'un evenement : nouvel essai tres vite (ceux en trop peuvent partir)."""
+        t = self.horloge()
+        self.sans_stock[kid] = self.gardes_fin[kid] = t + PAUSE_GARDES
+        if t - self.gardes_dits.get(kid, float("-inf")) >= REDIRE_ROUTINE:
+            self.gardes_dits[kid] = t
+            self._noter("   %s" % raison)
 
     def _soldats_en_route(self):
         """True si au moins un commandant (de n'importe quel module) est parti et doit revenir avec ses soldats."""
@@ -2838,6 +2891,9 @@ class ModuleTours:
             self._noter("   %s : %s, on la laisse de cote %s."
                         % (nom, e.texte or "pas attaquable pour le moment", duree(e.secondes + 30)))
             return False
+        except SoldatsGardes as e:
+            self._attendre_gardes(kid, e)
+            return False
         except PlusDeSoldats as e:
             self._mettre_sans_stock(kid, e)
             return False
@@ -2892,7 +2948,7 @@ class ModuleTours:
             self.engagees[cle] = self.horloge() + tt + self.ATTENTE_APRES_ATTAQUE
             self._noter("ATTAQUE %d : commandant %d (%s) -> %s niv %s, dist %.1f, mode %s, soldat %s, cheval %s, %s%s, trajet %s s"
                         % (self.nb_attaques, pos, info["nom"], nom, info["niveau"], info["distance"], info["mode"], info["soldat"], info["cheval"],
-                           texte_vagues(info), ", %d soldat(s) dans la cour" % info["cour"] if info.get("cour") else "", tt))
+                           texte_vagues(info), ", " + texte_cour(info) if info.get("cour") else "", tt))
             self.refus_commandant.pop(pos, None)
             self.deja_signale_pris.pop(pos, None)
             self.refus_suite = []
@@ -3380,11 +3436,30 @@ class ModuleTours:
         return None
 
     def _construire(self, adi, pos, tour, kid, chateau):
-        """Paquet cra du commandant `pos` sur la cible (voir construire_attaque) ; les forteresses surchargent cette methode."""
-        return construire_attaque(self.cfg, adi, pos, tour, kid, chateau, self.effets, self._chevaux(kid),
-                                  cheval_inconnu_ok=self.simulation, presets=self.presets, fiches_outils=self.fiches_outils,
-                                  unites=getattr(self, "unites", None), niveau_joueur=self.niveau_joueur,
-                                  cour=not self.cour_refusee and pos not in self.sans_cour, sans_bonus=pos in self.cases_sans_bonus)
+        """Paquet cra du commandant `pos` sur la cible (voir construire_attaque) ; les forteresses surchargent cette methode.
+        31/12 : le module tours laisse au chateau les soldats de la prochaine attaque d'un evenement. Vagues moins remplies a cause de ca :
+        l'attaque ne part pas (SoldatsGardes) ; seule la cour peut etre plus petite."""
+        def faire(infos):
+            return construire_attaque(self.cfg, infos, pos, tour, kid, chateau, self.effets, self._chevaux(kid),
+                                      cheval_inconnu_ok=self.simulation, presets=self.presets, fiches_outils=self.fiches_outils,
+                                      unites=getattr(self, "unites", None), niveau_joueur=self.niveau_joueur,
+                                      cour=not self.cour_refusee and pos not in self.sans_cour, sans_bonus=pos in self.cases_sans_bonus)
+        listes = self.partage.soldats_a_garder(self.NOM_MODULE, kid, chateau[0], chateau[1]) if self.NOM_MODULE == "TOURS" else None
+        if not listes:
+            return faire(adi)
+        reste, garde = retirer_soldats(adi, listes)
+        entier = faire(adi)                                   # plus aucun soldat du tout : PlusDeSoldats, comme d'habitude
+        if not garde:
+            return entier
+        try:
+            cra, info = faire(reste)
+        except PlusDeSoldats:
+            cra = None
+        if cra is None or soldats_des_vagues(cra) < soldats_des_vagues(entier[0]):
+            raise SoldatsGardes("%d soldats gardes au %s pour la prochaine attaque de l'evenement : les tours n'utilisent que ceux en trop."
+                                % (garde, ROYAUMES.get(kid, kid)))
+        info["cour_gardee"] = info["cour"] < entier[1]["cour"]
+        return cra, info
 
     def _refus_du_bonus(self, pos, info):
         """Case par case, refus "trop de soldats" : ce commandant ne depasse plus les places SANS bonus. True : nouvel essai utile (jamais la
@@ -3633,6 +3708,9 @@ class ModuleTours:
         """Plus de soldats dans aucun royaume : secondes a attendre, sinon None. 26/12 : le module attend des soldats (recrutement,
         transferts, retours) ; avant, il s'arretait jusqu'au prochain lancement."""
         if not self._royaumes_avec_stock():
+            if any(self.sans_stock.get(k) == fin for k, fin in self.gardes_fin.items()):
+                self._attente_msg("soldats-gardes", "En attente : soldats gardes pour la prochaine attaque de l'evenement.", REDIRE_ROUTINE)
+                return self._attente_stock()
             if self._soldats_en_route():
                 t = self.horloge()
                 retour = min(v for v in self.libre_a.values() if v > t)

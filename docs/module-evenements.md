@@ -91,6 +91,12 @@ page : voir « Châteaux de départ » dans `docs/module-tours.md`. Les soldats 
   (`places_cour` : 20 × √(niveau + niveau légendaire) + 50 + 20 × niveau du camp + bonus d'équipement), le niveau du joueur lu au
   lancement (réponse `jaa` : gca.O.L + LL), puis suivi par les messages `gxp`. Si le jeu refuse la cour alors que les vagues sont
   déjà acceptées telles quelles (code 313), ce commandant part sans cour pour le reste du lancement.
+- **Soldats gardés** (31/12, nomades, samouraïs, corbeaux, Khan) : 8 min avant le retour d'un commandant de l'événement, les tours
+  laissent au château de départ les soldats de sa prochaine attaque, vagues et cour comprises (une attaque par commandant déjà rentré,
+  3 au plus). Elles continuent avec les soldats en trop ; leur cour peut être plus petite, jamais leurs vagues. Le besoin est celui de
+  la dernière attaque (+10 % tant que le maximum du commandant est cherché), gardé dans le fichier d'état ; avant la toute première
+  attaque, rien n'est gardé. Rien non plus si l'événement est fini, ou si l'attaque ne part pas 2 min après l'heure prévue.
+- Le journal dit pourquoi la cour n'est pas pleine : « 996 soldat(s) dans la cour (sur 2064 places : plus assez de soldats au chateau) ».
 - Soldats par vague : le maximum du jeu. Un camp de niveau 70 est un « combat légendaire » : les compétences de légende comptent
   (soldats en plus sur les flancs et au centre, outils en plus sur les flancs, vagues en plus), lues au lancement (demande `skl`).
   Le reste du bonus de chaque commandant (général, équipement d'événement…) n'est pas calculé : le bot l'apprend du jeu, qui
