@@ -331,6 +331,7 @@ button.rarete{font:inherit;color:inherit;text-align:left}button.rarete:focus-vis
 .recrue.on{border-color:var(--accent);background:var(--accentbg)}
 .recrue input[type=checkbox]{accent-color:var(--accent);margin:0}
 .recrue b{flex:1;font-weight:500}
+.recrue b small{display:block;font-weight:400;color:var(--muted)}
 .recrue img{width:40px;height:40px;object-fit:contain;flex:none;background:#fff;border-radius:calc(8px*var(--rk));padding:2px}
 .carte-be{display:grid;gap:16px}.carte-be>.aide{margin:0}   /* page Berimond : lignes espacees */
 /* camp fictif de Bérimond */
@@ -1170,7 +1171,7 @@ header{flex-wrap:wrap;gap:8px 12px;padding:12px 16px}header>div:first-child{flex
       <section class="page" id="page-recrutement">
         <div class="carte">
           <h2>Royaumes</h2>
-          <p class="aide">Toutes les heures, le bot remplit la caserne et l'atelier, une unité cochée après l'autre. S'il manque des matériaux, il passe à la suivante. Rien de coché : pas de recrutement, l'hôpital et la fête marchent quand même.</p>
+          <p class="aide">Toutes les heures, le bot remplit la caserne et les deux ateliers, une unité cochée après l'autre. S'il manque du bois, de la pierre ou des matériaux, il passe à la suivante. Rien de coché : pas de recrutement, l'hôpital et la fête marchent quand même.</p>
           <div class="royaumes" id="rc-royaumes"></div>
           <h3 class="sous-titre">Avant-postes du vert</h3>
           <p class="aide" id="rc-ap-aide"></p>
@@ -1261,7 +1262,7 @@ function choixCotes(valeur, choisir){
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
 const nomCheval = c => (CHEVAL.find(x => x[0] === c) || ["", "?"])[1].toLowerCase();
-const VERSION = "2026-12-31-hopital";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2026-12-31-ateliers";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
 const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null, berimond:null, iles:null};      // formulaires en cours
 const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false, berimond:false, iles:false};
@@ -1292,7 +1293,7 @@ function cmdListe(t){ return String(t||"").split(";").map(x=>x.trim()).filter(x=
 const TITRES = {accueil:["Tableau de bord","Lance le bot et suis ce qu'il fait"], compte:["Compte","Serveur, pseudo et mot de passe"], tours:["Tours","Attaque les tours les plus proches"],
   montee:["Tours lev max","Monte une tour au niveau voulu"], evenements:["Événements","Nomades, corbeaux de sang ou samouraïs"], khan:["Khan","Attaque le camp du Khan et défend ton château"],
   iles:["Îles","Attaque les forts et construit tes cargos"], berimond:["Bérimond","Construit ton camp et attaque les tours"], forteresses:["Forteresses","Attaque les forteresses les plus proches"], achats:["Achats","Dépense tes pièces en trop en engins"],
-  defense:["Défense","Met tes soldats à l'abri quand on t'attaque"], transferts:["Transferts","Partage les ressources entre tes royaumes"], recrutement:["Recrutement","Remplit la caserne et l'atelier"],
+  defense:["Défense","Met tes soldats à l'abri quand on t'attaque"], transferts:["Transferts","Partage les ressources entre tes royaumes"], recrutement:["Recrutement","Remplit la caserne et les ateliers"],
   materiaux:["Matériaux","Fabrique les matériaux des engins"], bilan:["Bilan","Ce que le bot a fait et rapporté"], journal:["Journal","Ce que fait le bot, en direct"], chateaux:["Mes châteaux","Soldats, ressources et armées en route"], roue:["Roue des richesses","Le bot tourne tes tickets et te montre tes gains"], "khan-direct":["Khan en direct","La défense de ton château, relue chaque minute"]};
 /* 26/12 : petite fenêtre : le menu tient sur une ligne qui défile ; la page ouverte y reste visible */
 function bordsMenu(){ const m = $("#menu"), reste = m.scrollWidth - m.clientWidth, g = m.scrollLeft > 4, d = m.scrollLeft < reste - 4;
@@ -3097,22 +3098,28 @@ function dessinerRecrutement(){
         onclick:() => { r.avant_postes = on ? r.avant_postes.filter(x => x !== n) : [...r.avant_postes, n].sort(); changer("recrutement"); }},
       el("div",{class:"drapeau"}, "AP" + n), el("div",{}, el("b",{}, "Avant-poste " + n), el("small",{}, a ? "(" + a.x + "," + a.y + ")" : absent ? "pas sur le compte" : "vert")), el("span",{class:"coche"}));
   }));
-  const grille = (k, cle, niveau) => {
-    const dispo = (serveur.recrutement || {})[cle] || [], liste = r.reglages[k][cle];
+  const grille = (k, cle, garder) => {
+    const dispo = ((serveur.recrutement || {})[cle] || []).filter(garder || (() => true)), liste = r.reglages[k][cle];
     return el("div",{class:"recrues"}, ...(dispo.length ? dispo.map(u => {
       const e = liste.find(x => x.type === u.type);
       const cb = el("input",{type:"checkbox", checked:!!e, onchange:ev => { r.reglages[k][cle] = ev.target.checked ? [...liste, {type:u.type, niveau_max:null}] : liste.filter(x => x.type !== u.type); changer("recrutement"); }});
-      return el("label",{class:"recrue" + (e ? " on" : "")}, cb, u.image ? el("img",{src:"/images/" + u.image, alt:"", loading:"lazy"}) : null, el("b",{}, u.nom));
+      return el("label",{class:"recrue" + (e ? " on" : "")}, cb, u.image ? el("img",{src:"/images/" + u.image, alt:"", loading:"lazy"}) : null,
+        el("b",{}, u.nom, u.bois != null ? el("small",{}, fmtN(u.bois) + " bois · " + fmtN(u.pierre) + " pierre") : null));
     }) : [el("p",{class:"aide"}, "Liste des unités introuvable (captures/items.json).")]));
   };
+  const atelier = (k, a, nom) => { const de = simple => u => u.atelier === a && (u.bois != null) === simple;
+    return el("div",{}, el("h3",{class:"sous-titre", style:"margin:0 0 8px"}, nom),
+      el("p",{class:"aide", style:"margin:0 0 6px"}, "Matériaux spéciaux"), grille(k, "engins", de(false)),
+      el("p",{class:"aide", style:"margin:12px 0 6px"}, "Bois et pierre (prix d'un engin, le bot en lance 80)"), grille(k, "engins", de(true))); };
   const ouvert = plis($("#rc-blocs")), choisis = k => ["soldats", "engins"].flatMap(cle => r.reglages[k][cle].map(x => (((serveur.recrutement || {})[cle] || []).find(u => u.type === x.type) || {}).nom).filter(Boolean));
   $("#rc-blocs").replaceChildren(...clesChoisies(r).map(k => { const noms = choisis(k);
     return el("details",{class:"bloc-royaume", style:"--c:" + (typeof k === "number" ? COULEURS[k] : COULEURS[0]), "data-k":k, open: ouvert(k)},
       el("summary",{}, typeof k === "number" ? drapeau(k) : null, nomRc(k), el("span",{class:"resume", title:noms.join(", "), style: noms.length ? "" : "color:var(--orange)"},
         noms.length ? noms.slice(0, 2).join(", ") + (noms.length > 2 ? " et " + pl(noms.length - 2, "autre") : "") : "rien de choisi")),
       el("div",{class:"corps"},
-        el("div",{}, el("h3",{class:"sous-titre", style:"margin:4px 0 8px"}, "Caserne"), grille(k, "soldats", true)),
-        el("div",{}, el("h3",{class:"sous-titre", style:"margin:0 0 8px"}, "Atelier"), grille(k, "engins", false)))); }));
+        el("div",{}, el("h3",{class:"sous-titre", style:"margin:4px 0 8px"}, "Caserne"), grille(k, "soldats")),
+        atelier(k, "siege", "Atelier de siège"), atelier(k, "defense", "Atelier de défense"),
+        el("p",{class:"aide", style:"margin:0"}, "Les deux ateliers partagent les mêmes places dans le jeu."))); }));
   dessinerFete(); dessinerHopital();
 }
 // 30/12 : hôpital (soins payés en pièces ; blessés à rubis laissés ou supprimés)

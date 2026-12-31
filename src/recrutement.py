@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-recrutement.py : module RECRUTEMENT - remplit les files de la caserne (soldats) et de l'atelier de siege (engins).
+recrutement.py : module RECRUTEMENT - remplit les files de la caserne (soldats) et des ateliers de siege et de defense (engins).
 
 Regles (demande du 13/11) :
   - dans le chateau principal de chaque royaume choisi, le bot remplit tous les emplacements libres de la caserne avec les
@@ -18,6 +18,10 @@ Regles (demande du 13/11) :
   - 30/12 : le type qui attend depuis le plus longtemps passe le premier, et cet ordre est garde apres un arret (ordre.py) ;
   - les composants sont communs a tout le compte : un emplacement par chateau, dans l'ordre vert, glacier, sables, feu (puis les
     avant-postes), et on recommence au vert tant qu'il y a du stock et de la place ;
+  - 31/12 : l'atelier de defense et les engins en bois et en pierre. Le jeu n'a qu'UNE file d'engins par chateau, commune aux deux ateliers
+    (UnitProductionConst.TOOLS_LIST, LID 1 dans les deux cas) : les engins choisis des deux ateliers y passent a tour de role. Bois et
+    pierre : ceux du chateau (grc), verifies pour 80 engins comme les composants ; reduction de cout propre a chaque atelier .
+    Un engin impossible dans un chateau (pas d'atelier, niveau trop bas, pas debloque) est laisse de cote ; soldats et autres engins continuent ;
   - 30/12 : a chaque passage il soigne aussi les blesses (voir "Hopital" plus bas) ;
   - une fois la caserne remplie, il demande toujours l'aide de l'alliance (pas pour l'atelier : l'aide n'existe que pour les
     soldats).
@@ -70,9 +74,11 @@ from tours import ArretModule, AVANT_POSTES, ROYAUMES, avant_postes, duree, note
 
 T = tours.T
 RUBRIQUE = "recrutement"
-CASERNE, ATELIER = 0, 1
-NOMS_LIEUX = {CASERNE: "caserne", ATELIER: "atelier de siege"}
-BATIMENT_ITEMS = {CASERNE: "Barracks", ATELIER: "Workshop"}
+CASERNE, ATELIER = 0, 1                    # numeros des files (LID) ; ATELIER : celle des engins, commune aux deux ateliers
+DEFENSE = "defense"                        # 31/12 : le batiment « atelier de defense » (pas une file a lui)
+NOMS_LIEUX = {CASERNE: "caserne", ATELIER: "ateliers"}
+NOMS_BATIMENTS = {CASERNE: "caserne", ATELIER: "atelier de siege", DEFENSE: "atelier de defense"}
+BATIMENT_ITEMS = {CASERNE: "Barracks", ATELIER: "Workshop", DEFENSE: "Dworkshop"}
 CLES = {CASERNE: "soldats", ATELIER: "engins"}
 PLACES_ATELIER = 80                        # engins par emplacement (UnitProductionConst.TOOLS_LIMIT du jeu)
 EFFET_PLACES = 127                         # type d'effet "soldats en plus par emplacement" (abonnement)
@@ -113,7 +119,15 @@ NOMS = {"MeadRanger": "Valkyrie pisteuse", "MeadShieldMaiden": "Vierge au boucli
         "MeadMace": "Protecteur du nord", "RelicShortBow": "Guerrier a arc court relique", "RelicAxe": "Guerrier a hache relique",
         "SceatFameShield": "Tour de gloire", "SceatAttWallMelee": "Canon lance-grappin", "SceatAttMoatAttRange": "Hwacha",
         "SceatAttWallAttRange": "Mortier de siege", "SceatSuppAttWaves": "Chariot de guerre",
-        "SceatSuppAttPowerYard": "Lance-flammes d'assaut"}
+        "SceatSuppAttPowerYard": "Lance-flammes d'assaut", "SceatAttGateDefRange": "Belier fortifie", "SceatSuppKillMeleeDef": "Bombe a fragmentation",
+        "SceatSuppKillRangedDef": "Ribaudequin", "SceatSuppAttAttackPower": "Canon a main",
+        "Ram": "Belier", "Ladder": "Echelle de siege", "Shields": "Mantelet", "Bundles": "Fagot de bois",
+        "SceatDefGateRange": "Bombe foudroyante", "SceatDefWallMoat": "Trebuchet", "SceatDefWallRange": "Canon de campagne",
+        "SceatDefMeleeMoat": "Mine marine", "SceatDefWallMelee": "Planche a pointes", "SceatSuppDefKillAttackers": "Piege de lances",
+        "SceatSuppDefDefensePowerYard": "Piege de feu", "SceatSuppDefWallAmount": "Palissade en bois",
+        "SceatSuppDefKillMeleeAttackers": "Chaudron mobile", "SceatSuppDefKillRangedAttackers": "Fleches explosives",
+        "Oilsmelter": "Rochers", "Gatehardening": "Porte du chateau renforcee", "Brazier": "Fleches enflammees", "Stakes": "Pieux affutes",
+        "Dollmelee": "Soldats de melee factices", "Dollrange": "Soldats a distance factices"}
 
 
 def nom_type(t):
@@ -153,7 +167,7 @@ def charger_catalogue(fichier=None):
             continue
         if u.get("name") == BATIMENT_ITEMS[CASERNE] and u.get("role") in ("melee", "ranged"):
             lieu = CASERNE
-        elif u.get("name") == BATIMENT_ITEMS[ATELIER]:
+        elif u.get("name") in (BATIMENT_ITEMS[ATELIER], BATIMENT_ITEMS[DEFENSE]):
             lieu = ATELIER
         else:
             continue
@@ -170,7 +184,8 @@ def charger_catalogue(fichier=None):
 
 def charger_regles(fichier=None):
     """23/12 : items.json -> de quoi tout verifier avant de lancer : "couts" {wodID: {monnaie: quantite}}, "piles" {caserne: soldats
-    par emplacement}, "objets" {objet du chantier: (places en plus, % de reduction sur les engins)}, "abonnement" {type: places}."""
+    par emplacement}, "objets" {objet du chantier: (places en plus, % de reduction sur les engins d'attaque, de defense)}, "abonnement"
+    {type: places}, "defense" {wodID des engins de l'atelier de defense}."""
     with open(fichier or tours.FICHIER_ITEMS, encoding="utf-8") as f:
         d = json.load(f)
 
@@ -191,7 +206,7 @@ def charger_regles(fichier=None):
              if b.get("name") == BATIMENT_ITEMS[CASERNE] and entier(b.get("stackSize"))}
     objets = {}
     for o in d.get("constructionItems") or []:
-        bonus = entier(o.get("stackSize")), entier(o.get("offensiveToolsCostsReduction"))
+        bonus = entier(o.get("stackSize")), entier(o.get("offensiveToolsCostsReduction")), entier(o.get("defensiveToolsCostsReduction"))
         if any(bonus):
             objets[entier(o.get("constructionItemID"))] = bonus
     effets = {str(e.get("effectID")) for e in d.get("effects") or [] if entier(e.get("effectTypeID")) == EFFET_PLACES}
@@ -202,7 +217,8 @@ def charger_regles(fichier=None):
             if num.strip() in effets and not b.get("requiredSubscribers"):
                 typ = entier(b.get("subscriptionTypeID"))
                 abonnement[typ] = abonnement.get(typ, 0) + entier(val)
-    return {"couts": couts, "piles": piles, "objets": objets, "abonnement": abonnement}
+    return {"couts": couts, "piles": piles, "objets": objets, "abonnement": abonnement,
+            "defense": {int(u["wodID"]) for u in d["units"] if u.get("name") == BATIMENT_ITEMS[DEFENSE] and entier(u.get("wodID"))}}
 
 
 def charger_soins(fichier=None):
@@ -255,14 +271,14 @@ def hopital_cfg(cfg):
 
 
 def bonus_objets(chateau, objets):
-    """Reponse jaa -> (soldats en plus par emplacement, % de reduction sur les engins) des objets du chantier poses."""
-    places = reduction = 0
+    """Reponse jaa -> (soldats en plus par emplacement, % de reduction sur les engins d'attaque, de defense) des objets du chantier poses."""
+    places = reduction = defense = 0
     for b in (chateau.get("gca") or {}).get("CI") or []:
         for o in (b.get("CIL") if isinstance(b, dict) else None) or []:
             if isinstance(o, dict) and (not isinstance(o.get("RS"), (int, float)) or o["RS"] > PASSE_MAX):   # pas sur le point d'expirer
-                p, r = objets.get(o.get("CID"), (0, 0))
-                places, reduction = places + p, reduction + r
-    return places, reduction
+                p, r, d = objets.get(o.get("CID"), (0, 0, 0))
+                places, reduction, defense = places + p, reduction + r, defense + d
+    return places, reduction, defense
 
 
 def prix_engin(base, reduction):
@@ -444,7 +460,7 @@ def resume_config(cfg):
         if r.get("soldats"):
             morceaux.append("caserne : " + _texte_liste(r["soldats"]))
         if r.get("engins"):
-            morceaux.append("atelier de siege : " + _texte_liste(r["engins"]))
+            morceaux.append("ateliers : " + _texte_liste(r["engins"]))
         lignes.append("%s - %s" % (nom_monde(k) + " (chateau principal)" if isinstance(k, int) else nom_lieu(k), " ; ".join(morceaux)))
     lignes.append("plus haut niveau debloque, emplacements remplis au maximum, aide de l'alliance demandee a chaque fois" if lignes
                   else "aucun recrutement (aucun chateau coche)")
@@ -506,6 +522,7 @@ class ModuleRecrutement:
         self.refus = {}                         # (chateau, lieu) -> pas de nouvel essai avant
         self.mauvais = set()                    # (chateau, wodID) refuses par le jeu (batiment ou niveau absent)
         self.bloques = {}                       # wodID -> stock au refus "pas assez de composants" : attend que ce stock monte
+        self.ecartes = set()                    # 31/12 : (chateau, atelier ou type d'engin) impossible ici pour l'instant : saute, le reste continue
         self.exclus = {}                        # royaume -> raison (erreur de reglage : rien n'y est recrute)
         self.verifie = False
         self.passe = None                       # passage en cours : {"debut", "lus", "ateliers", "plan"}
@@ -594,7 +611,14 @@ class ModuleRecrutement:
     def _prix(self, lieu, wid, etat):
         """Cout d'une unite dans ce chateau. Soldats : cout de base (les reductions du joueur ne peuvent que le baisser)."""
         base = self.regles["couts"].get(wid)
-        return base if not base or lieu == CASERNE else prix_engin(base, etat["reduction"])
+        if not base or lieu == CASERNE:
+            return base
+        return prix_engin(base, etat.get("reduction_defense", 0) if wid in self.regles.get("defense", ()) else etat["reduction"])
+
+    def _batiment(self, lieu, typ):
+        """Batiment qui fabrique ce type : la caserne, l'atelier de siege ou celui de defense."""
+        defense = self.regles.get("defense", ())
+        return DEFENSE if lieu == ATELIER and any(w in defense for _, w in self.catalogue[lieu].get(typ) or []) else lieu
 
     def _manque(self, wid, prix, n, stock):
         """{monnaie: (stock ou None, il en faut)} : ce qui manque pour lancer n unites ; vide = tout y est."""
@@ -614,8 +638,9 @@ class ModuleRecrutement:
             connus = {self.connu[(cid, entree["type"])]} if (cid, entree["type"]) in self.connu else None
         if connus is None:
             return None
-        bat = self.niveau_bat.get((cid, lieu))
+        bat = self.niveau_bat.get((cid, self._batiment(lieu, entree["type"])))
         return [(n, w) for n, w in niveaux if w in connus and (cid, w) not in self.mauvais and self.regles["couts"].get(w)
+                and not (lieu == ATELIER and self.regles["couts"][w].get("C2"))              # jamais d'engin paye en rubis
                 and (bat is None or self.requis.get(w, 0) <= bat)]
 
     def _noms(self, kid, lieu):
@@ -626,6 +651,8 @@ class ModuleRecrutement:
         -> ((rang, niveau, wodID, prix) ou None, [(type, wodID, prix, manque)] de ceux qui attendent)."""
         cid, liste, attend = self.chateaux[kid]["id"], reglage(self.cfg, kid).get(CLES[lieu]) or [], []
         for rang in ordre.rangs(cle_ordre(cid, lieu), self._noms(kid, lieu)):
+            if (cid, self._batiment(lieu, liste[rang]["type"])) in self.ecartes or (cid, liste[rang]["type"]) in self.ecartes:
+                continue                                    # deja dit dans le journal (_batiments_ok)
             cands = self.candidats(cid, lieu, liste[rang])
             if not cands:
                 attend.append((liste[rang]["type"], None, None, None))
@@ -670,13 +697,10 @@ class ModuleRecrutement:
             c = self.chateaux.get(kid)
             if c is None or c["id"] not in self.jeu.debloques:
                 continue
-            for lieu in (CASERNE, ATELIER):
-                manquants = [nom_type(e["type"]) for e in reglage(self.cfg, kid).get(CLES[lieu]) or []
-                             if not self.candidats(c["id"], lieu, e)]
-                if manquants:
-                    self._exclure(kid, "%s pas debloque%s dans ce chateau (%s)" % (", ".join(manquants), "s" if len(manquants) > 1 else "",
-                                                                             NOMS_LIEUX[lieu]))
-                    break
+            manquants = [nom_type(e["type"]) for e in reglage(self.cfg, kid).get(CLES[CASERNE]) or [] if not self.candidats(c["id"], CASERNE, e)]
+            if manquants:
+                self._exclure(kid, "%s pas debloque%s dans ce chateau (%s)" % (", ".join(manquants), "s" if len(manquants) > 1 else "",
+                                                                         NOMS_LIEUX[CASERNE]))
 
     def _reprise_possible(self):
         """Un engin qui attendait des composants peut-il partir ? (stock suivi au fil des messages, rien n'est demande)"""
@@ -840,12 +864,12 @@ class ModuleRecrutement:
         self.ouvert = (kid, getattr(self.jeu, "nb_jca", None))
         presents = [b for b in d["gca"].get("BD") or [] if isinstance(b, list) and len(b) > 6]
         actifs = [b[0] for b in presents if b[6] not in PAS_FONCTIONNEL]
-        plus, reduction = bonus_objets(d, self.regles["objets"])
+        plus, reduction, reduction_defense = bonus_objets(d, self.regles["objets"])
         t = self.horloge()
         abonnement = sum(self.regles["abonnement"].get(typ, 0) for typ, fin in (self.jeu.abonnements or {}).items() if fin > t + PASSE_MAX)
         base = max((self.regles["piles"].get(w, 0) for w in actifs), default=0)
         grc = d.get("grc") if isinstance(d.get("grc"), dict) else {}
-        return {"presents": {b[0] for b in presents}, "actifs": actifs, "reduction": reduction, "ressources": grc,
+        return {"presents": {b[0] for b in presents}, "actifs": actifs, "reduction": reduction, "reduction_defense": reduction_defense, "ressources": grc,
                 "places": {CASERNE: base + plus + abonnement if base else 0, ATELIER: PLACES_ATELIER},
                 "file": {lieu: lire_file(d.get("spl%d" % lieu)) for lieu in (CASERNE, ATELIER)},
                 "blesses": lire_blesses(d.get("gui")), "soins": lire_soins(d.get("spl%d" % HOPITAL))}
@@ -868,9 +892,14 @@ class ModuleRecrutement:
             await self._hopital(kid, c, etat)
 
     def _batiments_ok(self, kid, c, etat, lieux):
-        """Lieux utilisables maintenant. Batiment absent, ou niveau trop bas pour les types choisis : erreur de reglage."""
+        """Lieux utilisables maintenant. Caserne absente ou de niveau trop bas pour les types choisis : erreur de reglage. Ateliers
+        (31/12) : seuls les engins impossibles dans ce chateau sont laisses de cote, les autres et les soldats continuent."""
         prets = []
         for lieu in lieux:
+            if lieu == ATELIER:
+                if self._ateliers_ok(kid, c, etat):
+                    prets.append(lieu)
+                continue
             siens = {w: n for w, (l, n) in self.batiments.items() if l == lieu}
             if siens and not any(w in siens for w in etat["presents"]) or etat["file"][lieu] is None:
                 self._exclure(kid, "pas de %s dans ce chateau" % NOMS_LIEUX[lieu])
@@ -890,6 +919,43 @@ class ModuleRecrutement:
                     return []
             prets.append(lieu)
         return prets
+
+    def _ateliers_ok(self, kid, c, etat):
+        """31/12 : verifie a chaque passage les deux ateliers et chaque engin choisi. -> True si au moins un engin est possible ici."""
+        cid, choisis, raisons = c["id"], {}, []
+        for e in reglage(self.cfg, kid)[CLES[ATELIER]]:
+            choisis.setdefault(self._batiment(ATELIER, e["type"]), []).append(e["type"])
+        self.ecartes = {x for x in self.ecartes if x[0] != cid}
+        possible = False
+        for bat, types in choisis.items():
+            siens = {w: n for w, (l, n) in self.batiments.items() if l == bat}
+            niveau = max((siens[w] for w in etat["actifs"] if w in siens), default=None)
+            self.niveau_bat[(cid, bat)] = niveau
+            raison = None
+            if siens and not any(w in siens for w in etat["presents"]):
+                raison = "pas d'%s dans ce chateau" % NOMS_BATIMENTS[bat]
+            elif siens and niveau is None or etat["file"][ATELIER] is None or not etat["places"][ATELIER]:
+                raison = "%s en travaux ou pas lu" % NOMS_BATIMENTS[bat]
+            if raison:
+                self.ecartes.add((cid, bat))
+                raisons.append("%s (%s)" % (", ".join(nom_type(t) for t in types), raison))
+                continue
+            for typ in types:
+                demandes = [self.requis[w] for _, w in self.catalogue[ATELIER].get(typ) or [] if w in self.requis]
+                if niveau is not None and demandes and min(demandes) > niveau:
+                    raison = "%s niveau %d demande, niveau %d ici" % (NOMS_BATIMENTS[bat], min(demandes), niveau)
+                elif self.candidats(cid, ATELIER, {"type": typ}) == []:
+                    raison = "pas debloque ici"
+                else:
+                    possible = True
+                    continue
+                self.ecartes.add((cid, typ))
+                raisons.append("%s (%s)" % (nom_type(typ), raison))
+        if raisons:
+            self._dire_une_fois((kid, ATELIER, "ecartes"), "   %s, engins laisses de cote : %s. Le reste continue." % (nom_lieu(kid, c), " ; ".join(raisons)))
+        else:
+            self.dits.pop((kid, ATELIER, "ecartes"), None)
+        return possible
 
     async def _caserne(self, kid, c, etat):
         """Tous les emplacements libres de la caserne, a tour de role entre les types choisis, puis l'aide de l'alliance."""
@@ -999,6 +1065,8 @@ class ModuleRecrutement:
         etat["file"][lieu] = file
         if isinstance(d.get("grc"), dict):
             etat["ressources"] = d["grc"]
+        else:                                               # pas donne : calcule, jamais de stock trop haut
+            etat["ressources"] = {k: v - prix.get(k, 0) * n if isinstance(v, (int, float)) else v for k, v in etat["ressources"].items()}
         suivis = [k for k in prix if k not in CHATEAU + ("C1", "C2") and prix[k] > 0]
         if any(stock(k) == avant[k] for k in suivis):
             await self.jeu.attendre("sce", 3)               # le jeu envoie le nouveau stock juste apres

@@ -444,6 +444,18 @@ achetée (seulement celles payées en nourriture ; par défaut +800 %, 6 h, 150 
 - La fête passe dans le module Recrutement (il faut le cocher), à son heure, même si le recrutement des châteaux n'a lieu
   que toutes les heures.
 
+## Ateliers de siège et de défense (31/12)
+
+Page Recrutement, dans chaque château : « Atelier de siège » et « Atelier de défense », chacun avec ses engins en matériaux spéciaux et
+ses engins en bois et pierre. Ceux payés en rubis ne sont pas proposés, et le bot les refuse même écrits à la main dans le réglage.
+- Le jeu n'a **qu'une file d'engins par château**, commune aux deux ateliers (`LID` 1) : les engins cochés y passent chacun leur tour.
+- Avant chaque lancement (80 engins) : atelier présent, pas en travaux, assez haut, engin débloqué, place libre, et assez de bois et de
+  pierre **dans ce château**, ou assez de matériaux spéciaux. Sinon rien n'est demandé au jeu, et l'engin coché suivant est essayé.
+- Les réductions de coût des objets de chantier sont propres à chaque atelier (attaque ou défense).
+- Un engin impossible dans un château est laissé de côté, les soldats et les autres engins continuent. Console :
+  `vert, engins laisses de cote : Trebuchet (pas d'atelier de defense dans ce chateau). Le reste continue.`
+- File commune et prix lus dans le code du jeu, engins de siège vus sur une capture ; défense et bois/pierre **à observer sur le vrai jeu**.
+
 ## Hôpital (30/12)
 
 Page Recrutement, carte « Hôpital ». « Soigner les blessés » est coché par défaut, « Supprimer les blessés à rubis » ne l'est pas.

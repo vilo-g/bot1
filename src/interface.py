@@ -63,7 +63,7 @@ NOMS_UNITES = {215: "Vierge à bouclier", 2069: "Guerrier à arc court relique",
                556: "Tireur de la dure écaille", 523: "Archer ailé de verre", 484: "Pisteuse esseulée", 277: "Loup féroce"}     # noms avec accents pour la page
 # 31/12 : les autres soldats, nom du jeu (src/unites.json)
 NOMS_UNITES = {**{w: u[0] for w, u in chateaux_direct.lire_unites().items() if w in tours.IDS_UNITES_TOURS}, 299: "Valkyrie pisteuse de Pâques", **NOMS_UNITES}
-VERSION = "2026-12-31-hopital"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
+VERSION = "2026-12-31-ateliers"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
 ETAT_PERIME = 30            # secondes : sans nouvelle du bot depuis plus longtemps, on le considere arrete
 JOURNAUX = {"bot": lambda: bot.FICHIER_CONSOLE, "tours": lambda: tours.FICHIER_JOURNAL,
             "forteresses": lambda: forteresses.FICHIER_JOURNAL}
@@ -1191,7 +1191,17 @@ NOMS_RECRUTEMENT = {"MeadRanger": "Valkyrie pisteuse", "MeadShieldMaiden": "Vier
                     "MeadMace": "Protecteur du nord", "RelicShortBow": "Guerrier à arc court relique",
                     "RelicAxe": "Guerrier à hache relique", "SceatFameShield": "Tour de gloire", "SceatAttWallMelee": "Canon lance-grappin",
                     "SceatAttMoatAttRange": "Hwacha", "SceatAttWallAttRange": "Mortier de siège",
-                    "SceatSuppAttWaves": "Chariot de guerre", "SceatSuppAttPowerYard": "Lance-flammes d'assaut"}
+                    "SceatSuppAttWaves": "Chariot de guerre", "SceatSuppAttPowerYard": "Lance-flammes d'assaut",
+                    # 31/12 : le reste de l'atelier de siège, puis l'atelier de défense (jamais ceux payés en rubis)
+                    "SceatAttGateDefRange": "Bélier fortifié", "SceatSuppKillMeleeDef": "Bombe à fragmentation",
+                    "SceatSuppKillRangedDef": "Ribaudequin", "SceatSuppAttAttackPower": "Canon à main",
+                    "Ladder": "Échelle de siège", "Ram": "Bélier", "Shields": "Mantelet", "Bundles": "Fagot de bois",
+                    "SceatDefWallMoat": "Trébuchet", "SceatDefWallRange": "Canon de campagne", "SceatDefWallMelee": "Planche à pointes",
+                    "SceatDefGateRange": "Bombe foudroyante", "SceatDefMeleeMoat": "Mine marine", "SceatSuppDefWallAmount": "Palissade en bois",
+                    "SceatSuppDefKillAttackers": "Piège de lances", "SceatSuppDefDefensePowerYard": "Piège de feu",
+                    "SceatSuppDefKillMeleeAttackers": "Chaudron mobile", "SceatSuppDefKillRangedAttackers": "Flèches explosives",
+                    "Oilsmelter": "Rochers", "Gatehardening": "Porte du château renforcée", "Brazier": "Flèches enflammées",
+                    "Stakes": "Pieux affûtés", "Dollmelee": "Soldats de mêlée factices", "Dollrange": "Soldats à distance factices"}
 _catalogue = []
 
 
@@ -1199,15 +1209,22 @@ def catalogue_recrutement():
     """Types proposes dans la page Recrutement : {"soldats": [{"type","nom","niveaux"}], "engins": [...]}."""
     if not _catalogue:
         try:
-            _catalogue.append(recrutement.charger_catalogue())
+            _catalogue.append((recrutement.charger_catalogue(), recrutement.charger_regles()))
         except (OSError, ValueError, KeyError):
             return {"soldats": [], "engins": []}
-    cat = _catalogue[0]
+    cat, regles = _catalogue[0]
     res = {}
     for cle, lieu in (("soldats", recrutement.CASERNE), ("engins", recrutement.ATELIER)):
         res[cle] = [{"type": t, "nom": NOMS_RECRUTEMENT[t], "niveaux": sorted({n for n, _ in cat[lieu][t]}),
                      "image": ("recrutement/%s.png" % t) if os.path.isfile(os.path.join(DOSSIER_IMAGES, "recrutement", t + ".png"))
-                     else None} for t in NOMS_RECRUTEMENT if t in cat[lieu]]
+                     else _image("vignettes", min(w for _, w in cat[lieu][t]))} for t in NOMS_RECRUTEMENT if t in cat[lieu]]
+    for e in res["engins"]:                           # 31/12 : son atelier, et son prix en bois et en pierre (None : matériaux spéciaux)
+        ids = [w for _, w in cat[recrutement.ATELIER][e["type"]]]
+        cout = next((regles["couts"][w] for w in ids if regles["couts"].get(w)), {})      # un niveau pas encore vendu n'a pas de prix
+        e["atelier"] = "defense" if ids[0] in regles["defense"] else "siege"
+        e["bois"], e["pierre"] = (cout.get("W", 0), cout.get("S", 0)) if cout and set(cout) <= {"W", "S"} else (None, None)
+        if e["image"] and e["image"].startswith("images/"):
+            e["image"] = e["image"][len("images/"):]
     return res
 
 
