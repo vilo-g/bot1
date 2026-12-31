@@ -172,7 +172,7 @@ bonus du commandant).
   Sur le compte de test : 277 (vitesse 100), puis 34/35 (50), puis 216/215 (34). Seulement le nombre de vagues choisi
   (question 5), les autres partent vides. Jamais d'échelles. Console : `soldat 277+216`, `2 vague(s) remplie(s) sur 4`.
 - **Case par case** (26/12, interface seulement) : comme pour les tours, voir `docs/module-tours.md`. Soldats en plus (27/12) : Loup
-  féroce (277, vitesse 100), Tueur de démons (753) et Assassin (754, vitesse 70).
+  féroce (277, vitesse 100). Tueur de démons (753) et Assassin (754) : enlevés de la liste le 31/12, demande du joueur.
 - **Présélections (P)** : comme pour les tours. Une vague dont la présélection n'a aucun soldat disponible est remplacée par le
   soldat le plus rapide sur les mêmes côtés que la présélection (sans échelles ni outils).
 - Plus aucun soldat offensif dans un château : le royaume est mis de côté 5 min ; arrêt si c'est le cas de tous.

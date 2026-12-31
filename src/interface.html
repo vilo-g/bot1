@@ -3796,7 +3796,7 @@ function partageChx(l){                    // « 2,03 M attaque, 302 k défense 
   const a = compteUnites(l, "sa"), d = compteUnites(l, "sd"); return [a ? courtN(a) + " attaque" : "", d ? courtN(d) + " défense" : ""].filter(Boolean).map(x => el("span",{}, x)); }
 function uniteChx(w, n){
   const u = chx.d.unites[w] || ["Unité " + w, 0, "sa", 0], nom = u[0] + (u[3] ? " (niveau " + u[3] + ")" : "");
-  return el("div",{class:"chx-unite", title:nom + " : " + fmtN(n)}, u[1] ? el("img",{src:"images/vignettes/" + u[1] + ".webp?2", alt:"", loading:"lazy"}) : null,
+  return el("div",{class:"chx-unite", title:nom + " : " + fmtN(n)}, u[1] ? el("img",{src:"images/vignettes/" + u[1] + ".webp?3", alt:"", loading:"lazy"}) : null,
     el("div",{}, el("small",{}, nom), el("b",{}, fmtN(n))));
 }
 function detailChx(c){
@@ -3920,7 +3920,7 @@ const DESSINS_ROUE = {
 const CASES_ROUE = [["Gros lots", 0], ["Engins de boost", 65], ["Tickets de richesse", 141.500], ["Équipement relique", 218.500], ["Unités d'élite", 295]];   // place sur l'image de la roue, en degrés
 const pcTxt = v => (v >= 1 ? v.toFixed(1) : v.toFixed(2)).replace(".", ",").replace(/,0+$/, "") + " %";
 function imageLot(x){
-  const im = el("span",{class:"im", "aria-hidden":"true"}, x.image ? el("img",{src:typeof x.image === "number" ? "images/vignettes/" + x.image + ".webp?2" : "images/roue/" + x.image + ".webp", alt:"", loading:"lazy"}) : null);
+  const im = el("span",{class:"im", "aria-hidden":"true"}, x.image ? el("img",{src:typeof x.image === "number" ? "images/vignettes/" + x.image + ".webp?3" : "images/roue/" + x.image + ".webp", alt:"", loading:"lazy"}) : null);
   if(!x.image) im.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.600" stroke-linejoin="round" stroke-linecap="round">' + (DESSINS_ROUE[x.genre] || DESSINS_ROUE.jeton) + "</svg>";
   return im; }
 function lotRoue(x){

@@ -108,8 +108,7 @@ UNITES_TOURS = (
     (35, "Lanceur de kunai renegat", "distance", 50, 148),
     (10, "Horreur mortelle veteran", "distance", 30, 175),
     (9, "Horreur demoniaque veteran", "corps a corps", 30, 200),
-    # 31/12, demande du joueur : les autres soldats d'attaque qu'un joueur peut avoir (evenements, ensembles, caserne). A l'hydromel d'abord,
-    # puis au pain. Laisses de cote : les soldats faibles de la caserne et des royaumes, ceux des ennemis, de Berimond et du Desert de Jade.
+    # 31/12 : 18 soldats choisis par le joueur (les autres soldats d'attaque du jeu : refuses, ne pas les reproposer)
     (494, "Guerrier de Noel", "corps a corps", 34, 390),
     (495, "Archer de Noel", "distance", 34, 372),
     (498, "Guerrier festif", "corps a corps", 34, 390),
@@ -124,62 +123,15 @@ UNITES_TOURS = (
     (299, "Valkyrie pisteuse de Paques", "distance", 34, 372),
     (477, "Protecteur de canne en sucre", "corps a corps", 34, 325),
     (478, "Sniper en pain d'epices", "distance", 34, 310),
-    (960, "Guerrier des bois", "corps a corps", 30, 220),
-    (961, "Chasseuse des bois", "distance", 30, 195),
-    (962, "Abordeur renegat", "corps a corps", 30, 220),
-    (963, "Eventreur des mers renegat", "distance", 30, 195),
-    (78, "Ogre des cavernes renegat", "corps a corps", 25, 216),
-    (79, "Traque-pierre renegat", "distance", 25, 200),
-    (409, "Horreur demoniaque veteran etoilee", "corps a corps", 30, 200),
-    (410, "Horreur mortelle veteran etoilee", "distance", 30, 175),
     (714, "Horreur demoniaque", "corps a corps", 28, 185),
     (715, "Horreur mortelle", "distance", 28, 162),
-    (58, "Chevalier etoile", "corps a corps", 28, 185),
-    (59, "Arbaletrier etoile", "distance", 28, 162),
-    (132, "Guerrier gnomade", "corps a corps", 28, 185),
-    (133, "Archer gnomade", "distance", 28, 162),
-    (51, "Chasseresse d'os d'elite", "corps a corps", 28, 185),
-    (52, "Maitre archer de gel", "distance", 28, 162),
-    (118, "Casseur d'os", "corps a corps", 28, 185),
-    (117, "Sorciere du feu", "distance", 28, 162),
-    (40, "Guerrier squelette", "corps a corps", 28, 185),
-    (41, "Archer leger squelette", "distance", 28, 162),
-    (781, "Maitre epeiste", "corps a corps", 28, 185),
-    (782, "Archer expert", "distance", 28, 162),
     (725, "Garde du Khan", "corps a corps", 28, 175),
-    (766, "Pyromane veteran", "corps a corps", 32, 160),
-    (765, "Maraudeur veteran", "corps a corps", 32, 165),
-    (2019, "Epeiste a deux mains veteran", "corps a corps", 28, 161),
-    (2059, "Arbaletrier lourd veteran", "distance", 28, 152),
-    (34, "Guerrier sai renegat", "corps a corps", 50, 160),
-    (768, "Ecrase-pierre renegat", "distance", 50, 135),
-    (767, "Guerrier dent-de-requin renegat", "corps a corps", 50, 146),
     (5, "Sabreur veteran", "corps a corps", 28, 149),
-    (22, "Berserker", "corps a corps", 30, 149),
-    (23, "Lanciere", "distance", 30, 138),
-    (726, "Sabreur", "corps a corps", 28, 139),
-    (727, "Frondeur", "distance", 28, 130),
-    (655, "Chevalier errant", "corps a corps", 28, 146),
-    (656, "Arbaletrier errant", "distance", 28, 135),
-    (42, "Boucher de citrouilles", "corps a corps", 30, 145),
-    (43, "Chasseur de corbeaux", "distance", 30, 135),
-    (48, "Chasseresse d'os", "corps a corps", 32, 145),
-    (50, "Archer de gel", "distance", 32, 135),
-    (20, "Chevalier imperial", "corps a corps", 28, 143),
-    (21, "Tireur d'elite imperial", "distance", 28, 132),
-    (18, "Garde imperial", "corps a corps", 28, 135),
-    (19, "Archer leger imperial", "distance", 28, 124),
-    (75, "Chevalier de la garde d'elite", "corps a corps", 28, 140),
-    (76, "Arbaletrier de la garde d'elite", "distance", 28, 129),
-    (672, "Chevalier de la garde royale", "corps a corps", 28, 132),
-    (664, "Arbaletrier de la garde royale", "distance", 28, 121),
 )
 IDS_UNITES_TOURS = tuple(u[0] for u in UNITES_TOURS)
 # Soldats rapides (27/12) : proposes seulement aux forteresses, en case par case (le remplissage automatique les prend deja tout seul)
 UNITES_RAPIDES = (
     (277, "Loup feroce", "corps a corps", 100, 97),
-    (753, "Tueur de demons", "corps a corps", 70, 178),
-    (754, "Assassin", "distance", 70, 152),
 )
 IDS_UNITES_FORTERESSES = tuple(u[0] for u in UNITES_RAPIDES) + IDS_UNITES_TOURS
 # Soldats a niveaux (demande du 17/11) : numeros de chaque niveau dans items.json (champ type), du PLUS HAUT au plus bas. Choisir
@@ -194,12 +146,9 @@ NIVEAUX_UNITES = {
     556: (507,) + tuple(range(556, 545, -1)),                              # ScaleShardMarksman : niveau 11, 10 ... 0
     534: tuple(range(534, 523, -1)),                                       # FlameBreathBerserker : niveau 10 ... 0
     523: tuple(range(523, 512, -1)),                                       # GlassWingArcher : niveau 10 ... 0
-    2019: tuple(range(2019, 2009, -1)) + (309,),                           # Elitetwohandedsword : niveau 10 ... 0 (31/12)
-    2059: tuple(range(2059, 2049, -1)) + (312,),                           # Eliteheavycrossbowman : niveau 10 ... 0 (31/12)
 }
 # Meme soldat (meme nom dans le jeu) sous plusieurs numeros, sans niveau : du plus fort au plus faible, utilises de la meme facon.
-VERSIONS_UNITES = {483: (483, 502, 472), 484: (484, 503, 473), 277: (277, 49),
-                   960: (960, 83), 961: (961, 84), 962: (962, 706, 705, 759), 963: (963, 708, 707, 760)}
+VERSIONS_UNITES = {483: (483, 502, 472), 484: (484, 503, 473), 277: (277, 49)}
 NB_SOLDATS_MAX = 4              # unites choisies au plus par royaume (2 au plus par flanc dans une vague, cases du jeu)
 ID_ECHELLE = 614                # echelle en bois (valide dans une attaque reelle)
 NB_ECHELLES = 10                # sur la 1re vague de chaque cote choisi
