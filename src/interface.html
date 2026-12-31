@@ -579,10 +579,23 @@ body.sans-defilement{overflow:hidden}
 .lien-page:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:calc(3px*var(--rk))}
 /* page « Mes châteaux » : toute la largeur ; les colonnes suivent la place qu'il y a */
 #page-roue{max-width:1200px}
+.ro-tete{display:grid;grid-template-columns:minmax(260px,350px) minmax(0,1fr);gap:24px 34px;align-items:start}
+.ro-roue{position:relative;aspect-ratio:1;width:100%;max-width:350px;margin:14px auto 0}.ro-disque{position:absolute;inset:0;transform:rotate(var(--ro-angle,0deg));transition:transform 1.5s cubic-bezier(.15,.6,.2,1)}.ro-disque>img,.ro-disque>svg{position:absolute;inset:0;width:100%;height:100%}
+.ro-disque>img.ico{inset:auto;width:21%;height:21%;object-fit:contain;transform:translate(-50%,-50%) rotate(var(--a));pointer-events:none;transition:scale .15s}.ro-disque path{fill:transparent;cursor:pointer}.ro-disque path:hover{fill:rgba(255,255,255,.17)}
+.ro-centre{position:absolute;left:50%;top:50%;width:40%;aspect-ratio:1;transform:translate(-50%,-50%);display:grid;place-items:center;pointer-events:none;background:url(images/roue/centre.webp) center/contain no-repeat}.ro-centre .im{width:50%;height:46%;display:grid;place-items:center;margin-top:-10%}.ro-centre .im img{width:100%;height:100%;object-fit:contain}
+.ro-centre b{position:absolute;left:12%;right:12%;bottom:17%;text-align:center;font-size:13px;line-height:1.35;border-radius:5px;color:#4a2806;background:linear-gradient(#ffd75a,#f0a31c);font-variant-numeric:tabular-nums}
+.ro-fleche{position:absolute;left:50%;top:-4.500%;width:11%;transform:translateX(-50%);pointer-events:none;filter:drop-shadow(0 2px 2px rgba(0,0,0,.45))}
+.ro-cases{display:grid;gap:5px;margin-top:16px}.ro-case{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:10px;padding:5px 11px;border:1px solid var(--line);border-radius:calc(9px*var(--rk));background:var(--panel2);font-size:13.5px}.ro-case:hover{border-color:var(--accent)}.ro-case:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.ro-case img{width:26px;height:26px;object-fit:contain}.ro-case b{margin-left:auto;font-variant-numeric:tabular-nums}
+.ro-onglets{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}.ro-onglets .bouton[aria-pressed=true],.ro-niv .bouton[aria-pressed=true]{border-color:var(--accent);background:var(--accentbg);font-weight:700}.ro-niv{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 14px}
+.ro-tours{list-style:none;margin:0 0 12px;padding:0;display:grid;gap:5px}.ro-tours li{display:grid;grid-template-columns:52px 34px minmax(0,1fr) auto;align-items:center;gap:10px;padding:4px 11px;border:1px solid var(--line);border-radius:calc(8px*var(--rk));background:var(--panel2);font-size:13.5px}.ro-tours li.gros{border-color:var(--accent);background:var(--accentbg)}.ro-tours small{color:var(--muted);font-variant-numeric:tabular-nums}.ro-tours .im{width:34px;height:34px;display:grid;place-items:center;color:var(--accent)}.ro-tours .im img{width:34px;height:34px;object-fit:contain}.ro-tours .im svg{width:26px;height:26px}
+.modal-roue h3{font-size:14px;margin:16px 0 8px;color:var(--doux)}.modal-roue .tete-modal h2{display:flex;align-items:center;gap:11px}.modal-roue .tete-modal img{width:38px;height:38px;object-fit:contain}.ro-lot .pc{margin-left:auto;font-weight:700;font-size:14px;white-space:nowrap;font-variant-numeric:tabular-nums}
+@media(max-width:820px){.ro-tete{grid-template-columns:1fr}.ro-tete .ro-gauche{order:2}}
+@media(prefers-reduced-motion:reduce){.ro-disque{transition:none}}
+@media(max-width:480px){.ro-tours li{grid-template-columns:40px 30px minmax(0,1fr)}.ro-tours li small:last-child{display:none}}
 .ro-haut{display:grid;grid-template-columns:auto minmax(0,1fr);gap:18px 28px;align-items:center}.ro-tickets{text-align:center;min-width:130px}.ro-tickets b{display:block;font-size:38px;line-height:1.1;font-variant-numeric:tabular-nums}.ro-tickets small,.ro-niveau small{color:var(--muted);font-size:13px}
 .ro-niveau p{margin:0 0 7px;display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 14px}.ro-niveau .kd-barre i,.ro-serie .kd-barre i{background:var(--accent)}.ro-niveau small{display:block;margin-top:7px}
 .ro-form{margin-top:18px;padding-top:16px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:12px 18px;align-items:flex-end}.ro-form .champ input{width:120px}.ro-choix{display:flex;flex-wrap:wrap;gap:6px}.ro-choix,.ro-form .interrupteur{min-height:38px;align-items:center}#ro-aide{margin:14px 0 0}
-#ro-msg:empty{display:none}.ro-note{margin-top:12px;padding:9px 13px;border-radius:calc(9px*var(--rk));background:var(--infobg);color:var(--info)}.ro-note.err{background:var(--errbg);color:var(--errtx)}
+#ro-gros-lots .aide{margin:9px 0 0}#ro-msg:empty{display:none}.ro-note{margin-top:12px;padding:9px 13px;border-radius:calc(9px*var(--rk));background:var(--infobg);color:var(--info)}.ro-note.err{background:var(--errbg);color:var(--errtx)}
 .ro-lots{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:8px}.ro-lot{display:flex;align-items:center;gap:11px;padding:8px 11px;border:1px solid var(--line);border-radius:calc(9px*var(--rk));background:var(--panel2);min-width:0}
 .ro-lot .im{width:40px;height:44px;flex:none;display:grid;place-items:center;color:var(--accent)}.ro-lot .im img{width:40px;height:44px;object-fit:contain}.ro-lot .im svg{width:30px;height:30px}.ro-lot div{min-width:0}.ro-lot b{font-size:16px;font-variant-numeric:tabular-nums}.ro-lot small{display:block;color:var(--muted);font-size:12.5px;line-height:1.3;overflow-wrap:anywhere}
 .ro-lot.gros{border:2px solid var(--accent);background:var(--accentbg)}.ro-serie h3{margin:18px 0 8px;font-size:14px;color:var(--doux)}.ro-serie .tete{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px 14px;margin-bottom:9px}.ro-serie .tete h2{margin:0}
@@ -1246,7 +1259,7 @@ function choixCotes(valeur, choisir){
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
 const nomCheval = c => (CHEVAL.find(x => x[0] === c) || ["", "?"])[1].toLowerCase();
-const VERSION = "2026-12-31-roue";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2026-12-31-roue2";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
 const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null, berimond:null, iles:null};      // formulaires en cours
 const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false, berimond:false, iles:false};
@@ -3860,15 +3873,76 @@ const DESSINS_ROUE = {
   jeton:'<circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="5"/><path d="M12 9.500v5"/>', boite:'<path d="M3 10h18v10H3zM5 10V6h14v4M12 10v10"/><path d="M10 13h4v3h-4z"/>',
   chantier:'<path d="M14 4l6 6-3 3-6-6zM12.500 8.500L4 17l3 3 8.500-8.500"/>', deco:'<path d="M12 3l2.600 5.600 6 .7-4.500 4.100 1.200 6L12 16.400 6.700 19.400l1.200-6L3.400 9.300l6-.7z"/>',
   equipement:'<path d="M12 3l8 3v6c0 4.500-3.400 8.300-8 9-4.600-.7-8-4.500-8-9V6z"/>', hero:'<circle cx="12" cy="8" r="4"/><path d="M4 21c.6-4.500 3.800-7 8-7s7.400 2.500 8 7"/>'};
-function lotRoue(x){
-  const im = el("span",{class:"im", "aria-hidden":"true"}, x.image ? el("img",{src:"images/vignettes/" + x.image + ".webp?2", alt:"", loading:"lazy"}) : null);
+const CASES_ROUE = [["Gros lots", 0], ["Engins de boost", 65], ["Tickets de richesse", 141.500], ["Équipement relique", 218.500], ["Unités d'élite", 295]];   // place sur l'image de la roue, en degrés
+const pcTxt = v => (v >= 1 ? v.toFixed(1) : v.toFixed(2)).replace(".", ",").replace(/,0+$/, "") + " %";
+function imageLot(x){
+  const im = el("span",{class:"im", "aria-hidden":"true"}, x.image ? el("img",{src:typeof x.image === "number" ? "images/vignettes/" + x.image + ".webp?2" : "images/roue/" + x.image + ".webp", alt:"", loading:"lazy"}) : null);
   if(!x.image) im.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.600" stroke-linejoin="round" stroke-linecap="round">' + (DESSINS_ROUE[x.genre] || DESSINS_ROUE.jeton) + "</svg>";
-  return el("div",{class:"ro-lot" + (x.gros ? " gros" : "")}, im, el("div",{}, el("b",{}, fmtN(x.n)), el("small",{}, x.nom + (x.fois > 1 ? " (" + x.fois + " fois)" : "")))); }
+  return im; }
+function lotRoue(x){
+  return el("div",{class:"ro-lot" + (x.gros === true ? " gros" : "")}, imageLot(x), el("div",{}, el("b",{}, fmtN(x.n)), el("small",{}, x.nom + (x.fois > 1 ? " (" + x.fois + " fois)" : ""))), x.pc ? el("span",{class:"pc"}, (x.sur ? "" : "≈ ") + pcTxt(x.pc)) : null); }
+/* fenêtre d'une case : ses lots et leurs chances. Le jeu donne la chance de la case ; celle de chaque lot est estimée (roue.py) */
+async function ouvrirCase(i){
+  if(document.querySelector(".modal-roue")) return;
+  const avant = document.activeElement;
+  try{ roue.lots = roue.lots || await api("/api/roue?lots=1"); }catch(e){ return; }
+  const c = (roue.lots.cases || [])[i]; if(!c || document.querySelector(".modal-roue")) return;
+  const d = roue.d || {}, actuel = d.evenement && d.niveau || 0;
+  const fermer = () => { fond.remove(); document.removeEventListener("keydown", clavier); if(avant && avant.focus) avant.focus(); };
+  const croix = el("button",{type:"button", class:"fermer", title:"Fermer", "aria-label":"Fermer", onclick:fermer}, "×");
+  const clavier = e => {
+    if(e.key === "Escape"){ fermer(); return; }
+    if(e.key !== "Tab") return;
+    const l = [...fond.querySelectorAll("button")], bout = e.shiftKey ? l[0] : l[l.length - 1];
+    if(document.activeElement === bout || !fond.contains(document.activeElement)){ e.preventDefault(); (e.shiftKey ? l[l.length - 1] : l[0]).focus(); }
+  };
+  const corps = el("div"), grille = l => el("div",{class:"ro-lots"}, l.map(lotRoue));
+  const montrer = n => corps.replaceChildren(...(i ? [grille(c.lots.map(x => Object.assign({}, x, {sur:c.lots.length === 1}))),
+      el("p",{class:"aide"}, c.lots.length === 1 ? "La même chance à tous les niveaux." : "La même chance à tous les niveaux. Le jeu ne donne que celle de la case : pour chaque lot, c'est une estimation, " + (i === 1 ? "d'après 167 tours relevés." : "à parts égales."))]
+    : [el("div",{class:"ro-niv", role:"group", "aria-label":"Niveau de la roue"}, "Niveau", roue.lots.niveaux.map((_, k) => el("button",{type:"button", class:"bouton petit", "aria-pressed":String(k + 1 === n), "aria-label":"Niveau " + (k + 1), onclick:() => { montrer(k + 1); corps.querySelectorAll(".ro-niv button")[k].focus(); }}, String(k + 1)))),
+      n === actuel && (d.gros || []).length === 3 ? [el("h3",{}, "En jeu au prochain tour"), grille(d.gros.map((x, k) => Object.assign({}, x, {pc:c.chance * [.6, .3, .1][k]})))] : null,
+      el("h3",{}, "Tous les gros lots du niveau " + n), grille(roue.lots.niveaux[n - 1]),
+      el("p",{class:"aide"}, "Le jeu choisit 3 gros lots à la fois et en change après chaque gros lot gagné. Il ne donne que la chance de la case : pour chaque lot, c'est une estimation, d'après 25 gros lots relevés.")]).flat().filter(Boolean));
+  const fond = el("div",{class:"fond-modal", onclick:e => { if(e.target === fond) fermer(); }},
+    el("div",{class:"modal modal-roue", role:"dialog", "aria-modal":"true", "aria-label":c.nom},
+      el("div",{class:"tete-modal"}, el("div",{}, el("h2",{}, el("img",{src:"images/roue/case-" + i + ".webp", alt:""}), c.nom), el("p",{}, pcTxt(c.chance) + " de chances à chaque tour")), croix), corps));
+  montrer(actuel || 1); document.body.append(fond); document.addEventListener("keydown", clavier); croix.focus();
+}
+function dessinRoue(){
+  const rd = a => (a - 90) * Math.PI / 180, bords = [-27, 27, 103, 180, 257, 333], pt = (r, a) => (50 + r * Math.cos(rd(a))).toFixed(2) + " " + (50 + r * Math.sin(rd(a))).toFixed(2);
+  const dessin = document.createElementNS("http://www.w3.org/2000/svg", "svg"); dessin.setAttribute("viewBox", "0 0 100 100"); dessin.setAttribute("aria-hidden", "true");
+  CASES_ROUE.forEach(([nom], i) => {
+    const p = document.createElementNS("http://www.w3.org/2000/svg", "path"), titre = document.createElementNS("http://www.w3.org/2000/svg", "title");
+    p.setAttribute("d", "M50 50L" + pt(46, bords[i]) + "A46 46 0 0 1 " + pt(46, bords[i + 1]) + "Z"); titre.textContent = nom; p.append(titre); p.addEventListener("click", () => ouvrirCase(i)); dessin.append(p); });
+  const fleche = el("div",{class:"ro-fleche", "aria-hidden":"true"}); fleche.innerHTML = '<svg viewBox="0 0 40 48"><path d="M8 2h24v20h7L20 46 1 22h7z" fill="#ffc83d" stroke="#5a2f0c" stroke-width="2.500" stroke-linejoin="round"/></svg>';
+  return el("div",{class:"ro-gauche"},
+    el("div",{class:"ro-roue"}, el("div",{class:"ro-disque", id:"ro-disque"}, el("img",{src:"images/roue/roue.webp", alt:""}),
+        CASES_ROUE.map(([, a], i) => el("img",{class:"ico", src:"images/roue/case-" + i + ".webp", alt:"", style:"--a:" + a + "deg;left:" + (50 + 33 * Math.cos(rd(a))).toFixed(1) + "%;top:" + (50 + 33 * Math.sin(rd(a))).toFixed(1) + "%"})), dessin),
+      el("div",{class:"ro-centre", id:"ro-centre", "aria-hidden":"true"}), fleche),
+    el("div",{class:"ro-cases"}, CASES_ROUE.map(([nom], i) => el("button",{type:"button", class:"ro-case", "aria-haspopup":"dialog", onclick:() => ouvrirCase(i)}, el("img",{src:"images/roue/case-" + i + ".webp", alt:""}), nom, el("b",{"data-chance":i})))));
+}
+/* la roue s'arrête sur la case du dernier tour ; elle fait deux tours complets si ce tour vient d'arriver */
+function placerRoue(d){
+  const s = d.serie, x = s && s.derniers && s.derniers[0]; if(!x) return;
+  const cle = s.debut + "-" + s.faits; if(cle === roue.vu) return;
+  if(x.case != null){
+    const but = ((-CASES_ROUE[x.case][1] % 360) + 360) % 360, base = roue.angle || 0, tours = roue.vu === undefined ? 0 : 2;
+    roue.angle = tours ? base + tours * 360 + (((but - base) % 360) + 360) % 360 : but;
+    $("#ro-disque").style.setProperty("--ro-angle", roue.angle + "deg");
+  }
+  roue.vu = cle; $("#ro-centre").replaceChildren(imageLot(x), el("b",{}, fmtN(x.n)));
+}
 function tourneRoue(){ const d = roue.d || {}; return d.marche && (d.en_attente || (d.serie || {}).etat === "en_cours"); }
 async function lireRoue(){
   if(roue.occupe || document.hidden || !$("#page-roue").classList.contains("visible")) return;
   roue.occupe = true;
-  try{ roue.d = await api("/api/roue"); dessinerRoue(); }catch(e){}
+  try{
+    roue.d = await api("/api/roue");
+    const n = (roue.d.session || {}).tours || 0;
+    if(n !== roue.lus){ roue.h = n ? await api("/api/roue?historique=1") : null; roue.lus = n; roue.cle = ""; }
+    if(!roue.lots) roue.lots = await api("/api/roue?lots=1").then(l => { document.querySelectorAll("#page-roue [data-chance]").forEach(b => { b.textContent = pcTxt(l.cases[+b.dataset.chance].chance); }); return l; }, () => null);
+    dessinerRoue();
+  }catch(e){}
   roue.occupe = false;
 }
 async function commanderRoue(corps){
@@ -3882,14 +3956,14 @@ function construireRoue(){
   const nombre = el("input",{type:"number", id:"ro-tours", min:"1", max:"10000", value:"10", inputmode:"numeric", oninput:() => texteRoue()});
   const choix = (mot, f) => el("button",{type:"button", class:"bouton petit", onclick:() => { nombre.value = f(); texteRoue(); }}, mot);
   $("#page-roue").replaceChildren(
-    el("div",{class:"carte"}, el("div",{id:"ro-haut"}),
+    el("div",{class:"carte ro-tete"}, dessinRoue(), el("div",{}, el("div",{id:"ro-haut"}),
       el("div",{class:"ro-form", id:"ro-form"}, el("label",{class:"champ"}, "Nombre de tours", nombre),
         el("div",{class:"ro-choix"}, [10, 50, 100].map(n => choix(String(n), () => n)), choix("Tous", () => (roue.d || {}).tickets || 1)),
         el("label",{class:"interrupteur"}, el("input",{type:"checkbox", id:"ro-gros"}), el("i"), "S'arrêter après un gros lot"),
         el("button",{type:"button", class:"bouton principal", id:"ro-lancer", onclick:() => commanderRoue({action:"tourner", tours:nombre.value, stop_gros:$("#ro-gros").checked})}, "Tourner"),
         el("button",{type:"button", class:"bouton danger", id:"ro-stop", onclick:() => commanderRoue({action:"arreter"})}, "Arrêter la roue")),
-      el("div",{id:"ro-msg"}), el("p",{class:"aide", id:"ro-aide"})),
-    el("div",{id:"ro-serie", "aria-live":"polite"}), el("div",{id:"ro-gros-lots"}));
+      el("div",{id:"ro-msg"}), el("p",{class:"aide", id:"ro-aide"}), el("div",{id:"ro-serie", "aria-live":"polite"}), el("div",{id:"ro-gros-lots"}))),
+    el("div",{id:"ro-gains"}));
 }
 function texteRoue(){
   const d = roue.d || {}, n = Math.floor(+$("#ro-tours").value) || 0, tourne = tourneRoue(), absente = d.evenement === false;
@@ -3904,16 +3978,27 @@ function texteRoue(){
     : (s >= 60 ? "Environ " + dureeTxt(s) + ". " : "") + "Un ticket par tour. Les tickets gagnés sont gardés. Le bot met ses modules en attente, puis les reprend.";
 }
 function serieRoue(d){
-  const s = d.serie; if(d.en_attente && !(s && s.etat === "en_cours")) return el("div",{class:"carte ro-serie"}, el("h2",{}, "Le bot finit ce qu'il fait…"), el("p",{class:"aide"}, "La roue tourne juste après."));
+  const s = d.serie; if(d.en_attente && !(s && s.etat === "en_cours")) return el("div",{class:"ro-note"}, "Le bot finit ce qu'il fait. La roue tourne juste après.");
   if(!s) return null;
-  const cours = s.etat === "en_cours", tri = [...s.gagnes].sort((a, b) => b.gros - a.gros || b.fois - a.fois), gros = tri.filter(x => x.gros), autres = tri.filter(x => !x.gros);
-  return el("div",{class:"carte ro-serie"},
-    el("div",{class:"tete"}, el("h2",{}, cours ? "La roue tourne" : "Dernière série"), el("b",{}, fmtN(s.faits) + " / " + pl(s.demandes, "tour"))),
+  const cours = s.etat === "en_cours";
+  return el("div",{class:"ro-serie"}, el("div",{class:"tete", style:"margin-top:18px"}, el("b",{}, cours ? "La roue tourne" : "Dernière série"), el("b",{}, fmtN(s.faits) + " / " + pl(s.demandes, "tour"))),
     el("div",{class:"kd-barre"}, el("i",{style:"width:" + Math.min(100, s.faits / s.demandes * 100) + "%"})),
-    s.raison ? el("div",{class:"ro-note" + (s.etat === "erreur" ? " err" : "")}, s.raison) : null,
-    gros.length ? [el("h3",{}, "Gros lots gagnés"), el("div",{class:"ro-lots"}, gros.map(lotRoue))] : null,
-    autres.length ? [el("h3",{}, gros.length ? "Le reste" : "Gagné"), el("div",{class:"ro-lots"}, autres.map(lotRoue))] : null,
-    cours && s.derniers.length ? [el("h3",{}, "Derniers tours"), el("ul",{class:"ro-derniers"}, s.derniers.map(x => el("li",{class:x.gros ? "gros" : ""}, el("small",{}, "n° " + x.tour), fmtN(x.n) + " × " + x.nom)))] : null);
+    s.raison ? el("div",{class:"ro-note" + (s.etat === "erreur" ? " err" : "")}, s.raison) : null);
+}
+function totauxRoue(l){
+  const tri = [...l].sort((a, b) => b.fois - a.fois), gros = tri.filter(x => x.gros), autres = tri.filter(x => !x.gros);
+  return [gros.length ? [el("h3",{}, "Gros lots"), el("div",{class:"ro-lots"}, gros.map(lotRoue))] : null, autres.length ? [el("h3",{}, "Autres lots"), el("div",{class:"ro-lots"}, autres.map(lotRoue))] : null].filter(Boolean).flat(); }
+function gainsRoue(d){
+  const h = roue.h, s = d.serie && d.serie.gagnes.length ? d.serie : null; if(!h && !s) return null;
+  const vues = [h ? ["session", "Toute la session"] : null, s ? ["serie", "Dernière série"] : null, h ? ["tours", "Tour par tour"] : null].filter(Boolean);
+  const vue = vues.some(v => v[0] === roue.vue) ? roue.vue : vues[0][0], max = roue.max || 50;
+  const billets = h ? h.gagnes.reduce((n, x) => n + (x.cle === "SLWT" ? x.n : 0), 0) : 0;
+  return el("div",{class:"carte ro-serie"}, el("div",{class:"tete"}, el("h2",{}, "Ce que tu as gagné"), h ? el("span",{}, pl(h.tours, "tour") + ", " + fmtN(h.gros) + (h.gros > 1 ? " gros lots" : " gros lot") + (billets ? ", " + pl(billets, "ticket") + " en retour" : "")) : null),
+    el("div",{class:"ro-onglets", role:"group", "aria-label":"Affichage"}, vues.map(([v, mot]) => el("button",{type:"button", class:"bouton petit", "data-vue":v, "aria-pressed":String(v === vue), onclick:() => { roue.vue = v; roue.max = 50; roue.cle = ""; dessinerRoue(); const b = $('#ro-gains [data-vue="' + v + '"]'); if(b) b.focus(); }}, mot))),
+    vue === "session" ? totauxRoue(h.gagnes) : vue === "serie" ? totauxRoue(s.gagnes)
+    : [el("ol",{class:"ro-tours"}, h.lignes.slice(0, max).map(x => { const l = x.lots[0] || {nom:"Rien", n:0}; return el("li",{class:x.case === 0 ? "gros" : ""}, el("small",{}, "n° " + x.no), imageLot(l), el("span",{}, x.lots.map(y => fmtN(y.n) + " × " + y.nom).join(", ")),
+          el("small",{}, (x.niveau ? "niveau " + x.niveau + ", " : "") + (x.t ? new Date(x.t * 1000).toLocaleTimeString("fr-FR", {hour:"2-digit", minute:"2-digit"}) : ""))); })),
+       h.lignes.length > max ? el("button",{type:"button", class:"bouton petit", onclick:() => { roue.max = max + 200; roue.cle = ""; dessinerRoue(); }}, "Afficher plus") : null]);
 }
 function dessinerRoue(){
   if(!$("#page-roue").classList.contains("visible")) return;
@@ -3931,7 +4016,9 @@ function dessinerRoue(){
       : el("small",{}, !d.marche ? "Le niveau de la roue s'affiche quand le bot est lancé." : d.evenement === false ? "La roue n'est pas là en ce moment." : "Le bot regarde où en est la roue dès son premier moment calme."))));
   const serie = serieRoue(d);
   $("#ro-serie").replaceChildren(...(serie ? [serie] : []));
-  $("#ro-gros-lots").replaceChildren(...(d.evenement && (d.gros || []).length ? [el("div",{class:"carte"}, el("h2",{}, "Gros lots en jeu"), el("p",{class:"aide"}, "Si le prochain tour tombe sur un gros lot, c'est l'un de ces trois."), el("div",{class:"ro-lots"}, d.gros.map(lotRoue)))] : []));
+  $("#ro-gros-lots").replaceChildren(...(d.evenement && (d.gros || []).length ? [el("div",{class:"ro-serie"}, el("h3",{}, "Gros lots en jeu"), el("div",{class:"ro-lots"}, d.gros.map(lotRoue)), el("p",{class:"aide"}, "Si le prochain tour tombe sur la couronne, c'est l'un de ces trois."))] : []));
+  const gains = gainsRoue(d); $("#ro-gains").replaceChildren(...(gains ? [gains] : []));
+  placerRoue(d);
   texteRoue();
 }
 /* ------------------------------------------------------------------ page Khan en direct (16/11) */

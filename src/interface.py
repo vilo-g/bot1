@@ -62,7 +62,7 @@ NOMS_UNITES = {215: "Vierge à bouclier", 2069: "Guerrier à arc court relique",
                10: "Horreur mortelle vétéran", 9: "Horreur démoniaque vétéran", 545: "Gardien écaille-lige",
                556: "Tireur de la dure écaille", 523: "Archer ailé de verre", 484: "Pisteuse esseulée", 277: "Loup féroce",
                753: "Tueur de démons"}     # noms avec accents pour la page
-VERSION = "2026-12-31-roue"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
+VERSION = "2026-12-31-roue2"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
 ETAT_PERIME = 30            # secondes : sans nouvelle du bot depuis plus longtemps, on le considere arrete
 JOURNAUX = {"bot": lambda: bot.FICHIER_CONSOLE, "tours": lambda: tours.FICHIER_JOURNAL,
             "forteresses": lambda: forteresses.FICHIER_JOURNAL}
@@ -1222,6 +1222,22 @@ def chateaux_en_direct():
     return {"maintenant": time.time(), "vu": d.get("vu"), "commandants": d.get("commandants"), "chateaux": d["chateaux"], "unites": {str(w): _unites[w] for w in ids if w in _unites}}
 
 
+_histo = {}
+
+
+def roue_historique():
+    """Tous les tours depuis l'arrivee de la roue (roue.historique), relu seulement si le fichier a change."""
+    compte = str((tours.lire_config() or {}).get("pseudo") or "")
+    try:
+        s = os.stat(roue.FICHIER_HISTORIQUE)
+        cle = (compte, s.st_mtime_ns, s.st_size)
+    except OSError:
+        return None
+    if _histo.get("cle") != cle:
+        _histo.update(cle=cle, d=roue.historique(compte))
+    return _histo["d"]
+
+
 def roue_en_direct():
     """Page « Roue » (31/12) : ce que le bot a ecrit (roue.py). Demander cette page dit au bot qu'elle est ouverte."""
     roue.signaler_page()
@@ -1233,7 +1249,8 @@ def roue_en_direct():
     s = d.get("serie")
     if s and s.get("etat") == "en_cours" and not marche:                 # bot ferme d'un coup
         d["serie"] = dict(s, etat="arrete", raison="Le bot s'est arrêté.")
-    return dict(d, maintenant=time.time(), marche=marche, en_attente=marche and roue.en_attente())
+    h = roue_historique()
+    return dict(d, session=h and {"tours": h["tours"], "gros": h["gros"]}, maintenant=time.time(), marche=marche, en_attente=marche and roue.en_attente())
 
 
 def commander_roue(data):
@@ -1966,7 +1983,8 @@ class Gestionnaire(BaseHTTPRequestHandler):
         if u.path == "/api/chateaux":
             return self._json(200, chateaux_en_direct())
         if u.path == "/api/roue":
-            return self._json(200, roue_en_direct())
+            q = parse_qs(u.query)                                 # ?lots=1 : cases et chances ; ?historique=1 : tous les tours
+            return self._json(200, roue.tous_les_lots() if "lots" in q else (roue_historique() or {"tours": 0}) if "historique" in q else roue_en_direct())
         if u.path == "/api/maj":
             return self._json(200, etat_maj(forcer=parse_qs(u.query).get("forcer") == ["1"]))
         if u.path == "/api/carte-forteresses":

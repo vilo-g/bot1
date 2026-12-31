@@ -636,9 +636,14 @@ Roue des richesses inimaginables (événement 89). Ce n'est pas un module à coc
 - Les modules finissent leur action et attendent ; la défense et le Khan passent encore. Ils reprennent après la série.
 - Le bot fait exactement le nombre de tours demandé, un toutes les 2 s environ. Les tickets gagnés sont gardés.
 - Option « S'arrêter après un gros lot », et bouton « Arrêter la roue ».
-- La page montre les tickets, le niveau, les 3 gros lots en jeu et tout ce que la dernière série a rapporté.
+- La page montre les tickets, le niveau, les 3 gros lots en jeu, la roue du jeu et les gains en images.
+- Clic sur une case de la roue : ses lots et leurs chances. Le jeu (`items.json`) donne la chance des 5 cases, la même à tous les niveaux ; celle
+  de chaque lot est estimée d'après une capture de 167 tours (gros lots en jeu : 15, 8 et 2 fois sur 25, donc 60, 30 et 10 % ; engins : relevé dans
+  `src/roue.json` ; soldats et reliques : parts égales).
+- « Toute la session », « Dernière série », « Tour par tour » : `captures/roue_historique.jsonl` garde chaque tour depuis l'arrivée de la roue, y compris
+  ceux faits à la main dans le Chrome du bot. Il repart de zéro quand la roue revient.
 - Jamais de rubis. Pas de réponse du jeu ou connexion coupée : la série s'arrête et n'est jamais reprise toute seule.
-- `src/roue.py` (messages du jeu en tête du fichier), `src/roue.json` : gros lots et noms ; `captures/roue.json` : état (privé).
+- `src/roue.py` (messages du jeu en tête du fichier), `src/roue.json` : lots, chances et noms ; `src/images/roue/` : images du jeu ; `captures/roue.json` : état (privé).
 
 ## Page « Mes châteaux » (30/12)
 

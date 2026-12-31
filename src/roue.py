@@ -12,7 +12,12 @@ Jamais de rubis : ni lwj (gros lot garanti) ni lwc (niveau suivant), qui en cout
 L'interface ecrit la demande (FICHIER_DEMANDE) ; les modules finissent leur action et laissent la place (partage.urgences), seuls la defense et le
 Khan passent encore ; le bot fait exactement le nombre de tours demande : les tickets gagnes sont gardes. Pas de reponse, connexion coupee : la
 serie s'arrete et n'est jamais reprise toute seule (un tour de trop ne se rattrape pas).
-Ecrit captures/roue.json, lu par l'interface.
+Ecrit captures/roue.json, lu par l'interface, et captures/roue_historique.jsonl : une ligne par tour depuis l'arrivee de la roue, y compris les tours
+faits a la main dans le Chrome du bot.
+
+Chances (items.json) : celles des 5 cases sont donnees par le jeu. Dans une case, il ne dit rien : estimations d'apres les 167 tours de la capture.
+Gros lots en jeu : 15, 8 et 2 fois sur 25 -> 60, 30 et 10 %. Engins : pas a parts egales ("releve" : combien de fois chacun ; + 1 pour que ceux jamais
+vus ne tombent pas a 0). Soldats et reliques : parts egales (le releve ne dit pas le contraire).
 """
 import asyncio
 import json
@@ -27,7 +32,9 @@ FICHIER = os.path.join(tours.DOSSIER_CAPTURES, "roue.json")
 FICHIER_DEMANDE = os.path.join(tours.DOSSIER_CAPTURES, "roue_demande.json")
 FICHIER_STOP = os.path.join(tours.DOSSIER_CAPTURES, "roue_stop")
 FICHIER_PAGE = os.path.join(tours.DOSSIER_CAPTURES, "page_roue.txt")
+FICHIER_HISTORIQUE = os.path.join(tours.DOSSIER_CAPTURES, "roue_historique.jsonl")
 FICHIER_LOTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "roue.json")
+DOSSIER_IMAGES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "images", "roue")
 FICHIER_UNITES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "unites.json")
 EVENEMENT, TICKET, CLE = 89, "SLWT", "ROUE"
 PRIORITE = -6               # apres la defense (-10), avant tous les autres : ils finissent leur action et laissent la place
@@ -41,7 +48,8 @@ PAGE_OUVERTE = 20
 CALME = 2.0
 DERNIERS = 12               # derniers lots gardes pour la page
 SANS_REPONSE = "Le jeu n'a pas répondu au dernier tour. Il a peut-être compté quand même."
-RELIQUES = {1: "armure", 2: "arme", 3: "casque", 4: "artefact", 6: "hero"}      # case de l'equipement (equipment_slots)
+MEME_ROUE = 6 * 3600        # s : deux fins aussi proches, c'est la meme venue de la roue
+LIGNES_MAX = 1000           # tours montres un par un dans la page (les totaux comptent tout)
 
 
 def entier(v):
@@ -84,36 +92,61 @@ def tables():
     return _tables
 
 
-def nommer(cle, objet, n):
-    """Lot -> {"cle", "nom", "n", "genre" (dessin de la page), "image" (vignette) ou None}."""
+def nommer(cle, objet, n, image=None):
+    """Lot -> {"cle", "nom", "n", "genre" (dessin de la page), "image" : numero d'une vignette, nom dans images/roue, ou None}."""
     t = tables()
     lots = t["lots"]
     noms = (lots.get("noms") or {}).get(cle) or {}
-    image, genre = None, {"CI": "chantier", "D": "deco", "UE": "equipement", "LB": "boite", "C2": "rubis", TICKET: "ticket"}.get(cle, "jeton")
+    genre = {"CI": "chantier", "D": "deco", "UE": "equipement", "LB": "boite", "C2": "rubis", TICKET: "ticket"}.get(cle, "jeton")
     if cle == "U":
         u = t["unites"].get(str(objet)) or ["Unité %s" % objet, 0, "sa", 0]
         nom, image, genre = u[0] + (" (niveau %d)" % u[3] if u[3] else ""), u[1] or None, "unite"
     elif cle == "RELIQUE":
-        nom, genre = noms.get(objet, "Équipement relique"), {"gemme": "gemme", "hero": "hero"}.get(objet, "equipement")
+        nom, genre = noms.get(objet, "Équipement relique"), {"5": "gemme", "6": "hero"}.get(str(objet)[-1:], "equipement")
+        porteur, case = (str(objet).split("-") + ["0"])[:2]
+        image = image or "relique-%s-%s-7" % (porteur if porteur in "12" else "2", {"0": "1", "5": "9"}.get(case, case))
     elif cle in ("CI", "UE", "LB", "D"):
         nom = noms.get(str(objet)) or {"CI": "Objet de construction", "UE": "Équipement", "LB": "Boîte mystérieuse", "D": "Décoration"}[cle]
+        image = {"CI": ((lots.get("images") or {}).get("CI") or {}).get(str(objet)), "UE": "idole" if str(objet) in noms else None, "LB": "boite" if str(objet) in noms else None,
+                 "D": "deco" if str(objet) in noms else None}[cle]
     else:
         nom = (lots.get("monnaies") or {}).get(cle) or "Lot du jeu (%s)" % cle
+        image = {TICKET: "ticket"}.get(cle) or (cle if cle in ("STP", "LM", "LT", "FKT", "PTK", "KTK", "C2") else None)
     return {"cle": "%s-%s" % (cle, objet) if objet is not None else cle, "nom": nom, "n": n, "genre": genre, "image": image}
 
 
-def lire_lot(r):
-    """Un element de R -> comme nommer, ou None. ["U", [216, 1500]], ["STP", 50], ["CI", 758, 1], ["RI", {"EQ": [...]}]..."""
+def _relique(v):
+    """{"EQ": [id, case, porteur, ..., [type, categorie, puissance, ...]]} ou {"GEM": [id, type, categorie, ...]} -> (objet, image). Images : comme le jeu."""
+    eq, gem = v.get("EQ"), v.get("GEM")
+    try:
+        if gem is not None:
+            porteur = 1 if gem[1] > 100 else 2               # types de relique : 1 a 65 commandant, 101 a 165 bailli
+            objet, image = "%d-5" % porteur, "relique-%d-%d-%d" % (porteur, gem[0] % 4 + 7, gem[2])
+        else:
+            objet, image = "%d-%d" % (eq[2], eq[1]), "relique-%d-%d-%d" % (eq[2], eq[1], eq[12][1])
+    except (TypeError, IndexError, ValueError):
+        return ("2-5" if gem is not None else None), None
+    return objet, image if os.path.exists(os.path.join(DOSSIER_IMAGES, image + ".webp")) else None
+
+
+def decoder(r):
+    """Un element de R -> (cle, objet, nombre, image), ou None. ["U", [216, 1500]], ["STP", 50], ["CI", 758, 1], ["RI", {"EQ": [...]}]..."""
     if not isinstance(r, list) or len(r) < 2 or not isinstance(r[0], str):
         return None
     cle, v = r[0], r[1]
     if cle == "RI" and isinstance(v, dict):
-        eq = v.get("EQ")
-        return nommer("RELIQUE", "gemme" if "GEM" in v else RELIQUES.get(eq[1]) if isinstance(eq, list) and len(eq) > 1 else None, 1)
+        objet, image = _relique(v)
+        return "RELIQUE", objet, 1, image
     if cle in ("U", "CI", "UE", "LB", "D"):
         objet, n = (v[0], v[1] if len(v) > 1 else 1) if isinstance(v, list) and v else (v, r[2] if len(r) > 2 else 1)
-        return nommer(cle, objet, entier(n) or 1)
-    return nommer(cle, None, entier(v) or 1)
+        return cle, objet, entier(n) or 1, None
+    return cle, None, entier(v) or 1, None
+
+
+def lire_lot(r):
+    """Un element de R -> comme nommer, ou None."""
+    x = decoder(r)
+    return nommer(*x) if x else None
 
 
 def gros_lots(jeu_de_lots):
@@ -125,6 +158,71 @@ def tours_du_niveau(niveau):
     """Tours a faire a ce niveau pour passer au suivant ; 0 : dernier niveau ou inconnu."""
     l = tables()["lots"].get("tours") or []
     return l[niveau - 1] if isinstance(niveau, int) and 1 <= niveau <= len(l) else 0
+
+
+def tous_les_lots():
+    """Page « Roue » : les 5 cases (chance donnee par le jeu) et leurs lots, "pc" : chance estimee pour un tour ; "niveaux" : les gros lots de chaque niveau."""
+    t = tables()["lots"]
+    cases, jeux, poids = t.get("cases") or [], t.get("gros") or {}, t.get("poids") or [1 / 3] * 3
+    if not cases:
+        return {"cases": [], "niveaux": []}
+    tri = lambda l: sorted(l, key=lambda x: (-x["pc"], x["nom"]))
+    niveaux = []
+    for niveau in range(1, 10):                              # 9 groupes de 3 par niveau ; tous les autres pour le dernier
+        l, vus = [jeux[k] for k in jeux if min(9, (int(k) - 1) // 9 + 1) == niveau], {}
+        for groupe in l:
+            for p, x in zip(poids, groupe):
+                x = nommer(*x)
+                vus.setdefault((x["cle"], x["n"]), dict(x, pc=0))["pc"] += p * cases[0]["chance"] / len(l)
+        niveaux.append(tri([dict(x, pc=round(x["pc"], 3)) for x in vus.values()]))
+    def lots(c):
+        vus = [n + 1 for n in c.get("releve") or [0] * len(c["lots"])]
+        return tri([dict(nommer(*x), pc=round(c["chance"] * n / sum(vus), 3)) for x, n in zip(c["lots"], vus)])
+    return {"cases": [{"nom": c["nom"], "chance": c["chance"], "lots": lots(c)} for c in cases],
+            "niveaux": niveaux}
+
+
+# ---- historique : 1re ligne {"compte", "fin" de la roue}, puis une ligne par tour {"t", "niv", "wc", "l": [[cle, objet, nombre, image]]}
+def _lignes(fichier):
+    try:
+        with open(fichier, encoding="utf-8") as f:
+            for ligne in f:
+                try:
+                    d = json.loads(ligne)
+                except ValueError:                           # ligne coupee : PC eteint d'un coup
+                    continue
+                if isinstance(d, dict):
+                    yield d
+    except OSError:
+        return
+
+
+def cumuler(gagnes, x, gros):
+    """Ajoute un lot (nommer) aux totaux."""
+    deja = next((g for g in gagnes if g["cle"] == x["cle"] and g["gros"] == gros), None)
+    if deja:
+        deja["n"] += x["n"]
+        deja["fois"] += 1
+    else:
+        gagnes.append(dict(x, gros=gros, fois=1))
+
+
+def historique(compte, fichier=None):
+    """{"tours", "fin", "debut", "gros", "gagnes" (totaux), "lignes" (dernier tour en premier)}, ou None : rien pour ce compte."""
+    l = _lignes(fichier or FICHIER_HISTORIQUE)
+    tete = next(l, None)
+    if not tete or tete.get("compte") != compte:
+        return None
+    gagnes, lignes, n = [], [], 0
+    for d in l:
+        if not isinstance(d.get("l"), list):
+            continue
+        n += 1
+        lots, gros = [nommer(*x) for x in d["l"]], d.get("wc") == 0
+        for x in lots:
+            cumuler(gagnes, x, gros)
+        lignes.append({"no": n, "t": d.get("t"), "niveau": d.get("niv"), "case": d.get("wc"), "lots": lots})
+    return {"tours": n, "fin": tete.get("fin"), "debut": lignes[0]["t"], "gros": sum(x["case"] == 0 for x in lignes), "gagnes": gagnes, "lignes": lignes[:-LIGNES_MAX - 1:-1]} if n else None
 
 
 # ---- pour l'interface
@@ -163,11 +261,14 @@ class Roue:
         self.evenement = self.fin = self.niveau = self.faits = self.jeu_de_lots = None
         self.lu = self.demande = float("-inf")
         self.refus, self.dernier = 0, None
+        self.attendu = False                                     # tour envoye par le bot, reponse pas encore lue
         for f in (FICHIER_DEMANDE, FICHIER_STOP):                # une demande d'avant le lancement ne part jamais toute seule
             _effacer(f)
         d = lire()
         if d.get("compte") == self.compte and isinstance(d.get("serie"), dict):
             self.serie = d["serie"]
+            if not os.path.exists(FICHIER_HISTORIQUE):
+                self._reprendre_serie(d.get("fin"))
             if self.serie.get("etat") == "en_cours":
                 self._finir("arrete", "Le bot s'est arrêté.")
 
@@ -179,7 +280,40 @@ class Roue:
             jeu.ecouteurs.append(self.ecouter)
         self.sauver()
 
+    # ---- historique
+    def _reprendre_serie(self, fin):
+        """31/12 : serie faite avant que l'historique existe. Les 12 derniers lots seulement etaient gardes."""
+        for x in reversed(self.serie.get("derniers") or []):
+            cle, _, objet = str(x.get("cle")).partition("-")
+            objet = {"hero": "2-6", "gemme": "2-5", "armure": "2-1", "arme": "2-2", "casque": "2-3", "artefact": "2-4"}.get(objet) if cle == "RELIQUE" else int(objet) if objet.isdigit() else None
+            case = 0 if x.get("gros") else {"SLWT": 2, "RELIQUE": 3, "U": 4 if str(((tables()["unites"] or {}).get(str(objet)) or [0, 0, ""])[2]).startswith("s") else 1}.get(cle)
+            self._retenir(case, [[cle, objet, x.get("n") or 1, None]], None, self.serie.get("fin") or self.serie.get("debut"), fin)
+
+    def _retenir(self, case, lots, niveau, t=None, fin=None):
+        fin = fin or self.fin
+        tete = next(_lignes(FICHIER_HISTORIQUE), None)
+        meme = tete and tete.get("compte") == self.compte and (not fin or not tete.get("fin") or abs(tete["fin"] - fin) < MEME_ROUE)
+        ligne = json.dumps({"t": round(t or self.horloge()), "niv": niveau, "wc": case, "l": lots}, ensure_ascii=False) + "\n"
+        try:
+            if meme:
+                with open(FICHIER_HISTORIQUE, "a", encoding="utf-8") as f:
+                    f.write(ligne)
+            else:                                                # la roue est revenue, ou autre compte : on repart de zero
+                _ecrire(FICHIER_HISTORIQUE, json.dumps({"compte": self.compte, "fin": fin}, ensure_ascii=False) + "\n" + ligne)
+        except OSError:
+            pass
+
+    def _noter_historique(self, d):
+        """A appeler avant _noter_niveau : le niveau du tour est celui d'avant la reponse."""
+        self._retenir(entier(d.get("WC")), [x for x in map(decoder, d.get("R") or []) if x], self.niveau or entier(d.get("CWC")))
+
     def ecouter(self, msg):
+        if msg[0] == "lws" and msg[1] == 0 and not self.attendu:   # tour fait a la main dans le jeu, ou reponse arrivee trop tard
+            d = T.json_ou_none(msg[2])
+            if isinstance(d, dict) and d.get("LWET") == 1:
+                self._noter_historique(d)
+                self._noter_niveau(d)
+            return
         if msg[0] != "sei" or msg[1] != 0:
             return
         d = T.json_ou_none(msg[2])
@@ -268,8 +402,12 @@ class Roue:
         if not self.tickets():
             return self._finir("fini" if s["faits"] else "erreur", "Tu n'as plus de ticket.")
         await self.jeu.vider()
-        await self.jeu.envoyer("lws", {"LWET": 1})
-        rep = await self.jeu.attendre("lws", DELAI)
+        self.attendu = True
+        try:
+            await self.jeu.envoyer("lws", {"LWET": 1})
+            rep = await self.jeu.attendre("lws", DELAI)
+        finally:
+            self.attendu = False
         if rep is None:
             return self._finir("erreur", SANS_REPONSE)
         d = T.json_ou_none(rep[2]) if rep[1] == 0 else None
@@ -290,15 +428,11 @@ class Roue:
         """Ajoute les lots de ce tour -> True si c'est un gros lot."""
         s, gros = self.serie, d.get("WC") == 0
         s["faits"] += 1
+        self._noter_historique(d)
         self._noter_niveau(d)
         for x in filter(None, map(lire_lot, d.get("R") or [])):
-            deja = next((g for g in s["gagnes"] if g["cle"] == x["cle"] and g["gros"] == gros), None)
-            if deja:
-                deja["n"] += x["n"]
-                deja["fois"] += 1
-            else:
-                s["gagnes"].append(dict(x, gros=gros, fois=1))
-            s["derniers"] = ([dict(x, gros=gros, tour=s["faits"])] + s["derniers"])[:DERNIERS]
+            cumuler(s["gagnes"], x, gros)
+            s["derniers"] = ([dict(x, gros=gros, tour=s["faits"], case=entier(d.get("WC")))] + s["derniers"])[:DERNIERS]
             if gros:
                 self.sortie("[ROUE] GROS LOT au tour %d : %d x %s." % (s["faits"], x["n"], sans_accents(x["nom"])))
         return gros
