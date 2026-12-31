@@ -618,7 +618,8 @@ class ModuleForteresses(tours.ModuleTours):
             raise PlusDeSoldats("Plus aucun soldat offensif autorise dans le royaume %s." % kid)
         bloc = tours.cfg_royaume(self.cfg, kid)
         # le plus rapide d'abord ; s'il n'y en a pas assez, complete par le suivant le plus rapide (le maximum permis)
-        bloc.update(soldat=ordre[0], soldats_ordre=ordre, echelles=False)
+        bloc.update(soldat=ordre[0], soldats_ordre=ordre, echelles=False,
+                    vagues_base=combat.vagues_de_base(bloc.get("vagues_base", tours.NB_VAGUES_BASE), self.niveau_joueur))
         return tours.construire_attaque(bloc, adi, pos, ai if isinstance(ai, list) and len(ai) >= 5 else tour, kid, chateau,
                                         self.effets, self._chevaux(kid), cheval_inconnu_ok=self.simulation, presets=self.presets,
                                         fiches_outils=self.fiches_outils, zone=combat.ZONE_FORTERESSE, unites=self.unites,

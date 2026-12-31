@@ -273,7 +273,7 @@ def construire_attaque(cfg, adi, pos, camp, chateau, effets, appris, camps=None,
     if par_cases and sans_bonus:
         bonus_f = bonus_a = 0
     extra = combat.vagues_supplementaires(cmd, effets, zone) if effets else 0
-    nb_vagues = int(cfg.get("vagues_base", tours.NB_VAGUES_BASE)) + extra
+    nb_vagues = combat.vagues_de_base(cfg.get("vagues_base", tours.NB_VAGUES_BASE), niveau_joueur) + extra
     places = {"L": combat.soldats_flanc(niv, bonus_f), "R": combat.soldats_flanc(niv, bonus_f), "M": combat.soldats_centre(niv, bonus_a)}
     place_outils = {"L": combat.outils_flanc(niv), "R": combat.outils_flanc(niv), "M": combat.outils_front(niv)}
     stock = combat.inventaire_depuis_adi((adi.get("gui") or {}).get("I", []))
@@ -1361,7 +1361,7 @@ def construire_corbeaux(cfg, adi, pos, camp, chateau, effets, appris, types_effe
     bonus_f, bonus_a = base_f + extra, base_a + extra
     sur = extra if extra_sur is None else min(extra, extra_sur)
     en_plus = (combat.vagues_supplementaires(cmd, effets, zone) if effets else 0) + int(leg.get("vagues", 0))
-    nb_vagues = int(cfg.get("vagues_base", tours.NB_VAGUES_BASE)) + en_plus
+    nb_vagues = combat.vagues_de_base(cfg.get("vagues_base", tours.NB_VAGUES_BASE), niveau_joueur) + en_plus
     places = {"L": combat.soldats_flanc(niv, bonus_f), "R": combat.soldats_flanc(niv, bonus_f), "M": combat.soldats_centre(niv, bonus_a)}
     surs = {"L": combat.soldats_flanc(niv, base_f + sur), "R": combat.soldats_flanc(niv, base_f + sur), "M": combat.soldats_centre(niv, base_a + sur)}
     place_outils = {"L": combat.outils_flanc(niv, leg.get("outils", 0)), "R": combat.outils_flanc(niv, leg.get("outils", 0)),

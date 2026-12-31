@@ -940,6 +940,9 @@ class ModuleIles:
             self._soldats_arrives()
         return "arrivee : tout de suite" if restant <= 0 else "arrivee dans %s" % duree(restant)
 
+    def _vagues_base(self):
+        return combat.vagues_de_base(self.cfg["vagues_base"], self.niveau_joueur)
+
     def _engins_voulus(self):
         """Engins a garder sur l'ile. -> ([(sorte, % a annuler par ces engins)], {engin: nombre} des attaques reglees par le joueur)."""
         a, fois = self.cfg["attaque"], ATTAQUES_ENGINS * len(self.cfg["commandants"])
@@ -950,7 +953,7 @@ class ModuleIles:
                   for n, cotes in (("mur", 3), ("porte", 1), ("fosse", 3), ("distance", 3))] if forts else []
         for t, g in self.grilles.items():
             compte, niveau = {}, FORTS[t]["niveau"]
-            for v in cases.vagues_de(g, max(1, self.cfg["vagues_base"])):
+            for v in cases.vagues_de(g, max(1, self._vagues_base())):
                 for c in "LMR":
                     for w, q in v[c]["T"]:
                         compte[w] = compte.get(w, 0) + (q or (combat.outils_front(niveau) if c == "M" else combat.outils_flanc(niveau)))
@@ -994,7 +997,7 @@ class ModuleIles:
             compte, niveau = {}, FORTS[t]["niveau"]
             for p in self.cfg["commandants"]:
                 centre, flanc, plus = self.places.get(p, (0, 0, 0))
-                for v in cases.vagues_de(g, max(1, self.cfg["vagues_base"] + plus)):
+                for v in cases.vagues_de(g, max(1, self._vagues_base() + plus)):
                     for c in "LMR":
                         place = combat.soldats_centre(niveau, centre) if c == "M" else combat.soldats_flanc(niveau, flanc)
                         for w, q in cases._voulus(cases.fusionner(v[c]["U"]), place, lambda w: place)[0].items():       # noqa: B023
@@ -1608,7 +1611,7 @@ class ModuleIles:
         """Attaque de ce commandant sur ce fort -> (attaque, texte), ou (None, raison). Fort regle par le joueur : son attaque exacte ; s'il
         manque des soldats, la meme avec d'autres soldats choisis du meme genre, si elle gagne ; sinon celle que le bot choisit."""
         fort, c = FORTS[f["type"]], self.cfg["attaque"]
-        vagues_max, sans_bonus = self.cfg["vagues_base"] + int(b[auto.VAGUES]), pos in self.sans_bonus
+        vagues_max, sans_bonus = self._vagues_base() + int(b[auto.VAGUES]), pos in self.sans_bonus
         cour, marge = 0 if pos in self.sans_cour else cour, self.marges.get(f["type"], auto.MARGE)
         renforts = pos not in self.sans_renforts
         ordre = sorted((w for w in self._utilisables() if w in self.tables["unites"]),

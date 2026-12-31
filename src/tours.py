@@ -1442,7 +1442,7 @@ def construire_attaque(cfg, adi, pos, tour, kid, chateau, effets, appris, cheval
     victoires = niv_brut if type_cible == 2 and kid in combat.BASE_NIVEAU_TOURS else None   # tours : le champ = nombre de victoires
     niv = combat.niveau_effectif(combat.niveau_reel(kid, type_cible, niv_brut))
     extra = combat.vagues_supplementaires(cmd, effets, zone) if effets else 0
-    nb_vagues = int(cfg.get("vagues_base", NB_VAGUES_BASE)) + extra
+    nb_vagues = combat.vagues_de_base(cfg.get("vagues_base", NB_VAGUES_BASE), niveau_joueur) + extra
     # vagues a remplir (reglage "vagues_remplies", 1 a 4 ; absent ou 4 = toutes) : les suivantes partent vides
     vr = cfg.get("vagues_remplies")
     par_cases = cfg.get("mode") == cases.MODE
@@ -3354,10 +3354,8 @@ class ModuleTours:
                 self.niveau_joueur = d["LVL"] + (ll if isinstance(ll, int) and not isinstance(ll, bool) else 0)
 
     async def _assurer_niveau(self):
-        """Cour remplie : niveau + niveau legendaire du joueur, demande au jeu (jca -> jaa : gca.O.L et LL, comme le jeu au
+        """Vagues permises et cour remplie : niveau + niveau legendaire du joueur, demande au jeu (jca -> jaa : gca.O.L et LL, comme le jeu au
         lancement) s'il n'est pas encore connu, puis tenu a jour par les messages gxp. Renvoie le niveau ou None."""
-        if not self._cour_voulue():
-            return self.niveau_joueur
         if not self._ecoute_niveau and isinstance(getattr(self.jeu, "ecouteurs", None), list):
             self.jeu.ecouteurs.append(self._ecouter_niveau)
             self._ecoute_niveau = True

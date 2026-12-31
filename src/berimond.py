@@ -1468,7 +1468,7 @@ def construire_attaque(a, aci, pos, tour, camp, effets, types_effets=None, extra
     sur, cotes = extra if extra_sur is None else min(extra, extra_sur), cotes_attaque(a)
     plafond = lambda c, e: (combat.soldats_centre(niv, base[combat.EFFET_FRONT] + e) if c == "M"            # noqa: E731
                             else combat.soldats_flanc(niv, base[combat.EFFET_FLANC] + e))
-    nb = vagues_base + (combat.vagues_supplementaires(cmd, effets, TYPE_TOUR) if effets else 0)
+    nb = combat.vagues_de_base(vagues_base, niveau_joueur) + (combat.vagues_supplementaires(cmd, effets, TYPE_TOUR) if effets else 0)
     stock = combat.inventaire_depuis_adi((aci.get("gui") or {}).get("I", []))
     pain = tours.deplier(a.get("complement"))             # soldats pain du depart encore au camp : apres les soldats choisis
     places = {"L": combat.outils_flanc(niv), "R": combat.outils_flanc(niv), "M": combat.outils_front(niv)}

@@ -48,6 +48,12 @@ def vagues_debloquees(niveau):
     return 1 + (niveau >= 13) + (niveau >= 26) + (niveau >= 51)
 
 
+def vagues_de_base(reglage, niveau_joueur):
+    """31/12 : vagues sans le bonus du commandant, jamais plus que le niveau du joueur n'en permet (sinon refus 91, INVALID_ARMY_REQUEST).
+    Niveau pas encore connu (None) : le reglage."""
+    return min(int(reglage), vagues_debloquees(niveau_joueur)) if niveau_joueur else int(reglage)
+
+
 def charger_unites(chemin_items):
     """{wodID: fiche} des unites combattantes offensives (fightType 0) ; role melee/ranged."""
     with open(chemin_items, encoding="utf-8") as f:
