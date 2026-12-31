@@ -1259,7 +1259,7 @@ function choixCotes(valeur, choisir){
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
 const nomCheval = c => (CHEVAL.find(x => x[0] === c) || ["", "?"])[1].toLowerCase();
-const VERSION = "2026-12-31-commandants";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2026-12-31-vagues";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
 const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null, berimond:null, iles:null};      // formulaires en cours
 const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false, berimond:false, iles:false};
@@ -1380,6 +1380,9 @@ function lignesCommunes(mod, b, avecEchelles, genre="tours", titre="Régler l'at
     const nb = b.vagues_remplies === undefined ? 4 : Math.min(4, Math.max(1, +b.vagues_remplies || 4));
     const ps = el("div",{class:"presets"}, [0,1,2,3].slice(0, nb).map(i => el("label",{class:"champ"}, i===3 ? "Vague 4 et +" : "Vague "+(i+1),
       el("input",{type:"number", min:1, max:30, value:(b.presets||[])[i] ?? 1, oninput:e => { b.presets[i] = e.target.value === "" ? "" : +e.target.value; changer(mod,false); }}))));
+    if(mod === "tours") lignes.push(el("div",{class:"ligne"}, el("span",{},"Vagues à envoyer"),
+      el("div",{}, segment([[1,"1"],[2,"2"],[3,"3"],[4,"Toutes"]], nb, v => { b.vagues_remplies = v; changer(mod); }),
+        el("p",{class:"aide", style:"margin:6px 0 0"}, "Jamais plus que ton niveau n'en permet."))));
     lignes.push(el("div",{class:"ligne"}, el("span",{},"Présélection par vague"), ps));
   }
   if(avecEchelles && b.mode !== "cases"){
@@ -1704,7 +1707,7 @@ function dessinerTours(){
   const blocs = $("#t-blocs"), ouvert = plis(blocs); blocs.replaceChildren();
   for(const k of s.royaumes){
     const b = s.reglages[k];
-    const resume = (b.mode === "auto" ? texteCotes(b.cotes) : b.mode === "cases" ? "case par case" : "présélections") + " · " + nomCheval(b.cheval) + " · " + b.rayon + " cases"
+    const resume = (b.mode === "auto" ? texteCotes(b.cotes) : b.mode === "cases" ? "case par case" : "présélections" + (b.vagues_remplies < 4 ? " (" + pl(b.vagues_remplies, "vague") + ")" : "")) + " · " + nomCheval(b.cheval) + " · " + b.rayon + " cases"
       + (k === 0 ? suffixeDepart(s.chateaux[0]) : "");
     let lignes = lignesCommunes("tours", b, true, "tours", "Attaque des tours, royaume " + NOMS[k]);
     if(k === 0) lignes = [lignes[0], el("div",{class:"avec-depart"}, el("div",{}, lignes.slice(1)), boutonDepart(departTours()))];
@@ -2625,7 +2628,8 @@ $("#f-cmd").addEventListener("input", e => { etat.forteresses.commandants = e.ta
 /* ------------------------------------------------------------------ enregistrer / annuler */
 function versServeur(mod){
   const s = etat[mod]; const regl = {};
-  for(const k of s.royaumes){ const b = Object.assign({}, s.reglages[k]); if(b.mode !== "presets") delete b.presets; else delete b.cotes;
+  for(const k of s.royaumes){ const b = Object.assign({}, s.reglages[k]); if(b.mode !== "presets") delete b.presets;
+    else { delete b.cotes; const nb = +b.vagues_remplies || 4; b.presets = (b.presets || [1,1,1,1]).map((x, i) => i < nb || x >= 1 && x <= 30 ? x : 1); }   // une case cachée ne bloque pas
     if(mod === "tours" && b.mode === "presets" && Array.isArray(b.soldats)) b.soldats = b.soldats.slice(0, 1); if(b.cheval !== "CF") delete b.distance_plumes; regl[k] = b; }
   const d = {commandants: s.commandants, royaumes: s.royaumes, reglages: regl};
   if(mod === "forteresses") d.reserve = {secondes: +s.reserve.secondes || 0, max: +s.reserve.max || 1};

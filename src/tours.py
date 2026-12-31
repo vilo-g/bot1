@@ -808,7 +808,9 @@ def lignes_reglages(b):
     l = []
     if b["mode"] == "presets":
         p = b["presets"]
-        l.append("mode : PRESELECTIONS  (vague 1 : %d, vague 2 : %d, vague 3 : %d, vague 4 et suivantes : %d)" % tuple(p[:4]))
+        n = nb_preselections(b)
+        l.append("mode : PRESELECTIONS  (%s)" % ", ".join("vague %s : %d" % ("4 et suivantes" if i == 3 else i + 1, p[i]) for i in range(n))
+                 + ("" if n == NB_PRESELECTIONS_DEMANDEES else " ; %d vague(s) par attaque" % n))
         l.append("soldats manquants d'une preselection : %s, puis unites a distance les plus fortes, puis corps a corps ; echelles : %s"
                  % (nom_unite(soldats_de(b)[0]), "oui (%d sur la vague 1 d'un cote sans soldat)" % NB_ECHELLES if b.get("echelles") else "non"))
     elif b["mode"] == cases.MODE:
@@ -886,6 +888,8 @@ def reglages_valides(b):
             return False
         if b["mode"] == "presets" and not preselections_valides(b["presets"]):
             return False
+        if "vagues_remplies" in b and (b["vagues_remplies"] not in (1, 2, 3, 4) or isinstance(b["vagues_remplies"], bool)):
+            return False
         if b["cheval"] not in ("C", "F", "CF") or (b["cheval"] == "CF" and not b.get("distance_plumes")):
             return False
         if "soldats" in b and (not isinstance(b["soldats"], list) or not 1 <= len(b["soldats"]) <= NB_SOLDATS_MAX
@@ -912,6 +916,11 @@ def config_valide(cfg):
         return all(reglages_valides(cfg["reglages"].get(str(k))) for k in cfg["royaumes"])
     except (KeyError, TypeError, AttributeError):
         return False
+
+
+def nb_preselections(b):
+    """31/12 : preselections utiles : celles des vagues a envoyer (vagues_remplies ; absent ou 4 = toutes)."""
+    return min(b.get("vagues_remplies") or NB_PRESELECTIONS_DEMANDEES, NB_PRESELECTIONS_DEMANDEES)
 
 
 def preselection_pour_vague(cfg, i):
@@ -1273,7 +1282,7 @@ def verifier_presets(cfg, presets):
                           "Relance, ou choisis R (remplissage automatique) avec --reconfigurer.")
     dispo = ", ".join("%d (%s)" % (i + 1, presets[i]["nom"]) for i in sorted(presets)) or "aucune"
     for kid in royaumes_en_presets(cfg):
-        for i in range(NB_PRESELECTIONS_DEMANDEES):
+        for i in range(nb_preselections(cfg["reglages"][str(kid)])):
             num = cfg["reglages"][str(kid)]["presets"][i]
             if num - 1 not in presets:
                 raise ArretModule("Royaume %d (%s) : la preselection numero %d (vague %d) n'existe pas ou n'est pas debloquee sur ce "
@@ -1287,7 +1296,7 @@ def lignes_presets(cfg, presets):
     for kid in royaumes_en_presets(cfg):
         p = cfg["reglages"][str(kid)]["presets"]
         res += ["royaume %d (%s), vague %d : preselection %d (%s)" % (kid, ROYAUMES[kid], i + 1, p[i], presets[p[i] - 1]["nom"])
-                for i in range(NB_PRESELECTIONS_DEMANDEES)]
+                for i in range(nb_preselections(cfg["reglages"][str(kid)]))]
     return res
 
 

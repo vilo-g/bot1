@@ -62,7 +62,7 @@ NOMS_UNITES = {215: "Vierge à bouclier", 2069: "Guerrier à arc court relique",
                10: "Horreur mortelle vétéran", 9: "Horreur démoniaque vétéran", 545: "Gardien écaille-lige",
                556: "Tireur de la dure écaille", 523: "Archer ailé de verre", 484: "Pisteuse esseulée", 277: "Loup féroce",
                753: "Tueur de démons"}     # noms avec accents pour la page
-VERSION = "2026-12-31-commandants"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
+VERSION = "2026-12-31-vagues"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
 ETAT_PERIME = 30            # secondes : sans nouvelle du bot depuis plus longtemps, on le considere arrete
 JOURNAUX = {"bot": lambda: bot.FICHIER_CONSOLE, "tours": lambda: tours.FICHIER_JOURNAL,
             "forteresses": lambda: forteresses.FICHIER_JOURNAL}
@@ -250,6 +250,10 @@ def normaliser_tours(data, ancienne=None):
         nom = "Royaume %s" % tours.ROYAUMES[k]
         b = {}
         _reglages_communs(src, nom, erreurs, b)
+        if b.get("mode") == "presets" and src.get("vagues_remplies") is not None:      # 31/12 : 1 a 3 vagues seulement ; 4 = toutes
+            v = _entier(src["vagues_remplies"], "%s, vagues à envoyer" % nom, 1, 4, erreurs)
+            if v is not None:
+                b["vagues_remplies"] = v
         sol = src.get("soldats")
         if (not isinstance(sol, list) or not 1 <= len(sol) <= tours.NB_SOLDATS_MAX or len(set(map(str, sol))) != len(sol)
                 or not all(isinstance(x, int) and not isinstance(x, bool) and x in tours.IDS_UNITES_TOURS for x in sol)):
