@@ -634,7 +634,7 @@ Puis l'ajouter à la liste `MODULES` en haut de `src/bot.py` : il apparaît dans
 Sous Journal : pour chaque château, soldats présents / dehors / blessés (détail avec images au clic), nourriture, hydromel, miel et bœuf avec
 le gain par heure et le temps avant pénurie, autres ressources, porte ouverte, canto, armées en route et attaques qui arrivent.
 31/12 : total du compte en haut (soldats attaque / défense, hydromel par heure, commandants libres), butin des armées qui rentrent (`A.G`) ;
-ligne fermée : canto, bois ou pierre plein.
+ligne fermée : canto, bois ou pierre plein. Pleine largeur (1, 2 ou 3 colonnes selon la place) ; engins en lignes courtes, 12 par genre puis « Voir les autres ».
 
 - **Aucune demande en plus** tant que la page est fermée : le bot garde ce qu'il reçoit (`src/chateaux_direct.py`). `dcl {"CD":1}` donne tous les
   châteaux en un message ; Transferts et Matériaux le demandent déjà toutes les 5 min. Page ouverte et relevé de plus de 5 min : une seule
