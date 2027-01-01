@@ -50,6 +50,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cases            # noqa: E402
 import combat           # noqa: E402
+import difficulte       # noqa: E402
 import montee           # noqa: E402
 import tours            # noqa: E402
 import khan_defense     # noqa: E402
@@ -742,6 +743,7 @@ class ModuleNomades(GardeSoldats, montee.ModuleMontee):
 
     # ------------------------------------------------------------------ demarrage
     async def preparer(self):
+        await difficulte.assurer(self, {ZONE_CAMP: difficulte.NOMADES, ZONE_SAMOURAIS: difficulte.SAMOURAIS}.get(self.ev["zone"]))
         e = await self._lire_tour()
         camp, autre = self.ev["camp"], {ZONE_CAMP: "un camp nomade", ZONE_SAMOURAIS: "un camp samourai"}
         if e is False:
@@ -1022,6 +1024,7 @@ class ModuleKhan(ModuleNomades):
         return False
 
     async def preparer(self):
+        await difficulte.assurer(self, difficulte.NOMADES)
         rep = await self._demander("fnm", {"T": ZONE_KHAN, "KID": KID, "LMIN": -1, "LMAX": -1, "NID": -801})
         if not rep:
             raise tours.PasDeReponse("KHAN : le jeu ne donne pas le camp du Khan")
@@ -2036,6 +2039,7 @@ class ModuleCorbeaux(GardeSoldats, tours.ModuleTours):
     async def preparer(self):
         """Cherche les 10 camps autour du chateau principal (20 cases au plus) : aucun = l'evenement n'est pas en cours, ou
         ce n'est pas le bon sous-module (demande du joueur : le bot doit s'en rendre compte et arreter ce module)."""
+        await difficulte.assurer(self, difficulte.CORBEAUX)
         lu = await self._lire_legende()
         if self.cfg.get("remplir_cour", True) and not await self._lire_niveau():
             self._noter("   niveau du joueur pas lu (le jeu n'a pas repondu) : la cour restera vide jusqu'au premier combat.")

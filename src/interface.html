@@ -415,6 +415,9 @@ button.rarete{font:inherit;color:inherit;text-align:left}button.rarete:focus-vis
 #choix-modules label.bloque{opacity:.45;cursor:not-allowed}
 .tete-ev{display:flex;align-items:center;gap:14px}.tete-ev img{width:54px;height:54px;object-fit:contain;flex:none}.tete-ev h2{margin:0}.tete-ev .aide{margin:4px 0 0}
 .reglages-ev{display:grid;gap:14px;margin-top:16px}
+.difficulte{margin-top:14px;max-width:440px}
+.difficulte .aide{margin:6px 0 0}
+.difficulte .msg{margin:6px 0 0;font-size:13px}.difficulte .msg.ok{color:var(--ok)}.difficulte .msg.err{color:var(--errtx)}
 .choix-sous{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px}
 .choix-sous button{display:flex;align-items:center;gap:12px;padding:10px 14px;border:1px solid var(--line2);border-radius:calc(12px*var(--rk));background:var(--panel2);color:var(--text);font:inherit;cursor:pointer;text-align:left}
 .choix-sous button img{width:44px;height:44px;object-fit:contain;flex:none;border-radius:calc(8px*var(--rk))}
@@ -941,17 +944,20 @@ header{flex-wrap:wrap;gap:8px 12px;padding:12px 16px}header>div:first-child{flex
         </div>
         <div class="carte" id="ev-carte-nomades">
           <div class="tete-ev"><img id="ev-logo-nomades" alt="" hidden><div><h2>Nomades</h2><p class="aide">Attaque le camp en boucle et saute son délai avec tes passe-temps. Jamais de rubis.</p></div></div>
+          <div class="difficulte" data-evt="72"></div>
           <div id="ev-progres"></div>
           <div class="reglages-ev" id="ev-nomades"></div>
         </div>
         <div class="carte" id="ev-carte-corbeaux">
           <div class="tete-ev"><img id="ev-logo-corbeaux" alt="" hidden><div><h2>Corbeaux de sang</h2><p class="aide">Attaque les 10 camps autour de ton château vert, le plus proche d'abord. Jamais de rubis.</p></div></div>
+          <div class="difficulte" data-evt="103"></div>
           <div id="ev-progres-corbeaux"></div>
           <div class="reglages-ev" id="ev-corbeaux"></div>
         </div>
         <div class="carte" id="ev-carte-samourais">
           <div class="tete-ev"><img id="ev-logo-samourais" alt="" hidden><div><h2>Samouraïs</h2><p class="aide">Attaque le camp en boucle et saute son délai avec tes passe-temps. Jamais de rubis.</p></div></div>
           <p class="aide" style="margin:8px 0 0">Châteaux et cantons des Daimyos : <button type="button" class="lien-page" id="ev-vers-daimyo">page Daimyo</button></p>
+          <div class="difficulte" data-evt="80"></div>
           <div id="ev-progres-samourais"></div>
           <div class="reglages-ev" id="ev-samourais"></div>
         </div>
@@ -1006,6 +1012,7 @@ header{flex-wrap:wrap;gap:8px 12px;padding:12px 16px}header>div:first-child{flex
         <div class="carte">
           <h2>Légion des Daimyo</h2>
           <p class="aide">Pendant l'événement des samouraïs. L'attaque et la défense peuvent marcher ensemble. Jamais de rubis.</p>
+          <div class="difficulte" data-evt="80"></div>
           <div id="da-vu"></div>
           <div id="da-progres"></div>
         </div>
@@ -1248,6 +1255,7 @@ header{flex-wrap:wrap;gap:8px 12px;padding:12px 16px}header>div:first-child{flex
       <section class="page" id="page-khan">
         <div class="carte">
           <div class="tete-ev"><img id="ev-logo-khan" alt="" hidden><div><h2>Camp du Khan</h2><p class="aide">Attaque le camp du Khan de ton alliance pour remplir ta barre de rage, sans rubis.</p></div></div>
+          <div class="difficulte" data-evt="72"></div>
           <div id="ev-progres-khan"></div>
           <div class="reglages-ev" id="ev-khan"></div>
         </div>
@@ -1287,7 +1295,7 @@ function choixCotes(valeur, choisir){
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
 const nomCheval = c => (CHEVAL.find(x => x[0] === c) || ["", "?"])[1].toLowerCase();
-const VERSION = "2027-01-01-daimyo";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2027-01-01-difficulte";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
 const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null, berimond:null, iles:null, daimyo:null};      // formulaires en cours
 const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false, berimond:false, iles:false, daimyo:false};
@@ -1373,7 +1381,7 @@ function chargerFormulaires(){
   etat.evenements = etatEvenements(serveur.config.evenements);
   etat.berimond = etatBerimond(serveur.config.berimond); etat.iles = etatIles(serveur.config.iles); etat.daimyo = etatDaimyo(serveur.config.daimyo);
   sale.daimyo = sale.iles = sale.berimond = sale.tours = sale.forteresses = sale.achats = sale.defense = sale.transferts = sale.recrutement = sale.materiaux = sale.montee = sale.evenements = sale.khan = false;
-  dessinerTours(); dessinerFort(); dessinerAchats(); dessinerDefense(); dessinerTransferts(); dessinerRecrutement(); dessinerMateriaux(); dessinerMontee(); dessinerEvenements(); dessinerBerimond(); dessinerIles(); dessinerDaimyo();
+  dessinerTours(); dessinerFort(); dessinerAchats(); dessinerDefense(); dessinerTransferts(); dessinerRecrutement(); dessinerMateriaux(); dessinerMontee(); dessinerEvenements(); dessinerBerimond(); dessinerIles(); dessinerDaimyo(); dessinerDifficultes();
   marquer("daimyo"); marquer("iles"); marquer("berimond"); marquer("tours"); marquer("forteresses"); marquer("achats"); marquer("defense"); marquer("transferts"); marquer("recrutement"); marquer("materiaux"); marquer("montee"); marquer("evenements"); marquer("khan");
   for(const id of ["t-cmd", "f-cmd"]) if($("#" + id).value) verifierCommandants(id);   // reglages enregistres faux : signales tout de suite
 }
@@ -5345,6 +5353,28 @@ $("#da-enregistrer").addEventListener("click", async () => {
     liste.replaceChildren(...(ex.erreurs || ["Erreur inconnue."]).map(x => el("li",{}, x)));
   }
 });
+// ---- difficulté de l'événement (01/01) : la même pour samouraïs + Daimyo, et pour nomades + Khan ; enregistrée tout de suite
+function dessinerDifficultes(evt, texte, classe){
+  const d = serveur.difficultes; if(!d) return;
+  for(const z of document.querySelectorAll(".difficulte")){
+    const e = z.dataset.evt, vu = (d.vu || {})[e] || {}, libres = vu.debloquees, voulu = d.voulu[e] || 0;
+    const s = el("select", {}, el("option", {value:"0"}, "Je la choisis dans le jeu"));
+    for(let r = 10; r >= 1; r--) s.append(el("option", {value:String(r)}, d.noms[r] + (libres && !libres.includes(r) ? " (pas débloquée)" : "")));
+    s.value = String(voulu);
+    s.addEventListener("change", async () => {
+      s.disabled = true;
+      try{
+        await api("/api/config/difficultes", {evenement:+e, rang:+s.value});
+        d.voulu[e] = +s.value; dessinerDifficultes(e, "Enregistré. Pris en compte au prochain lancement du bot.", "ok");
+      }catch(x){ dessinerDifficultes(e, ((x && x.erreurs) || ["Pas enregistré : réessaie."]).join(" "), "err"); }
+    });
+    const aussi = {80:"Samouraïs et Daimyo : la même difficulté.", 72:"Nomades et Khan : la même difficulté."}[e] || "";
+    z.replaceChildren(el("label", {class:"champ"}, "Difficulté", s),
+      el("p", {class:"aide"}, (voulu ? "Choisie au lancement si elle ne l'est pas déjà. Pas débloquée : le bot prend la plus haute en dessous. Jamais de rubis. " : "") + aussi),
+      ...(vu.rang ? [el("p", {class:"aide"}, "Vue dans le jeu : " + d.noms[vu.rang] + " (il y a " + depuis(vu.t) + ").")] : []),
+      ...(texte && evt === e ? [el("p", {class:"msg " + classe, role:"status"}, texte)] : []));
+  }
+}
 $("#ev-vers-daimyo").addEventListener("click", () => aller("daimyo"));
 function configOk(nom){
   const c = serveur && serveur.config[nom];

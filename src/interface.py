@@ -42,6 +42,7 @@ import bilan        # noqa: E402
 import recrutement  # noqa: E402
 import materiaux    # noqa: E402
 import defense      # noqa: E402
+import difficulte   # noqa: E402
 import transferts   # noqa: E402
 import montee       # noqa: E402
 import evenements   # noqa: E402
@@ -64,7 +65,7 @@ NOMS_UNITES = {215: "Vierge à bouclier", 2069: "Guerrier à arc court relique",
                556: "Tireur de la dure écaille", 523: "Archer ailé de verre", 484: "Pisteuse esseulée", 277: "Loup féroce"}     # noms avec accents pour la page
 # 31/12 : les autres soldats, nom du jeu (src/unites.json)
 NOMS_UNITES = {**{w: u[0] for w, u in chateaux_direct.lire_unites().items() if w in tours.IDS_UNITES_TOURS}, 299: "Valkyrie pisteuse de Pâques", **NOMS_UNITES}
-VERSION = "2027-01-01-daimyo"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
+VERSION = "2027-01-01-difficulte"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
 ETAT_PERIME = 30            # secondes : sans nouvelle du bot depuis plus longtemps, on le considere arrete
 JOURNAUX = {"bot": lambda: bot.FICHIER_CONSOLE, "tours": lambda: tours.FICHIER_JOURNAL,
             "forteresses": lambda: forteresses.FICHIER_JOURNAL}
@@ -891,6 +892,21 @@ def normaliser_iles(data, ancienne=None):
     if not iles.config_valide(cfg):
         raise ErreurSaisie(["Réglages incomplets."])
     return cfg
+
+
+def page_difficultes(tout):
+    """Difficulte voulue pour chaque evenement, et ce que le bot a vu dans le jeu (captures/difficultes.json)."""
+    voulu = difficulte.reglages(tout)
+    return {"noms": {str(r): n for r, n in difficulte.NOMS.items()}, "voulu": {str(e): voulu.get(e, 0) for e in difficulte.EVENEMENTS},
+            "vu": difficulte.lire_vu(tout.get("pseudo"))}
+
+
+def normaliser_difficultes(d, avant):
+    """Un evenement a la fois : {"evenement": 80, "rang": 7}, 0 = le joueur choisit lui-meme. Le rang 11 demande des rubis : refuse."""
+    e, r = d.get("evenement"), d.get("rang")
+    if type(e) is not int or type(r) is not int or e not in difficulte.EVENEMENTS or not 0 <= r <= 10:
+        raise ErreurSaisie(["Difficulté inconnue."])
+    return dict({str(k): v for k, v in difficulte.reglages({difficulte.RUBRIQUE: avant}).items()}, **{str(e): r})
 
 
 def page_daimyo(cfg, compte=""):
@@ -2004,6 +2020,7 @@ def tout_etat():
                        "evenements": _config_evenements_page(tout.get(evenements.RUBRIQUE)), "berimond": tout.get(berimond.RUBRIQUE),
                        "iles": tout.get(iles.RUBRIQUE), "daimyo": tout.get(daimyo.RUBRIQUE)},
             "daimyo": page_daimyo(tout.get(daimyo.RUBRIQUE), tout.get("pseudo")),
+            "difficultes": page_difficultes(tout),
             "iles": page_iles(tout.get(iles.RUBRIQUE)),
             "berimond": page_berimond(tout.get(berimond.RUBRIQUE)),
             "vente": tours.vente.pour_la_page(tours.FICHIER_ITEMS),
@@ -2103,6 +2120,8 @@ def enregistrer(rubrique, data):
             cfg = normaliser_iles(data, tout.get(iles.RUBRIQUE))
         elif rubrique == "daimyo":
             cfg = normaliser_daimyo(data, tout.get(daimyo.RUBRIQUE))
+        elif rubrique == "difficultes":
+            cfg = normaliser_difficultes(data, tout.get(difficulte.RUBRIQUE))
         else:
             raise ErreurSaisie(["Rubrique inconnue."])
         tours.memoriser_config(cfg, rubrique={"forteresses": forteresses.RUBRIQUE, "lanceur": bot.RUBRIQUE}.get(rubrique, rubrique))

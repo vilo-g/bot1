@@ -108,6 +108,20 @@ page : voir « Châteaux de départ » dans `docs/module-tours.md`. Les soldats 
 - Arrêt : après N attaques (0 = pas de limite), une fois les dernières arrivées.
 - Journal : `captures/journal_corbeaux.txt`.
 
+## Difficulté de l'événement (01/01)
+
+`src/difficulte.py`, rubrique `difficultes` de `config.json` (`{"80": 7}` : samouraïs en Expert), choisie en haut des pages Événements, Khan et
+Daimyo. Une seule pour samouraïs + Daimyo (80), une pour nomades + Khan (72), une pour les Corbeaux de sang (103). Rien de choisi : le bot n'y touche pas.
+
+Au démarrage du module, si elle n'est pas encore choisie dans le jeu (`sei`, champ `EDID`) :
+
+- le bot demande les succès terminés (`vli`) : ils débloquent les difficultés 5 à 10 (`unlocksDifficulty` dans `items.json`) ;
+- il choisit celle voulue (`sede`), ou la plus haute débloquée en dessous ;
+- succès pas lus : rien n'est choisi, nouvel essai plus tard, car le choix est définitif pour l'événement ;
+- jamais de rubis (`C2U` toujours à 0). Grand maître demande des rubis : pas proposé.
+
+Commandes lues dans le code du jeu, testées sur un faux jeu : `vli` et `sede` ne sont dans aucune capture.
+
 ## Daimyo (01/01)
 
 Module à part (`src/daimyo.py`, page Daimyo, rubrique `daimyo` de `config.json`), pendant l'événement des samouraïs. Deux parties, seules ou ensemble :

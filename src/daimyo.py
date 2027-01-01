@@ -31,6 +31,7 @@ import attaque_auto as auto    # noqa: E402
 import cases            # noqa: E402
 import combat           # noqa: E402
 import defense          # noqa: E402
+import difficulte       # noqa: E402
 import evenements       # noqa: E402
 import khan_defense     # noqa: E402
 import montee           # noqa: E402
@@ -44,8 +45,7 @@ ZONE_CHATEAU, ZONE_CANTON = 37, 38
 EVENEMENT = 80                      # eventID des samourais (items.json)
 MOUVEMENT_DAIMYO = 27               # champ T de l'armee d'un Daimyo qui attaque un canton
 CAPACITES = {1: 1500, 2: 2500, 3: 4000, 4: 5000}      # soldats au plus dans un canton (items.json, toutes difficultes) ; le vrai : palier
-DIFFICULTES = {1: "Facile", 2: "Facile+", 3: "Intermédiaire", 4: "Intermédiaire+", 5: "Difficile", 6: "Difficile+", 7: "Expert",
-               8: "Expert+", 9: "Maître", 10: "Maître+", 11: "Grand maître"}
+DIFFICULTES = difficulte.NOMS
 FICHIER_VU = os.path.join(tours.DOSSIER_CAPTURES, "daimyo.json")     # dernier etat lu dans le jeu (interface)
 RELIRE = 600                        # s entre deux lectures de gda
 ABSENCES_MAX = 2                    # lectures de suite sans aucun camp : evenement fini
@@ -1122,6 +1122,7 @@ class ModuleDaimyo(tours.ModuleTours):
 
     # ---- demarrage et passages
     async def preparer(self):
+        await difficulte.assurer(self, difficulte.SAMOURAIS)
         if not await self.lire_etat():
             raise tours.PasDeReponse("le jeu ne donne pas les camps des Daimyos")
         if self.absences:
