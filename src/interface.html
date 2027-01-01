@@ -1296,7 +1296,7 @@ function choixCotes(valeur, choisir){
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
 const nomCheval = c => (CHEVAL.find(x => x[0] === c) || ["", "?"])[1].toLowerCase();
-const VERSION = "2027-01-01-defaites";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2027-01-02-medailles";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
 const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null, berimond:null, iles:null, daimyo:null};      // formulaires en cours
 const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false, berimond:false, iles:false, daimyo:false};
@@ -5343,14 +5343,14 @@ function dessinerDaimyo(){
   progresDaimyo();
 }
 const partiesDai = p => [["attaque", "attaque", "château"], ["defense", "défense", "canton"]].filter(([k]) => p[k]).map(([k, mot, lieu]) => { const x = p[k], t = Date.now() / 1000;
-  return {k, mot, x, compte:fmtN(x.combats) + (x.max_combats ? " / " + fmtN(x.max_combats) : ""), points:fmtN(x.points) + (x.max_points ? " / " + fmtN(x.max_points) : ""),
+  return {k, mot, x, compte:fmtN(x.combats) + (x.max_combats ? " / " + fmtN(x.max_combats) : ""), gains:fmtN(x.medailles || 0) + " médailles · " + fmtN(x.points) + (x.max_points ? " / " + fmtN(x.max_points) : "") + " points shogun (niveau du camp)",
     camps:Object.entries(x.camps).map(([g, c]) => lieu + " " + g + (c.niveau ? " (niveau " + c.niveau + ")" : "") + " : " + (c.arrete ? "arrêté, " + c.arrete : [pl(c.gagnees, "victoire"), c.en_route ? c.en_route + " en route" : null,
       c.arrivee > t ? "le Daimyo arrive dans " + dans(c.arrivee) : c.recharge > t ? "recharge " + dans(c.recharge) : null, c.pause && !(c.arrivee > t) ? c.pause : null,
       (c.ecartes || []).length ? (c.ecartes.length > 1 ? "commandants " + c.ecartes.join(" et ") + " mis de côté : ils perdent" : "commandant " + c.ecartes[0] + " mis de côté : il perd") : null].filter(Boolean).join(", ")))}; });
 function progresDaimyo(){
   const p = (serveur.bot || {}).etat === "en_marche" && serveur.bot.daimyo, zone = $("#da-progres"); if(!zone) return;
   zone.replaceChildren(...(p ? p.pause ? [el("p",{class:"aide", style:"margin:8px 0 0;color:var(--orange)"}, p.pause)] : partiesDai(p).map(x => el("p",{class:"aide", style:"margin:8px 0 0;color:var(--text)"},
-    (x.k === "attaque" ? "Attaques : " : "Défenses : ") + x.compte + ", " + x.points + " points shogun. " + x.camps.join(" · ") + ".")) : []));
+    (x.k === "attaque" ? "Attaques : " : "Défenses : ") + x.compte + ", " + x.gains + ". " + x.camps.join(" · ") + ".")) : []));
 }
 $("#da-annuler").addEventListener("click", () => { etat.daimyo = etatDaimyo(serveur.config.daimyo); sale.daimyo = false; dessinerDaimyo(); marquer("daimyo"); $("#da-erreurs").replaceChildren(); pastilles(); });
 $("#da-enregistrer").addEventListener("click", async () => {
@@ -5575,7 +5575,7 @@ function dessinerEtat(){
         el("small",{}, texteIles(p).join(" · ")),
         p.pause && !fin ? el("small",{style:"color:var(--orange)"}, p.pause) : null, fin ? el("small",{style:FINI.test(fin) ? null : "color:var(--errtx)"}, (FINI.test(fin) ? "terminé : " : "arrêté : ") + fin) : null)); }
     if(b.daimyo) for(const x of partiesDai(b.daimyo)) ch.append(el("div",{class:"chiffre large"}, el("small",{}, x.k === "attaque" ? "Daimyo : attaques" : "Daimyo : défenses"), el("b",{}, x.compte),
-        el("small",{}, x.points + " points shogun · " + x.camps.join(" · "))));
+        el("small",{}, x.gains + " · " + x.camps.join(" · "))));
     for(const [nom, p] of Object.entries(b.montee || {})) ch.append(el("div",{class:"chiffre"}, el("small",{}, "Tours lev max : tour " + NOMS[p.royaume] + " (" + p.x + "," + p.y + "), niveau"),
         el("b",{}, p.niveau != null ? p.niveau + " / " + p.niveau_vise : "…"),
         el("small",{}, (p.victoires != null ? p.victoires + " / " + p.victoires_visees + " victoires · " : "") + pl(p.attaques, "attaque") + ", " + p.en_route + " en route"
@@ -5841,7 +5841,7 @@ function trajetsChx(l, t){
   return res;
 }
 const NOMS_BUTIN = [["C1","Pièces"], ["C2","Rubis"], ["F","Nourriture"], ["W","Bois"], ["S","Pierre"], ["I","Fer"], ["C","Charbon"], ["O","Huile"], ["G","Verre"], ["HONEY","Miel"], ["MEAD","Hydromel"], ["BEEF","Bœuf"],
-  ["KT","Tablettes"], ["ST","Jetons de samouraïs"], ["A","Aigues-marines"], ["IAP","Points des îles"]];
+  ["KT","Tablettes"], ["ST","Jetons de samouraïs"], ["SM","Médailles de samouraïs"], ["SP","Points shogun (niveau des camps)"], ["A","Aigues-marines"], ["IAP","Points des îles"]];
 const NOMS_CIBLES = {tours:"Tours", forteresses:"Forteresses", nomades:"Nomades", samourais:"Samouraïs", corbeaux:"Corbeaux de sang", khan:"Khan", iles:"Îles", daimyo:"Daimyo", berimond:"Bérimond", autres:"Autres"};
 const bilanVide = b => !b || !b.attaques && !b.pieces && !b.pieces_depensees && !b.rubis && !b.rubis_depenses && !b.partis && !(b.secondes >= 60);
 function sommeBilans(l){

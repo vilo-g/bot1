@@ -14,7 +14,7 @@ Messages du jeu (capture du 01/01) :
   gda {} -> {"DC": [chateaux], "DT": [cantons]} ; chacun {"PX","PY","R": camp 1 a 4,"L": niveau,"SP": points du camp,"CD": recharge restante,
       "CDC": combats deja faits,"DDCID": identifiant du palier (items.json, eventAutoScalingCamps)} ;
   carte : [37 (chateau) ou 38 (canton), x, y, ?, -1, recharge restante, recharge totale, prix en rubis, DDCID, ...] ;
-  attaque : adi, cra comme un camp samourai ; combat gagne : cat A.G contient ["SP", points] (rien : combat perdu) ;
+  attaque : adi, cra comme un camp samourai ; combat gagne : cat A.G contient ["SP", points de shogun] et ["SM", medailles] (rien : combat perdu) ;
   msd : saute la recharge (chateaux et cantons), comme pour une tour ;
   sdi {"TX","TY","SX","SY"} -> gui.I : soldats du chateau principal ; cdd {"SID": ce chateau,"TX","TY","A": [[soldat, nombre]]} : soldats mis
       tout de suite dans le canton, gratuits, jusqu'a la fin de l'evenement (on ne peut pas en mettre plus que unitCapacity) ;
@@ -354,7 +354,7 @@ class CampDaimyo(evenements.ModuleNomades):
         self.tables = tables
         self.derniere_recharge = 0       # recharge totale du dernier combat (elle grandit a chaque combat)
         self.reduction = 1.0             # part restante apres la reduction de l'alliance
-        self.points = 0
+        self.points = self.medailles = 0
         self.absent = True               # pas encore vu dans gda
         self.raison = None               # pourquoi ce camp est arrete
         self.passes_dits = False
@@ -409,8 +409,9 @@ class CampDaimyo(evenements.ModuleNomades):
         super()._combat(d)
         if len(self.combats) > n:
             gains = (d.get("A") or {}).get("G")
-            self.combats[-1]["points"] = sum(g[1] for g in gains if isinstance(g, list) and len(g) == 2 and g[0] == "SP"
-                                             and isinstance(g[1], (int, float))) if isinstance(gains, list) else 0
+            for cle, nom in (("SP", "points"), ("SM", "medailles")):
+                self.combats[-1][nom] = sum(g[1] for g in gains if isinstance(g, list) and len(g) == 2 and g[0] == cle
+                                            and isinstance(g[1], (int, float))) if isinstance(gains, list) else 0
             sa = d["A"]["M"]["SA"]
             if len(sa) > 6 and isinstance(sa[6], (int, float)) and 0 < sa[5] <= sa[6]:
                 self.reduction = max(0.1, sa[5] / sa[6])
@@ -425,9 +426,10 @@ class CampDaimyo(evenements.ModuleNomades):
                 self.defaites.pop(c["pos"], None)
                 self.victoires_gagnees += 1
                 self.points += int(c["points"])
+                self.medailles += int(c.get("medailles") or 0)
                 self.sans_hausse = 0
-                self._noter("COMBAT (%s) : chateau %d, victoire : +%d points shogun ; recharge %s. %s." % (
-                    qui, self.grade, c["points"], duree(max(0, c["T"])), self.chef.texte_compte("attaque")))
+                self._noter("COMBAT (%s) : chateau %d, victoire : +%d medailles, +%d points shogun ; recharge %s. %s." % (
+                    qui, self.grade, c.get("medailles") or 0, c["points"], duree(max(0, c["T"])), self.chef.texte_compte("attaque")))
             elif c["T"] > 2 and not c.get("nouveau_blocage"):
                 self.sans_hausse += 1
                 if c.get("tt_connu", True):
@@ -563,7 +565,7 @@ class CampDaimyo(evenements.ModuleNomades):
     def progres(self):
         b = self._blocage()
         return {"niveau": self.niveau_camp(), "recharge": round(self.horloge() + b) if b is not None and b > 0 else None,
-                "en_route": len(self.vol), "attaques": self.nb_attaques, "gagnees": self.victoires_gagnees, "points": self.points,
+                "en_route": len(self.vol), "attaques": self.nb_attaques, "gagnees": self.victoires_gagnees, "points": self.points, "medailles": self.medailles,
                 "arrete": self.raison, "ecartes": sorted(self.ecartes), "pause": "pas dans le jeu pour l'instant" if self.absent else
                 self.raison_pause if self.horloge() < self.pause_jusqua else ""}
 
@@ -621,7 +623,7 @@ class Canton:
         self.dits = set()
         self.refus = 0
         self.place = None                   # soldats dans le canton a la derniere lecture
-        self.declenches = self.gagnees = self.points = 0
+        self.declenches = self.gagnees = self.points = self.medailles = 0
         self.fini, self.raison = False, None
 
     # ---- etat
@@ -708,12 +710,13 @@ class Canton:
             return 3
         self.arrivee, self.avant, self.essais, self.texte = None, None, 0, ""
         self.dits.clear()
-        gain = (ch.paliers.get(p0) or {}).get("points") or 0
+        gain, medailles = ((ch.paliers.get(p0) or {}).get(k) or 0 for k in ("points", "medailles"))
         if gagne:
             self.gagnees += 1
             self.points += gain
-            ch._noter("DEFENSE GAGNEE : canton %d (niveau %d), +%d points shogun ; recharge %s. %s." % (
-                self.grade, niveau, gain, duree(self.reste()), ch.texte_compte("defense")))
+            self.medailles += medailles
+            ch._noter("DEFENSE GAGNEE : canton %d (niveau %d), +%d medailles, +%d points shogun ; recharge %s. %s." % (
+                self.grade, niveau, medailles, gain, duree(self.reste()), ch.texte_compte("defense")))
         else:
             ch._noter("DEFENSE PERDUE : canton %d (niveau %d)." % (self.grade, niveau))
             self.arreter("combat perdu : ta defense est trop faible pour ce canton")
@@ -897,7 +900,7 @@ class Canton:
     def progres(self):
         t, b = self.chef.horloge(), self.reste()
         return {"niveau": self.niveau or None, "recharge": round(t + b) if b > 0 else None, "arrivee": round(self.arrivee) if self.arrivee else None,
-                "declenches": self.declenches, "gagnees": self.gagnees, "points": self.points, "arrete": self.raison, "pause": self.texte,
+                "declenches": self.declenches, "gagnees": self.gagnees, "points": self.points, "medailles": self.medailles, "arrete": self.raison, "pause": self.texte,
                 "soldats": self.place}
 
 
@@ -921,6 +924,7 @@ class ModuleDaimyo(tours.ModuleTours):
         self.stock, self.ecartes = {}, {}
         self.utilises = {c: 0 for c in montee.PASSES}    # passe-temps des cantons
         self.avant = {"attaque": [0, 0], "defense": [0, 0]}       # [combats, points] d'avant une coupure
+        self.medailles_avant = {"attaque": 0, "defense": 0}
         a, d = cfg["attaque"], cfg["defense"]
         communs = {k: v for k, v in kw.items() if k != "fichier_etat"}
         communs["partage"] = self.partage
@@ -1074,6 +1078,10 @@ class ModuleDaimyo(tours.ModuleTours):
             return [n + sum(s.nb_attaques for s in self.camps), p + sum(s.points for s in self.camps)]
         return [n + sum(c.declenches for c in self.cantons), p + sum(c.points for c in self.cantons)]
 
+    def medailles(self, quoi):
+        """Medailles de samourais gagnees depuis le lancement (la monnaie du joueur ; les points de shogun montent le niveau des camps)."""
+        return self.medailles_avant[quoi] + sum(x.medailles for x in (self.camps if quoi == "attaque" else self.cantons))
+
     def _restants(self, quoi, prevus, gain):
         c, (n, p) = self.cfg[quoi], self.compte(quoi)
         reste = LIMITE_MAX
@@ -1093,9 +1101,9 @@ class ModuleDaimyo(tours.ModuleTours):
     def texte_compte(self, quoi):
         n, p = self.compte(quoi)
         c = self.cfg[quoi]
-        return "%d %s%s, %d points shogun%s depuis le lancement" % (n, "attaque(s)" if quoi == "attaque" else "defense(s)",
+        return "%d %s%s, %d medailles, %d points shogun%s depuis le lancement" % (n, "attaque(s)" if quoi == "attaque" else "defense(s)",
                                                                     " sur %d" % c["max_combats"] if c["max_combats"] else "",
-                                                                    p, " sur %d" % c["max_points"] if c["max_points"] else "")
+                                                                    self.medailles(quoi), p, " sur %d" % c["max_points"] if c["max_points"] else "")
 
     def en_vol_ailleurs(self, camp):
         return any(s is not camp and (s.vol or s.combats) for s in self.camps)
@@ -1106,6 +1114,7 @@ class ModuleDaimyo(tours.ModuleTours):
     def reprendre(self, m0):
         """Apres une coupure : compteurs et camps arretes (combat perdu) comme avant."""
         self.avant = {q: m0.compte(q) if m0.cfg[q] else [0, 0] for q in ("attaque", "defense")}
+        self.medailles_avant = {q: m0.medailles(q) for q in ("attaque", "defense")}
         for vieux, neufs in ((m0.camps, self.camps), (m0.cantons, self.cantons)):
             for v in vieux:
                 n = next((n for n in neufs if n.grade == v.grade), None)
@@ -1169,7 +1178,7 @@ class ModuleDaimyo(tours.ModuleTours):
             c = self.cfg[quoi]
             if c:
                 n, p = self.compte(quoi)
-                res[quoi] = {"combats": n, "points": p, "max_combats": c["max_combats"], "max_points": c["max_points"],
+                res[quoi] = {"combats": n, "points": p, "medailles": self.medailles(quoi), "max_combats": c["max_combats"], "max_points": c["max_points"],
                              "camps": {str(x.grade): x.progres() for x in l}}
         passes = dict(self.utilises)
         for s in self.camps:

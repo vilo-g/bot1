@@ -162,6 +162,7 @@ Règles :
   suite (`DEFAITES_MAX`), ce commandant est mis de côté (dit sur la page) ; plus aucun commandant : le camp s'arrête. Relancer le bot les remet.
 - Plus de passe-temps : le bot prévient et attend la recharge. Jamais de rubis.
 - Une limite pour l'attaque et une pour la défense (combats ou points shogun), combats en route compris.
+- Deux compteurs affichés : les médailles de samouraïs (`SM`, la monnaie de la boutique) et les points shogun (`SP`, ils montent seulement le niveau du camp).
 - Une attaque à faire passe avant une étape de canton.
 - Les douves et les outils de la cour ne sont pas changés.
 - Pas en même temps que le Khan.
