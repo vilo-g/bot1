@@ -108,6 +108,10 @@ page : voir « Châteaux de départ » dans `docs/module-tours.md`. Les soldats 
 - Arrêt : après N attaques (0 = pas de limite), une fois les dernières arrivées.
 - Journal : `captures/journal_corbeaux.txt`.
 
+Soldats au moins (01/01) : 10 % des places d'une vague contre le niveau de la cible (`getMinSoldiers`), donc 32 dès le niveau 70, toutes vagues
+comprises, sans la cour. Sinon le jeu refuse (code 100). Case par case, pour tous les modules : la page bloque l'enregistrement, et le bot
+n'envoie pas l'attaque.
+
 ## Difficulté de l'événement (01/01)
 
 `src/difficulte.py`, rubrique `difficultes` de `config.json` (`{"80": 7}` : samouraïs en Expert), choisie en haut des pages Événements, Khan et

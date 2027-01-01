@@ -390,6 +390,7 @@ button.rarete{font:inherit;color:inherit;text-align:left}button.rarete:focus-vis
 .cases-be{display:grid;grid-template-columns:repeat(2,minmax(0,60px));gap:5px}.cases-be.centre{grid-template-columns:repeat(6,minmax(0,60px))}.cases-be.cour{grid-template-columns:repeat(8,minmax(0,60px))}
 :root .cases-be .tuile.vide .plus{font-size:10.5px;color:#a8966e}.cases-be .tuile{width:100%;height:auto;aspect-ratio:1}.cases-be .tuile img{width:88%;height:88%}
 .tuile.choisie{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
+.peu-att{margin:0;color:var(--errtx);font-size:13.5px;font-weight:600}.peu-att[hidden]{display:none}#att-ok:disabled{opacity:.45;cursor:not-allowed}
 .outils-att,.pied-att{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.outils-att .bouton,.quantite-att .bouton{padding:7px 12px;font-size:13px}.outils-att .bouton:disabled{opacity:.4;cursor:not-allowed}
 .pied-att{justify-content:space-between;border-top:1px solid var(--line2);padding:14px 0 20px;margin-bottom:-20px;position:sticky;bottom:-20px;background:var(--panel);z-index:1}
 .reglage-att{display:grid;gap:10px;min-height:132px;align-content:start}
@@ -1295,7 +1296,7 @@ function choixCotes(valeur, choisir){
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
 const nomCheval = c => (CHEVAL.find(x => x[0] === c) || ["", "?"])[1].toLowerCase();
-const VERSION = "2027-01-01-difficulte";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2027-01-01-minimum";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
 const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null, berimond:null, iles:null, daimyo:null};      // formulaires en cours
 const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false, berimond:false, iles:false, daimyo:false};
@@ -1458,8 +1459,14 @@ function vaguesAtt(g){
 }
 function etatGrille(g){ g = g || {}; return {vagues: vaguesAtt(g), suite: true, secours: Array.isArray(g.secours) ? g.secours.slice(0, 1) : []}; }
 const prisAtt = l => l.filter(p => p[0]), entierAtt = q => /^\d+$/.test(q) && +q >= 1;
-function erreursGrille(g, nom){
-  const e = [];
+// 01/01 : le jeu refuse une attaque de moins de 10 % des places d'une vague (32 contre une cible de niveau 70 et plus) ; la cour ne compte pas
+const miniAtt = places => { const u = (places || PLACES_ATT).U; return Math.floor((u.L + u.M + u.R) / 10); };
+function manqueAtt(g, places){
+  const l = g.vagues.flatMap(v => ["L","M","R"].flatMap(c => prisAtt(v[c].U))), n = l.reduce((t, p) => t + (+p[1] || 0), 0), mini = miniAtt(places);
+  return l.length && !l.some(p => p[1] === "") && n < mini ? "Il faut au moins " + mini + " soldats dans les vagues : il y en a " + n + "." : "";
+}
+function erreursGrille(g, nom, places){
+  const e = [], peu = manqueAtt(g, places); if(peu) e.push(nom + " : " + peu.replace(/^Il/, "il"));
   if(!["L","M","R"].some(c => prisAtt(g.vagues[0][c].U).length)) e.push(nom + " : règle l'attaque (au moins 1 soldat dans la vague 1).");
   g.vagues.forEach((v, i) => { for(const [c, t] of COTES_ATT){
     if(prisAtt(v[c].T).length && !prisAtt(v[c].U).length) e.push(nom + ", vague " + (i + 1) + ", " + t.toLowerCase() + " : mets au moins 1 soldat avec les engins.");
@@ -1479,13 +1486,14 @@ const soldatsCases = M => (!serveur ? [] : [...(M === "forteresses" && serveur.u
 // ligne « Attaque » d'un module : résumé des vagues et bouton. o : {genre | engins, soldats, titre, secours:[soldat], cour:[cases]}
 function ligneAttaque(M, g, o){
   o = Object.assign({titre:"Régler l'attaque", engins: o.genre ? enginsCases(o.genre) : [], soldats: soldatsCases(M), secours: g.secours}, o);
-  const err = erreursGrille(g, "x").length, vide = !g.vagues.some(v => ["L","M","R"].some(c => prisAtt(v[c].U).length));
+  const err = erreursGrille(g, "x", o.places).length, peu = manqueAtt(g, o.places), vide = !g.vagues.some(v => ["L","M","R"].some(c => prisAtt(v[c].U).length));
   const lignes = g.vagues.map((v, i) => { const t = COTES_ATT.filter(([c]) => prisAtt(v[c].U).length).map(([c, nom]) => nom.replace("Flanc ", "").toLowerCase() + " " + totalAtt(v[c].U, 1e9).texte + (prisAtt(v[c].T).length ? " (engins " + totalAtt(v[c].T, 1e9).texte + ")" : ""));
     return el("li",{}, el("b",{}, "Vague " + nomVagueAtt(g, i)), el("span",{}, t.length ? t.join(" · ") : "vide")); });
   const u = o.secours[0] && o.soldats.find(x => x.id === o.secours[0]);
   return el("div",{class:"ligne haut"}, el("span",{}, "Attaque"), el("div",{class:"resume-att"},
     vide ? el("p",{class:"aide", style:"margin:0"}, "Pas encore réglée.") : el("ul",{}, lignes),
     vide ? null : el("p",{class:"aide", style:"margin:0"}, u ? "Soldat de secours : " + u.nom + "." : "S'il manque des soldats, le bot attend leur retour."),
+    peu ? el("p",{class:"peu-att", role:"alert"}, peu) : null,
     el("button",{type:"button", class:"bouton" + (err ? " principal" : ""), "data-regler-attaque":o.titre, onclick:() => ouvrirAttaque(M, g, o)}, "Régler l'attaque")));
 }
 function ouvrirAttaque(M, g, o){
@@ -1513,6 +1521,7 @@ function ouvrirAttaque(M, g, o){
       ...(x ? [visuel(x), el("i",{class:"qte"}, p[1] || "max")] : [el("span",{class:"plus mot"}, k === "T" ? "engin" : "soldat")])); };
   const rangee = (c, k) => el("div",{class:"cases-be" + (c === "M" ? " centre" : c === "cour" ? " cour" : "")}, listeDe(c, k).map((_, i) => tuile(c, k, i)));
   function dessinerCases(){
+    const manque = manqueAtt(g, PLACE_ATT); peu.textContent = manque; peu.hidden = !manque; ok.disabled = !!manque; ok.title = manque;
     if(cour()){ const t = totalAtt(o.cour, 1e9);
       corps.replaceChildren(el("div",{class:"cote-be"}, el("b",{}, "Cour (ligne ★)"), rangee("cour", "U"), el("small",{}, el("span",{}, "Soldats"), el("span",{}, t.texte)))); return; }
     corps.replaceChildren(el("div",{class:"cotes-be"}, COTES_ATT.map(([c, titre]) => { const v = g.vagues[onglet][c], t = totalAtt(v.T, PLACE_ATT.T[c]), u = totalAtt(v.U, PLACE_ATT.U[c]), seuls = prisAtt(v.T).length && !prisAtt(v.U).length;
@@ -1549,12 +1558,13 @@ function ouvrirAttaque(M, g, o){
   const videTout = outil("Tout vider", "Vider toutes les vagues", () => { g.vagues = g.vagues.map(() => vagueAtt()); if(o.cour) o.cour.forEach(p => { p[0] = 0; p[1] = ""; }); });
   const secours = el("select",{"aria-label":"S'il manque des soldats", onchange:e => { o.secours.splice(0, o.secours.length, ...(+e.target.value ? [+e.target.value] : [])); noter(); }},
     el("option",{value:"0"}, "attendre leur retour"), o.soldats.map(u => el("option",{value:String(u.id), selected:u.id === o.secours[0]}, "mettre : " + u.nom)));
+  const peu = el("p",{class:"peu-att", role:"status", hidden:true}), ok = el("button",{type:"button", class:"bouton principal", id:"att-ok", onclick:fermer}, "OK");
   const fond = el("div",{class:"fond-modal", onclick:e => { if(e.target === fond) fermer(); }},
     el("div",{class:"modal modal-att", role:"dialog", "aria-modal":"true", "aria-label":o.titre},
       el("div",{class:"tete-modal"}, el("div",{}, el("h2",{}, o.titre), el("p",{class:"aide", style:"margin:2px 0 0"}, "« max » prend la place qui reste, en parts égales. Le bot ne dépasse jamais la place de la cible.")),
         el("button",{type:"button", class:"fermer", title:"Fermer", "aria-label":"Fermer", onclick:fermer}, "×")),
-      onglets, corps, el("div",{class:"outils-att"}, precedente, symetrie, vider, videTout), reglage,
-      el("div",{class:"pied-att"}, el("label",{class:"en-ligne"}, "S'il manque des soldats", secours), el("button",{type:"button", class:"bouton principal", id:"att-ok", onclick:fermer}, "OK"))));
+      onglets, corps, el("div",{class:"outils-att"}, precedente, symetrie, vider, videTout), peu, reglage,
+      el("div",{class:"pied-att"}, el("label",{class:"en-ligne"}, "S'il manque des soldats", secours), ok)));
   tout(); document.body.append(fond); document.addEventListener("keydown", clavier); onglets.children[0].focus();
 }
 

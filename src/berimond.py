@@ -1414,6 +1414,9 @@ def remplir_grille(g, stock, nb, place, outils_max, places_cour, niveau, complem
         vagues.append(vague)
     if not g.get("suite") and any(v[c]["U"] for v in g["vagues"][nb:] for c in "LMR"):
         manques.append("ce commandant n'a que %d vague(s) : les suivantes ne partent pas" % nb)
+    texte = cases.manque_minimum(vagues, niveau)
+    if texte:
+        raise PlusDeSoldats(texte)
     cour = []
     if g["cour"] and places_cour is None:
         manques.append("cour vide : le jeu n'a pas encore donne ton niveau")

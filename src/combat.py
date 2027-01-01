@@ -22,6 +22,11 @@ def max_attaquants(niveau):
     return 320 if niveau > 69 else min(260, 5 * niveau + 8)
 
 
+def min_attaquants(niveau):
+    """CombatConst.getMinSoldiers : soldats au moins dans les vagues (la cour ne compte pas), sinon le jeu refuse (code 100). 32 des le niveau 70."""
+    return max_attaquants(niveau) // 10
+
+
 def _flanc_sans_bonus(niveau):
     return math.ceil(0.2 * max_attaquants(niveau))
 

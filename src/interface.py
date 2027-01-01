@@ -65,7 +65,7 @@ NOMS_UNITES = {215: "Vierge à bouclier", 2069: "Guerrier à arc court relique",
                556: "Tireur de la dure écaille", 523: "Archer ailé de verre", 484: "Pisteuse esseulée", 277: "Loup féroce"}     # noms avec accents pour la page
 # 31/12 : les autres soldats, nom du jeu (src/unites.json)
 NOMS_UNITES = {**{w: u[0] for w, u in chateaux_direct.lire_unites().items() if w in tours.IDS_UNITES_TOURS}, 299: "Valkyrie pisteuse de Pâques", **NOMS_UNITES}
-VERSION = "2027-01-01-difficulte"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
+VERSION = "2027-01-01-minimum"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
 ETAT_PERIME = 30            # secondes : sans nouvelle du bot depuis plus longtemps, on le considere arrete
 JOURNAUX = {"bot": lambda: bot.FICHIER_CONSOLE, "tours": lambda: tours.FICHIER_JOURNAL,
             "forteresses": lambda: forteresses.FICHIER_JOURNAL}
@@ -166,6 +166,18 @@ def _grille_cases(g, nom, erreurs, engins, soldats=tours.IDS_UNITES_TOURS):
     return res
 
 
+def _minimum_soldats(g, nom, erreurs, mini=combat.min_attaquants(70)):
+    """01/01 : moins de soldats que le minimum du jeu (32 contre une cible de niveau 70 et plus) : l'attaque serait refusee. La vague 1 vide
+    et les nombres faux sont deja signales."""
+    try:
+        n = cases.soldats_ecrits(g)
+    except TypeError:
+        return
+    if n is not None and 0 < n < mini and any(g["vagues"][0][c]["U"] for c in "LMR"):
+        erreurs.append("%s : %d soldat%s seulement dans les vagues. Le jeu en demande au moins %d pour attaquer (la cour ne compte pas)."
+                       % (nom, n, "s" if n > 1 else "", mini))
+
+
 def _reglages_communs(src, nom, erreurs, b, engins=cases.ENGINS_TOURS, soldats=tours.IDS_UNITES_TOURS):
     """mode, presets, cotes ou grille case par case, cheval (+ distance des plumes) : communs aux modules. Les réglages valides de l'autre
     mode restent gardés (rien n'est perdu quand on change de mode)."""
@@ -181,6 +193,7 @@ def _reglages_communs(src, nom, erreurs, b, engins=cases.ENGINS_TOURS, soldats=t
             b["grille"] = g
     if mode == cases.MODE:
         b["grille"] = _grille_cases(src.get("grille"), nom, erreurs, engins, soldats)
+        _minimum_soldats(b["grille"], nom, erreurs)
         if combat.normaliser_cotes(src.get("cotes")):
             b["cotes"] = combat.normaliser_cotes(src["cotes"])
     elif mode == "auto":
@@ -677,6 +690,8 @@ def _armee_berimond(s, nom, erreurs):
         return a
     if a["mode"] == "vagues":
         a["grille"] = _grille_berimond(s.get("grille"), nom, erreurs)
+        if a["grille"]["vagues"]:
+            _minimum_soldats(a["grille"], nom, erreurs)
         return a
     if a["mode"] != "auto":
         erreurs.append("%s : choisis le remplissage automatique, case par case ou les présélections." % nom)
@@ -855,6 +870,8 @@ def normaliser_iles(data, ancienne=None):
             if utile or str(t) in recues:                # une attaque pas utilisee est gardee si elle est complete, sinon oubliee sans rien dire
                 g = _grille_iles(recues.get(str(t)), "Fort %d %s" % (iles.FORTS[t]["niveau"], "faible" if iles.FORTS[t]["faible"] else "normal"), avis, permis)
                 if utile:
+                    _minimum_soldats(g, "Fort %d %s" % (iles.FORTS[t]["niveau"], "faible" if iles.FORTS[t]["faible"] else "normal"), avis,
+                                     combat.min_attaquants(iles.FORTS[t]["niveau"]))
                     erreurs += avis
                 if not avis:
                     a["grilles"][str(t)] = g

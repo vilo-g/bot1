@@ -54,6 +54,18 @@ def valide(g, soldats, engins):
     return any(g["vagues"][0][c]["U"] for c in "LMR")
 
 
+def soldats_ecrits(g):
+    """Soldats ecrits dans les vagues, toutes ensemble ; None s'il y a une case « au maximum »."""
+    q = [n for v in g["vagues"] for c in "LMR" for _, n in v[c]["U"]]
+    return None if 0 in q else sum(q)
+
+
+def manque_minimum(vagues, niveau):
+    """Texte si ces vagues ont moins de soldats que le minimum du jeu contre une cible de ce niveau, sinon None."""
+    n, mini = sum(q for v in vagues for c in "LMR" for _, q in v[c]["U"]), combat.min_attaquants(niveau)
+    return "le jeu demande au moins %d soldats dans les vagues, il y en a %d" % (mini, n) if n < mini else None
+
+
 def vagues_de(g, nb):
     """Les `nb` premieres vagues de la grille ; "suite" : la derniere reglee est repetee."""
     v = g["vagues"][:nb]
@@ -197,6 +209,9 @@ def remplir(g, stock, nb, places, places_outils, niveaux, erreur, nom, niveau):
         vagues.append(vague)
     while len(vagues) > 1 and not any(vagues[-1][c]["U"] for c in "LRM"):
         vagues.pop()
+    texte = manque_minimum(vagues, niveau)                # 01/01 : sinon le jeu refuse l'attaque (code 100)
+    if texte:
+        raise erreur("%s : %s." % (nom, texte))
     return vagues, reste
 
 
