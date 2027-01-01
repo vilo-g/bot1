@@ -664,6 +664,9 @@ Roue des richesses inimaginables (événement 89). Ce n'est pas un module à coc
 - « Toute la session », « Dernière série », « Tour par tour » : `captures/roue_historique.jsonl` garde chaque tour depuis l'arrivée de la roue, y compris
   ceux faits à la main dans le Chrome du bot. Il repart de zéro quand la roue revient.
 - Jamais de rubis. Pas de réponse du jeu ou connexion coupée : la série s'arrête et n'est jamais reprise toute seule.
+- Pluie de rubis (01/01) : quand la roue donne des rubis, la page Roue joue une animation 3D avec le total gagné (`pluieRubis` dans
+  `interface.html`, WebGL, rien à installer). Une fois par gain et par navigateur (`gge-rubis`) ; page fermée au moment du gain : elle joue à
+  l'ouverture. Un clic ou Échap la ferme, et « Revoir la pluie de rubis » la rejoue. Sans 3D ou avec « moins d'animations » : le nombre seul.
 - `src/roue.py` (messages du jeu en tête du fichier), `src/roue.json` : lots, chances et noms ; `src/images/roue/` : images du jeu ; `captures/roue.json` : état (privé).
 
 ## Page « Mes châteaux » (30/12)
