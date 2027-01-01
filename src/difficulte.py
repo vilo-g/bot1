@@ -5,7 +5,8 @@ Le jeu la demande une fois par evenement, et elle ne change plus ensuite. Le bot
   - elle n'est pas deja choisie dans le jeu ;
   - elle est debloquee. Sinon : la plus haute debloquee en dessous. Jamais de rubis (C2U toujours a 0).
 Deja choisie et differente de celle voulue (01/01) : plus facile, le module continue ; plus dure, il continue mais s'arrete a la 1re defaite
-(module.plus_dure) ; mode classique d'un seul cote, il ne demarre pas (l'armee n'est pas la bonne).
+(module.plus_dure) ; mode classique d'un seul cote : samourais et Daimyo ne demarrent pas
+(l'armee n'est pas la bonne), les autres continuent et le disent.
 
 Messages : sei -> E[] : {"EID": evenement, "EASE": 1 si le choix existe, "EDID": difficulte choisie, 0 = mode classique, -1 ou absent si pas encore} ;
            vli -> {"FA": [succes termines]} ; un succes "unlocksDifficulty" (items.json) debloque une difficulte ;
@@ -24,6 +25,7 @@ NOMS = {1: "Facile", 2: "Facile+", 3: "Intermédiaire", 4: "Intermédiaire+", 5:
 CLASSIQUE = -1                       # mode classique : EDID 0, toujours permis
 NOMS[CLASSIQUE] = "Mode classique"
 NOMADES, SAMOURAIS, CORBEAUX = 72, 80, 103
+BLOQUES = (SAMOURAIS,)                # mode classique d'un seul cote : pas lances (demande du joueur, 01/01)
 EVENEMENTS = {SAMOURAIS: "samourais", NOMADES: "nomades", CORBEAUX: "Corbeaux de sang"}
 FICHIER_VU = os.path.join(tours.DOSSIER_CAPTURES, "difficultes.json")
 DEJA, VERROUILLEE, RUBIS = 438, 439, 440
@@ -103,17 +105,19 @@ async def _lire_choix(module, evenement):
 
 
 def _comparer(module, evenement, voulu, rang, autre):
-    """Difficulte du jeu (rang) contre celle voulue (None : rien de choisi sur la page). Mode classique d'un seul cote : ArretModule."""
+    """Difficulte du jeu (rang) contre celle voulue (None : rien de choisi sur la page). Mode classique d'un seul cote : ArretModule (BLOQUES)."""
     if rang == voulu:
         return
-    if CLASSIQUE in (rang, voulu):
+    if CLASSIQUE in (rang, voulu) and evenement in BLOQUES:
         raise tours.ArretModule("DIFFICULTE des %s : ton jeu est en %s, mais %s. Ton armee ne serait pas la bonne : le module n'est pas lance. "
                                 "Change la difficulte dans sa page et verifie ton armee."
                                 % (EVENEMENTS[evenement], nom(rang) if rang else autre,
                                    "ton reglage est %s" % nom(voulu) if voulu is not None else "tu ne l'as pas choisi dans la page"))
     module._noter("DIFFICULTE des %s : deja choisie dans le jeu (%s), elle ne peut plus changer pour cet evenement."
                   % (EVENEMENTS[evenement], nom(rang) if rang else autre))
-    if rang and rang > voulu:
+    if CLASSIQUE in (rang, voulu):
+        module._noter("   ATTENTION : ce n'est pas ton reglage (%s). Verifie ton armee." % nom(voulu))
+    elif rang and rang > voulu:
         module.plus_dure = "%s au lieu de %s" % (nom(rang), nom(voulu))
         module._noter("   ATTENTION : c'est plus dur que ton reglage (%s). Verifie ton armee : a la 1re defaite, le bot arrete." % nom(voulu))
 
@@ -137,9 +141,11 @@ async def ligue(module, evenement):
 
 async def assurer(module, evenement):
     """Au debut de la preparation d'un module d'evenement. Rien de demande par le joueur : rien n'est choisi,
-    le bot regarde seulement si le jeu est en mode classique."""
+    le bot regarde seulement si le jeu est en mode classique (samourais et Daimyo)."""
     module.plus_dure = None
     voulu = reglages(tours.lire_config()).get(evenement)
+    if voulu is None and evenement not in BLOQUES:
+        return
     compte = module.partage.compte
     try:
         choisi, fin = await _lire_choix(module, evenement)

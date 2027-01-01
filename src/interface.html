@@ -1296,7 +1296,7 @@ function choixCotes(valeur, choisir){
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
 const nomCheval = c => (CHEVAL.find(x => x[0] === c) || ["", "?"])[1].toLowerCase();
-const VERSION = "2027-01-01-ecart";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2027-01-01-ecart2";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
 const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null, berimond:null, iles:null, daimyo:null};      // formulaires en cours
 const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false, berimond:false, iles:false, daimyo:false};
@@ -5364,12 +5364,13 @@ $("#da-enregistrer").addEventListener("click", async () => {
   }
 });
 // ---- difficulté de l'événement (01/01) : la même pour samouraïs + Daimyo, et pour nomades + Khan ; enregistrée tout de suite
-// la difficulté vue dans le jeu (valable jusqu'à la fin de l'événement) contre celle choisie ici ; mode classique d'un seul côté : pas de lancement
+// la difficulté vue dans le jeu (valable jusqu'à la fin de l'événement) contre celle choisie ici ; mode classique d'un seul côté : Samouraïs et Daimyo pas lancés
 function ecartDifficulte(e){
   const d = serveur && serveur.difficultes; if(!d) return null;
   const vu = (d.vu || {})[e] || {}, voulu = d.voulu[e] || 0;
   if(!vu.rang || !vu.fin || vu.fin < Date.now()/1000 || vu.rang === voulu) return null;
   const jeu = "Ton jeu est en " + d.noms[vu.rang];
+  if((vu.rang < 0 || voulu < 0) && +e !== 80) return voulu ? {dur:true, texte: jeu + ", mais tu as choisi " + d.noms[voulu] + " ici. Le bot continue : vérifie ton armée."} : null;
   if(vu.rang < 0 || voulu < 0) return {bloque:true, texte: jeu + ", " + (voulu ? "mais tu as choisi " + d.noms[voulu] + " ici." : "mais tu ne l'as pas choisi ici.") + " Ton armée ne serait pas la bonne : choisis « " + d.noms[vu.rang] + " » et vérifie ton armée."};
   if(!voulu) return null;
   return vu.rang > voulu ? {dur:true, texte: jeu + ", plus dur que ton choix (" + d.noms[voulu] + "). Vérifie ton armée : à la première défaite, le bot arrête."}

@@ -131,9 +131,10 @@ Déjà choisie dans le jeu et différente de celle de la page :
 |---|---|
 | plus facile | continue, et le dit |
 | plus dure | continue, prévient, et arrête le module à la première défaite (Daimyo : ce camp, comme toujours ; Khan : il finit ses défenses et les remet) |
-| mode classique d'un seul côté | ne lance pas ce module : l'armée ne serait pas la bonne |
+| mode classique d'un seul côté, samouraïs et Daimyo | ne lance pas ce module : l'armée ne serait pas la bonne |
+| mode classique d'un seul côté, les autres | continue, et prévient |
 
-Jeu en mode classique et « Je la choisis dans le jeu » sur la page : bloqué aussi. `captures/difficultes.json` garde la difficulté vue et la fin de
+Jeu en mode classique et « Je la choisis dans le jeu » sur la page : bloqué aussi (samouraïs et Daimyo). `captures/difficultes.json` garde la difficulté vue et la fin de
 l'événement (`sei`, `RS`) : la page prévient et bloque le lancement avant même de démarrer. Les Corbeaux comptent une défaite quand celles du
 commandant (`D`) augmentent entre le départ et l'arrivée.
 
