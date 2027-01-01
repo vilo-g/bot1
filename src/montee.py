@@ -463,9 +463,12 @@ class ModuleMontee(tours.ModuleTours):
         """Secondes entre deux arrivees : assez pour envoyer tous les passe-temps du blocage (~0,27 s chacun ; ex. 90 x 1 min)."""
         return max(self.espacement, 0.3 * self.sauts_prevus + 2.4)
 
+    sauts_pause = float("-inf")          # pause due aux passe-temps eux-memes (plus en stock, refuses)
+
     def _sauter_utile(self, t):
         b = self._blocage()
-        return (b is not None and b > self._tolerance(t) and t >= self.pause_jusqua
+        return (b is not None and b > self._tolerance(t) and t >= self.sauts_pause
+                and (t >= self.pause_jusqua or bool(self.vol))         # 01/01 : en pause, les attaques deja en route ne sont pas perdues
                 and (bool(self.vol) or bool(self._candidats()) or (self.salve is None and bool(self._libres()))))
 
     def urgence(self):
@@ -626,6 +629,7 @@ class ModuleMontee(tours.ModuleTours):
                 break
             if b > BLOCAGE_MAX:
                 self._pause(300, "blocage anormal de %s (%s) : pas de passe-temps." % (self.LA_CIBLE, duree(b)))
+                self.sauts_pause = self.pause_jusqua
                 break
             if self.simulation:
                 self._noter("[SIMULATION] blocage de %s : les passe-temps %s seraient utilises."
@@ -643,10 +647,12 @@ class ModuleMontee(tours.ModuleTours):
                 if (self._blocage() or 0) <= self._tolerance(self.horloge()):
                     break                         # plus bloquee : c'est pour ca que le jeu refusait
                 self._pause(pause, "passe-temps refuses par le jeu alors qu'il t'en reste ; nouvel essai ensuite.")
+                self.sauts_pause = self.pause_jusqua
                 break
             if not plan:
                 self._pause(PAUSE_PROBLEME, "plus aucun des passe-temps choisis (%s) en stock : encore %s de blocage sur %s."
                             % (texte_passes(self.cfg["passes"]), duree(b), self.LA_CIBLE))
+                self.sauts_pause = self.pause_jusqua
                 break
             code = plan[0]
             avant = self.stock.get(code)

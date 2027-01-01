@@ -278,6 +278,13 @@ def charger_paliers(chemin=None):
                     "points": n(e, "addShogunPoint"), "medailles": n(e, "addSamuraiMedal"), "capacite": n(e, "unitCapacity"),
                     "besoin": n(e, "shogunPointsNeededForLevelUp"), "recharge": n(e, "coolDown"), "plus": n(e, "cooldownIncrease"),
                     "maxi": n(e, "cooldownIncreaseCap"), "blocage": n(e, "coolDown"), "tablettes": n(e, "addSamuraiMedal")}
+        for zone, liste in ((ZONE_CHATEAU, "daimyoCastles"), (ZONE_CANTON, "daimyoTownships")):      # mode classique : par niveau (gda), par numero (carte)
+            for e in d.get(liste) or []:
+                p = {"zone": zone, "rang": n(e, "rank"), "niveau": n(e, "level"), "difficulte": difficulte.CLASSIQUE, "points": n(e, "addShogunPoint"),
+                     "medailles": n(e, "addSamuraiMedal"), "capacite": n(e, "unitCapacity"), "besoin": n(e, "shogunPointsNeededForLevelUp"),
+                     "recharge": n(e, "coolDown"), "plus": n(e, "cooldownIncrease"), "maxi": n(e, "cooldownIncreaseCap"), "blocage": n(e, "coolDown"),
+                     "tablettes": n(e, "addSamuraiMedal")}
+                res[evenements.classique(zone, p["niveau"])] = res[evenements.classique(zone, n(e, "id"))] = p
         return res
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         return {}
@@ -289,12 +296,13 @@ def lire_gda(payload):
     if not isinstance(d, dict):
         return None
     res = []
-    for cle in ("DC", "DT"):
+    for cle, zone in (("DC", ZONE_CHATEAU), ("DT", ZONE_CANTON)):
         r = {}
         for e in d.get(cle) or []:
             try:
+                palier = int(e.get("DDCID") or 0)               # mode classique : 0 ou -1, retrouve par le niveau
                 r[int(e["R"])] = {"x": int(e["PX"]), "y": int(e["PY"]), "niveau": int(e.get("L") or 0), "points": int(e.get("SP") or 0),
-                                  "recharge": max(0, float(e.get("CD") or 0)), "combats": int(e.get("CDC") or 0), "palier": int(e["DDCID"])}
+                                  "recharge": max(0, float(e.get("CD") or 0)), "combats": int(e.get("CDC") or 0), "palier": palier if palier > 0 else evenements.classique(zone, int(e["L"]))}
             except (KeyError, TypeError, ValueError):
                 continue
         res.append(r)

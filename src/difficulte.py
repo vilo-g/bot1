@@ -5,7 +5,7 @@ Le jeu la demande une fois par evenement, et elle ne change plus ensuite. Le bot
   - elle n'est pas deja choisie dans le jeu ;
   - elle est debloquee. Sinon : la plus haute debloquee en dessous. Jamais de rubis (C2U toujours a 0).
 
-Messages : sei -> E[] : {"EID": evenement, "EASE": 1 si le choix existe, "EDID": difficulte choisie, -1 ou absent si pas encore} ;
+Messages : sei -> E[] : {"EID": evenement, "EASE": 1 si le choix existe, "EDID": difficulte choisie, 0 = mode classique, -1 ou absent si pas encore} ;
            vli -> {"FA": [succes termines]} ; un succes "unlocksDifficulty" (items.json) debloque une difficulte ;
            sede {"EID","EDID","C2U"} -> 0 choisie, 438 deja choisie, 439 verrouillee, 440 rubis demandes.
 """
@@ -19,6 +19,8 @@ from tours import T
 RUBRIQUE = "difficultes"
 NOMS = {1: "Facile", 2: "Facile+", 3: "Intermédiaire", 4: "Intermédiaire+", 5: "Difficile", 6: "Difficile+", 7: "Expert", 8: "Expert+",
         9: "Maître", 10: "Maître+", 11: "Grand maître"}
+CLASSIQUE = -1                       # mode classique : EDID 0, toujours permis
+NOMS[CLASSIQUE] = "Mode classique"
 NOMADES, SAMOURAIS, CORBEAUX = 72, 80, 103
 EVENEMENTS = {SAMOURAIS: "samourais", NOMADES: "nomades", CORBEAUX: "Corbeaux de sang"}
 FICHIER_VU = os.path.join(tours.DOSSIER_CAPTURES, "difficultes.json")
@@ -97,6 +99,17 @@ async def _lire_choix(module, evenement):
     return e["EDID"] if type(e.get("EDID")) is int else -1
 
 
+async def ligue(module, evenement):
+    """Ligue du joueur dans l'evenement (sei, SP.LID), pour le niveau des camps en mode classique. None : pas donnee."""
+    rep = await _demander(module, "sei", {})
+    d = T.json_ou_none(rep[2]) if rep and rep[1] == 0 else None
+    for e in d.get("E") or [] if isinstance(d, dict) else []:
+        if isinstance(e, dict) and e.get("EID") == evenement:
+            n = (e.get("SP") or {}).get("LID", e.get("LID"))
+            return n if type(n) is int and n > 0 else None
+    return None
+
+
 async def assurer(module, evenement):
     """Au debut de la preparation d'un module d'evenement. Rien de demande par le joueur : rien n'est lu ni envoye."""
     voulu = reglages(tours.lire_config()).get(evenement)
@@ -110,13 +123,16 @@ async def assurer(module, evenement):
     except (OSError, ValueError, KeyError, TypeError) as ex:
         raise tours.ArretModule("DIFFICULTE : donnees du jeu illisibles (%s) : choisis-la toi-meme dans le jeu." % ex)
     compte, rangs = module.partage.compte, {x["id"]: r for r, x in table.items()}
+    rangs[0] = CLASSIQUE
     if choisi != -1:
         rang = rangs.get(choisi)
         _sauver_vu(compte, evenement, rang=rang)
         if rang != voulu:
             module._noter("DIFFICULTE des %s : deja choisie dans le jeu (%s), elle ne peut plus changer pour cet evenement."
-                          % (EVENEMENTS[evenement], nom(rang) if rang else "mode classique"))
+                          % (EVENEMENTS[evenement], nom(rang) if rang else "inconnue : %s" % choisi))
         return
+    if voulu == CLASSIQUE:
+        return await _choisir(module, evenement, {CLASSIQUE: {"id": 0}}, [CLASSIQUE], rangs)
     rep = await _demander(module, "vli", {})
     d = T.json_ou_none(rep[2]) if rep and rep[1] == 0 else None
     if not isinstance(d, dict) or not isinstance(d.get("FA"), list):       # le choix est definitif : jamais au hasard
@@ -127,7 +143,12 @@ async def assurer(module, evenement):
     if voulu not in libres and rangs_possibles:
         module._noter("DIFFICULTE des %s : %s n'est pas debloquee. Le bot prend la plus haute debloquee en dessous : %s."
                       % (EVENEMENTS[evenement], nom(voulu), nom(rangs_possibles[0])))
-    for rang in rangs_possibles:
+    await _choisir(module, evenement, table, rangs_possibles, rangs)
+
+
+async def _choisir(module, evenement, table, a_faire, rangs):
+    """Demande la 1re de `a_faire` que le jeu accepte. rangs : identifiant -> rang."""
+    for rang in a_faire:
         if module.simulation:
             module._noter("[SIMULATION] DIFFICULTE des %s : %s serait choisie." % (EVENEMENTS[evenement], nom(rang)))
             return
@@ -137,9 +158,11 @@ async def assurer(module, evenement):
             module._noter("DIFFICULTE des %s : le jeu dit que %s est verrouillee, essai de celle en dessous." % (EVENEMENTS[evenement], nom(rang)))
             continue
         vrai = await _lire_choix(module, evenement) if code in (None, 0, DEJA) else -1       # ce que le jeu a retenu
+        if vrai == -1 and code in (0, DEJA) and rang == CLASSIQUE:      # accepte, mais pas ecrit dans sei
+            vrai = 0
         if vrai in (None, -1):
             raise tours.PasDeReponse("DIFFICULTE des %s : pas choisie (%s)" % (EVENEMENTS[evenement], "pas de reponse" if code is None else "code %s" % code))
-        _sauver_vu(compte, evenement, rang=rangs.get(vrai))
-        module._noter("DIFFICULTE des %s : %s choisie pour cet evenement." % (EVENEMENTS[evenement], nom(rangs.get(vrai))))
+        _sauver_vu(module.partage.compte, evenement, rang=rangs.get(vrai))
+        module._noter("DIFFICULTE des %s : %s, choisi pour cet evenement." % (EVENEMENTS[evenement], nom(rangs.get(vrai))))
         return
     raise tours.PasDeReponse("DIFFICULTE des %s : aucune n'a pu etre choisie, choisis-la dans le jeu" % EVENEMENTS[evenement])

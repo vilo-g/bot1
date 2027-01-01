@@ -122,7 +122,12 @@ Au démarrage du module, si elle n'est pas encore choisie dans le jeu (`sei`, ch
 - le bot demande les succès terminés (`vli`) : ils débloquent les difficultés 5 à 10 (`unlocksDifficulty` dans `items.json`) ;
 - il choisit celle voulue (`sede`), ou la plus haute débloquée en dessous ;
 - succès pas lus : rien n'est choisi, nouvel essai plus tard, car le choix est définitif pour l'événement ;
-- jamais de rubis (`C2U` toujours à 0). Grand maître demande des rubis : pas proposé.
+- jamais de rubis (`C2U` toujours à 0). Grand maître demande des rubis : pas proposé ;
+- **mode classique** (`-1`, `EDID` 0) : toujours permis, pris seulement s'il est demandé, jamais à la place d'une difficulté verrouillée.
+
+En mode classique la carte ne donne pas d'identifiant de palier (0 ou -1). Le bot retrouve le camp dans `items.json` : nomades et samouraïs par leur
+niveau (départ de la ligue du joueur, `sei` `SP.LID`, + victoires : `LIGUES_CLASSIQUE`), Khan et Daimyo par leur numéro ou leur niveau
+(`allianceInvasionCamps`, `daimyoCastles`, `daimyoTownships`). Vaut aussi quand le joueur a pris ce mode lui-même. Pas encore vu dans une capture.
 
 Commandes lues dans le code du jeu, testées sur un faux jeu : `vli` et `sede` ne sont dans aucune capture.
 

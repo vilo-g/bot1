@@ -1296,7 +1296,7 @@ function choixCotes(valeur, choisir){
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
 const nomCheval = c => (CHEVAL.find(x => x[0] === c) || ["", "?"])[1].toLowerCase();
-const VERSION = "2027-01-01-minimum";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2027-01-01-classique";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
 const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null, berimond:null, iles:null, daimyo:null};      // formulaires en cours
 const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false, berimond:false, iles:false, daimyo:false};
@@ -5370,6 +5370,7 @@ function dessinerDifficultes(evt, texte, classe){
     const e = z.dataset.evt, vu = (d.vu || {})[e] || {}, libres = vu.debloquees, voulu = d.voulu[e] || 0;
     const s = el("select", {}, el("option", {value:"0"}, "Je la choisis dans le jeu"));
     for(let r = 10; r >= 1; r--) s.append(el("option", {value:String(r)}, d.noms[r] + (libres && !libres.includes(r) ? " (pas débloquée)" : "")));
+    s.append(el("option", {value:"-1"}, d.noms[-1]));
     s.value = String(voulu);
     s.addEventListener("change", async () => {
       s.disabled = true;
@@ -5380,7 +5381,7 @@ function dessinerDifficultes(evt, texte, classe){
     });
     const aussi = {80:"Samouraïs et Daimyo : la même difficulté.", 72:"Nomades et Khan : la même difficulté."}[e] || "";
     z.replaceChildren(el("label", {class:"champ"}, "Difficulté", s),
-      el("p", {class:"aide"}, (voulu ? "Choisie au lancement si elle ne l'est pas déjà. Pas débloquée : le bot prend la plus haute en dessous. Jamais de rubis. " : "") + aussi),
+      el("p", {class:"aide"}, (voulu < 0 ? "Choisi au lancement si rien ne l'est déjà dans le jeu. " : voulu ? "Choisie au lancement si elle ne l'est pas déjà. Pas débloquée : le bot prend la plus haute en dessous. Jamais de rubis. " : "") + aussi),
       ...(vu.rang ? [el("p", {class:"aide"}, "Vue dans le jeu : " + d.noms[vu.rang] + " (il y a " + depuis(vu.t) + ").")] : []),
       ...(texte && evt === e ? [el("p", {class:"msg " + classe, role:"status"}, texte)] : []));
   }

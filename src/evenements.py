@@ -77,6 +77,9 @@ ENGINS_DEFAUT = {"flanc": [[740, 5], [739, 9]], "centre": [[740, 5], [738, 4], [
 # 20/11 (3 attaques, rapports, sauts du blocage au niveau 110 avec chaque passe-temps).
 ZONE_SAMOURAIS = 29        # camp samourai : [29, x, y, -1, victoires, blocage restant, 0, -651, identifiant du palier, ...]
 EVENEMENT_SAMOURAIS = 80
+# Mode classique (01/01) : niveau d'un camp = niveau de depart de la ligue du joueur + victoires, jusqu'au dernier de la ligue
+# (items.json, leaguetypes, countVictoryMin / Max ; ligue 1 : moins de 70, ligues 2 a 5 : 70 et plus)
+LIGUES_CLASSIQUE = {ZONE_CAMP: ((61, 80), (81, 90)), ZONE_SAMOURAIS: ((16, 80), (81, 90))}
 # 20/11 (demande du joueur) : seulement les engins dont il a envoye l'image (pas les versions a 6 % : 559, 557, 558), plus le
 # mur de boucliers sans bonus comme pour les nomades (651 : "Eliteshields" = Mur de boucliers dans le fichier de langue)
 ENGINS_SAMOURAIS = {26: ("echelle pliante", 3), 171: ("echelle du shogun", 5),
@@ -197,6 +200,40 @@ def samourais_valides(c):
 
 
 # ============================================================================== donnees du jeu
+def cle_palier(e, indice=8, ligue=None):
+    """Entree de carte d'un camp -> sa cle dans les paliers. Mode classique (01/01) : le jeu ne donne pas d'identifiant de palier (0 ou -1) ;
+    le camp se retrouve par son niveau (nomades, samourais ; il faut la ligue du joueur) ou son numero (Khan, Daimyo), cle negative : classique()."""
+    i = entier(e[indice]) if len(e) > indice else None
+    if i is None or i > 0 or i < -1:
+        return i
+    n = entier(e[4])
+    if n is None or n < 0:
+        return i
+    if e[0] in LIGUES_CLASSIQUE:
+        if not ligue:
+            return i
+        depart, dernier = LIGUES_CLASSIQUE[e[0]][0 if ligue == 1 else 1]
+        n = min(depart + n, dernier)
+    return classique(e[0], n)
+
+
+def classique(zone, n):
+    return -(zone * 1000 + n)
+
+
+def _paliers_classiques(d, zone):
+    """Camps du mode classique (items.json) ; nomades et samourais : un par niveau."""
+    if zone == ZONE_KHAN:
+        return {classique(zone, int(e["allianceInvasionCampID"])): {
+            "niveau": int(e.get("dungeonlevel") or 0), "blocage": int(e.get("coolDown") or 0), "tablettes": int(e.get("addKhanTablet") or 0),
+            "rage_attaque": int(e["generatedRagePerAttack"]), "rage_max": int(e.get("playerRageCap") or 0), "rage_defense": int(e.get("generatedRagePerDefense") or 0)}
+            for e in d.get("allianceInvasionCamps") or [] if str(e.get("eventID")) == "72" and e.get("generatedRagePerAttack")}
+    liste = {ZONE_CAMP: "nomadCamps", ZONE_SAMOURAIS: "samuraiCamps"}.get(zone)
+    return {classique(zone, int(e["countVictory"])): {"niveau": int(e["countVictory"]), "blocage": int(e.get("coolDown") or 0),
+                                                      "tablettes": int(e.get("addKhanTablet") or e.get("addSamuraiToken") or 0)}
+            for e in d.get(liste) or []} if liste else {}
+
+
 def charger_camps(chemin=None, zone=None):
     """Paliers des camps d'evenement (items.json, eventAutoScalingCamps ; zone 27 nomades, 29 samourais) :
     {identifiant: {"niveau", "blocage", "tablettes"}} (tablettes : tablettes ou jetons de samourais gagnes)."""
@@ -212,6 +249,7 @@ def charger_camps(chemin=None, zone=None):
                     res[int(e["eventAutoScalingCampID"])].update(rage_attaque=int(e["generatedRagePerAttack"]),
                                                                   rage_max=int(e.get("playerRageCap") or 0),
                                                                   rage_defense=int(e.get("generatedRagePerDefense") or 0))
+        res.update(_paliers_classiques(d, zone or ZONE_CAMP))
         return res
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         return {}
@@ -341,7 +379,7 @@ class GardeSoldats:
 
 def construire_attaque(cfg, adi, pos, camp, chateau, effets, appris, camps=None, types_effets=None, presets=None, cheval_inconnu_ok=False,
                        niveau_joueur=None, zone=ZONE_CAMP, indice_palier=8, outils_suite=None, genre="nomades", sans_bonus=False,
-                       en_plus=(0, 0)):
+                       en_plus=(0, 0), ligue=None):
     """Paquet cra du commandant numero `pos` sur le camp nomade `camp` (entree de carte [27,x,y,...]). -> (cra, infos).
     Leve ValueError (commandant absent), PlusDeSoldats (plus assez de soldats ou d'engins), ArretModule.
     genre : "nomades" ou "samourais" (engins, coffres et textes de l'evenement, CAMPS).
@@ -355,7 +393,7 @@ def construire_attaque(cfg, adi, pos, camp, chateau, effets, appris, camps=None,
     cmd = cmds[pos - 1]
     tx, ty = camp[1], camp[2]
     distance = math.hypot(tx - chateau[0], ty - chateau[1])
-    palier = (camps or {}).get(camp[indice_palier]) if len(camp) > indice_palier else None
+    palier = (camps or {}).get(cle_palier(camp, indice_palier, ligue))
     niv = (palier or {}).get("niveau") or NIVEAU_DEFAUT
     bc_f = combat.bonus_commandant(cmd, effets, zone, combat.EFFET_FLANC) if effets else 0
     bc_a = combat.bonus_commandant(cmd, effets, zone, combat.EFFET_FRONT) if effets else 0
@@ -567,6 +605,7 @@ class ModuleNomades(GardeSoldats, montee.ModuleMontee):
     NOM_PAUSE = "nomades"
     GENRE = "nomades"                    # evenement a camp (CAMPS) : "nomades" ou "samourais" (sous-classe ModuleSamourais)
     COUR_DU_MODULE_TOURS = False         # la cour suit le reglage de l'evenement (remplir_cour), pas la case de la page Tours
+    ligue = None                         # mode classique : ligue du joueur dans l'evenement
 
     def __init__(self, jeu, cfg, sources, effets=None, camps=None, types_effets=None, **kw):
         kw.setdefault("journal", os.path.join(tours.DOSSIER_CAPTURES, "journal_%s.txt" % self.GENRE))
@@ -627,7 +666,7 @@ class ModuleNomades(GardeSoldats, montee.ModuleMontee):
 
     def _noter_entree(self, e):
         if len(e) > 8 and entier(e[8]) is not None:
-            self.camp_id = e[8]
+            self.camp_id = cle_palier(e, ligue=self.ligue)
         super()._noter_entree(e)
 
     def _noter_etat(self, v, blocage):
@@ -705,7 +744,10 @@ class ModuleNomades(GardeSoldats, montee.ModuleMontee):
         niv = self.niveau_camp()
         if niv is None:
             return super()._blocages_prevus(n)
-        par_niveau = {p.get("niveau"): p.get("blocage") or 0 for p in self.camps.values()}
+        par_niveau = {p.get("niveau"): p.get("blocage") or 0 for k, p in self.camps.items() if (k < 0) == ((self.camp_id or 0) < 0)}
+        if self.ligue and self.ev["zone"] in LIGUES_CLASSIQUE:          # mode classique : la ligue s'arrete a son dernier niveau
+            haut = LIGUES_CLASSIQUE[self.ev["zone"]][0 if self.ligue == 1 else 1][1]
+            par_niveau = {n: b for n, b in par_niveau.items() if n <= haut}
         res, dernier = [], 0
         for k in range(n):
             dernier = par_niveau.get(niv + k, 0) or dernier       # le niveau d'un camp bloque est peut-etre le dernier
@@ -745,6 +787,11 @@ class ModuleNomades(GardeSoldats, montee.ModuleMontee):
     async def preparer(self):
         await difficulte.assurer(self, {ZONE_CAMP: difficulte.NOMADES, ZONE_SAMOURAIS: difficulte.SAMOURAIS}.get(self.ev["zone"]))
         e = await self._lire_tour()
+        if isinstance(e, list) and len(e) > 8 and e[0] in LIGUES_CLASSIQUE and e[8] in (0, -1):       # mode classique
+            self.ligue = await difficulte.ligue(self, difficulte.NOMADES if e[0] == ZONE_CAMP else difficulte.SAMOURAIS)
+            if self.ligue is None and self.niveau_joueur is not None:
+                self.ligue = 1 if self.niveau_joueur < 70 else 2
+            self.camp_id = cle_palier(e, ligue=self.ligue)
         camp, autre = self.ev["camp"], {ZONE_CAMP: "un camp nomade", ZONE_SAMOURAIS: "un camp samourai"}
         if e is False:
             raise tours.PasDeReponse("le jeu ne donne pas la carte autour du %s (%d,%d)" % (camp, self.x, self.y))
@@ -799,7 +846,7 @@ class ModuleNomades(GardeSoldats, montee.ModuleMontee):
     def _construire(self, adi, pos, tour, kid, chateau):
         cra, info = construire_attaque(self.cfg, adi, pos, tour, chateau, self.effets, self._chevaux(kid), self.camps, self.types_effets,
                                        presets=self.presets, cheval_inconnu_ok=self.simulation, niveau_joueur=self.niveau_joueur,
-                                       zone=self.TYPE_CIBLE, genre=self.GENRE, sans_bonus=pos in self.cases_sans_bonus)
+                                       zone=self.TYPE_CIBLE, genre=self.GENRE, sans_bonus=pos in self.cases_sans_bonus, ligue=self.ligue)
         self._noter_besoin(pos, info)
         return cra, info
 
@@ -909,7 +956,7 @@ class ModuleKhan(ModuleNomades):
 
     def _noter_entree(self, e):
         if entier(e[9]) is not None:
-            self.camp_id = e[9]
+            self.camp_id = cle_palier(e, 9)
         montee.ModuleMontee._noter_entree(self, e)
 
     def palier(self):
