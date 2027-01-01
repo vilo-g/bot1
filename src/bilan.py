@@ -26,7 +26,7 @@ TROU_MAX = 120                          # secondes : au-dela (PC en veille), le 
 EN_ROUTE_MAX = 2 * 86400                # une armee partie depuis plus longtemps est oubliee
 NOMBRES = ("attaques", "perdues", "partis", "soldats", "pieces", "pieces_depensees", "rubis", "rubis_depenses", "secondes")
 # type de la cible sur la carte -> nom du module
-CIBLES = {2: "tours", 11: "forteresses", 27: "nomades", 29: "samourais", 21: "corbeaux", 34: "corbeaux", 35: "khan", 25: "iles", 15: "berimond", 17: "berimond"}
+CIBLES = {2: "tours", 11: "forteresses", 27: "nomades", 29: "samourais", 21: "corbeaux", 34: "corbeaux", 35: "khan", 25: "iles", 37: "daimyo", 15: "berimond", 17: "berimond"}
 
 
 def _nombre(v):

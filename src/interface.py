@@ -49,6 +49,7 @@ import khan         # noqa: E402,F401
 import khan_defense  # noqa: E402
 import berimond     # noqa: E402
 import iles         # noqa: E402
+import daimyo  # noqa: E402
 import chateaux_direct  # noqa: E402
 import roue  # noqa: E402
 import limite_attaques  # noqa: E402
@@ -63,7 +64,7 @@ NOMS_UNITES = {215: "Vierge à bouclier", 2069: "Guerrier à arc court relique",
                556: "Tireur de la dure écaille", 523: "Archer ailé de verre", 484: "Pisteuse esseulée", 277: "Loup féroce"}     # noms avec accents pour la page
 # 31/12 : les autres soldats, nom du jeu (src/unites.json)
 NOMS_UNITES = {**{w: u[0] for w, u in chateaux_direct.lire_unites().items() if w in tours.IDS_UNITES_TOURS}, 299: "Valkyrie pisteuse de Pâques", **NOMS_UNITES}
-VERSION = "2027-01-01-limite"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
+VERSION = "2027-01-01-daimyo"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
 ETAT_PERIME = 30            # secondes : sans nouvelle du bot depuis plus longtemps, on le considere arrete
 JOURNAUX = {"bot": lambda: bot.FICHIER_CONSOLE, "tours": lambda: tours.FICHIER_JOURNAL,
             "forteresses": lambda: forteresses.FICHIER_JOURNAL}
@@ -892,6 +893,134 @@ def normaliser_iles(data, ancienne=None):
     return cfg
 
 
+def page_daimyo(cfg, compte=""):
+    """Ce qu'il faut a la page Daimyo : engins, soldats, places, et ce que le bot a lu dans le jeu (captures/daimyo.json)."""
+    try:
+        with open(daimyo.FICHIER_VU, encoding="utf-8") as f:
+            vu = json.load(f)
+        vu = vu if str(vu.get("compte") or "").lower() == str(compte or "").lower() else None
+    except (OSError, ValueError, AttributeError):
+        vu = None
+    familles = {w: f for f, ids in evenements.FAMILLES_DAIMYO.items() for w in ids}
+    unites = chateaux_direct.lire_unites()
+    return {"ok": daimyo.daimyo_valide(cfg), "vu": vu, "capacites": {str(g): n for g, n in daimyo.CAPACITES.items()},
+            "engins": [[w, nom, effet, image, familles[w]] for w, nom, effet, image, _ in _engins_cases("daimyo")],
+            "engins_defaut": evenements.CAMPS["daimyo"]["defaut"], "place_engins": evenements.PLACE_ENGINS, "quantite_max": evenements.QUANTITE_MAX,
+            "defense_engins": [[w, nom, genre, effet, _image("engins", w) or _image("vignettes", w)] for w, (nom, genre, effet, _) in daimyo.ENGINS_DEF.items()],
+            "soldats": [{"id": w, "nom": (unites.get(w) or [nom])[0], "type": "mêlée" if genre == "melee" else "distance", "niveaux": len(ids) - 1 or None,
+                         "image": next((i for i in (_image(d, x) for d in ("unites", "vignettes") for x in ids) if i), None)}
+                        for w, (nom, genre, ids) in daimyo.SOLDATS_DEF.items()],
+            "types_max": daimyo.TYPES_MAX, "nombre_max": daimyo.NOMBRE_MAX}
+
+
+def _camp_daimyo(d, nom, erreurs):
+    """Attaque d'un chateau de Daimyo -> reglages (evenements.nomades_valides les reverifie)."""
+    avis = []
+    n = {"actif": d.get("actif") is True, "commandants": _commandants(d.get("commandants", ""), avis)}
+    erreurs += ["%s, %s" % (nom, x[0].lower() + x[1:]) for x in avis]
+    par_cases, auto = d.get("mode") == cases.MODE, []
+    _reglages_communs(dict(d, mode=cases.MODE if par_cases else "auto"), nom, erreurs, n, evenements.engins_grille("daimyo"))
+    for cle, mini, quoi in (("soldats", 1, "choisis de 1 à %d soldats." % tours.NB_SOLDATS_MAX), ("soldats_suite", 0, "soldats des vagues suivantes invalides.")):
+        s = d.get(cle, [])
+        if isinstance(s, list) and mini <= len(s) <= tours.NB_SOLDATS_MAX and len(set(map(str, s))) == len(s) and all(u in tours.IDS_UNITES_TOURS for u in s):
+            n[cle] = list(s)
+        else:
+            auto.append("%s : %s" % (nom, quoi))
+    e = d.get("engins") if isinstance(d.get("engins"), dict) else {}
+    n["engins"] = {g: _engins_nomades(e.get(g), "%s, engins (%s)" % (nom, titre), k, auto, "daimyo") or []
+                   for g, titre, k in (("flanc", "chaque flanc", 2), ("centre", "centre", 3))}
+    n["engins_partout"] = d.get("engins_partout") is True
+    n["vagues_engins"] = 1
+    n["remplir_cour"] = d.get("remplir_cour") is True
+    if not par_cases:
+        erreurs += auto
+    elif auto:                                           # case par case : l'ancien remplissage automatique incomplet est oublie
+        for cle in ("soldats", "soldats_suite", "engins"):
+            n.pop(cle, None)
+    return n
+
+
+def _canton_daimyo(d, nom, erreurs):
+    """Defense d'un canton -> reglages (daimyo.canton_valide les reverifie)."""
+    n, vus = {"actif": d.get("actif") is True, "soldats": [], "mur": {}, "secours": {}}, set()
+    for p in d.get("soldats") if isinstance(d.get("soldats"), list) else []:
+        if not (isinstance(p, list) and len(p) == 2 and p[0] in daimyo.SOLDATS_DEF) or p[0] in vus:
+            erreurs.append("%s : soldat inconnu ou choisi deux fois." % nom)
+            continue
+        vus.add(p[0])
+        n["soldats"].append([p[0], 0 if p[1] in (None, "", 0, "0") else
+                             _entier(p[1], "%s, %s : nombre (vide = au maximum)" % (nom, daimyo.SOLDATS_DEF[p[0]][0]), 1, daimyo.NOMBRE_MAX, erreurs)])
+    if not 1 <= len(n["soldats"]) <= daimyo.TYPES_MAX:
+        erreurs.append("%s : choisis de 1 à %d soldats différents." % (nom, daimyo.TYPES_MAX))
+    mur = d.get("mur") if isinstance(d.get("mur"), dict) else {}
+    for c, nb in daimyo.CASES.items():
+        s = mur.get(c) if isinstance(mur.get(c), dict) else {}
+        l, res = (list(s["cases"]) if isinstance(s.get("cases"), list) else [])[:nb], []
+        for i, x in enumerate(l + [None] * (nb - len(l))):
+            ou = "%s, %s, case %d" % (nom, NOMS_COTES_DEF[c], i + 1)
+            if not (isinstance(x, list) and len(x) == 2 and x[0] not in (None, "", 0, -1)):
+                res.append(None)
+            elif x[0] not in daimyo.ENGINS_DEF or daimyo.ENGINS_DEF[x[0]][1] != khan_defense.genre_case(c, i):
+                erreurs.append("%s : cet engin ne va pas ici." % ou)
+            else:
+                res.append([x[0], _entier(x[1], "%s (%s)" % (ou, daimyo.ENGINS_DEF[x[0]][0]), 1, khan_defense.QUANTITE_CASE_MAX, erreurs)])
+        n["mur"][c] = {"cases": res, "soldats": _entier(s.get("soldats", 0), "%s, %s : %% des soldats" % (nom, NOMS_COTES_DEF[c]), 0, 100, erreurs),
+                       "melee": _entier(s.get("melee", 50), "%s, %s : %% de mêlée" % (nom, NOMS_COTES_DEF[c]), 0, 100, erreurs)}
+    total = sum(n["mur"][c]["soldats"] or 0 for c in daimyo.CASES)
+    if total != 100:
+        erreurs.append("%s : gauche + centre + droit doivent faire 100 %% des soldats, pas %d %%." % (nom, total))
+    sec = d.get("secours") if isinstance(d.get("secours"), dict) else {}
+    for g in ("mur", "porte"):
+        w = sec.get(g) or None
+        if w is not None and (w not in daimyo.ENGINS_DEF or daimyo.ENGINS_DEF[w][1] != g):
+            erreurs.append("%s : engin de secours invalide." % nom)
+        n["secours"][g] = w
+    n["cour"] = _entier(d.get("cour", 50), "%s, cour : %% de mêlée" % nom, 0, 100, erreurs)
+    return n
+
+
+def normaliser_daimyo(data, ancienne=None):
+    """Page Daimyo -> rubrique "daimyo", ou ErreurSaisie. Un camp ou une partie decoches restent notes s'ils sont complets."""
+    erreurs, cfg = [], {}
+    for quoi, nom, camp, faire, bon in (
+            ("attaque", "Attaque", "Attaque, château %d", _camp_daimyo, lambda k: evenements.nomades_valides(daimyo.camp_complet(k), "daimyo")),
+            ("defense", "Défense", "Défense, canton %d", _canton_daimyo, daimyo.canton_valide)):
+        s = data.get(quoi) if isinstance(data.get(quoi), dict) else {}
+        actif = s.get("actif") is True
+        avis = erreurs if actif else []
+        p = s.get("passes") if isinstance(s.get("passes"), list) else []
+        c = cfg[quoi] = {"actif": actif, "passes": [x for x in montee.PASSES if x in p], "ordre_passes": "faibles" if s.get("ordre_passes") == "faibles" else "forts",
+                         "max_combats": _entier(s.get("max_combats") or 0, "%s, arrêt : nombre de combats" % nom, 0, daimyo.LIMITE_MAX, avis) or 0,
+                         "max_points": _entier(s.get("max_points") or 0, "%s, arrêt : points shogun" % nom, 0, daimyo.LIMITE_MAX, avis) or 0, "camps": {}}
+        recus = s.get("camps") if isinstance(s.get("camps"), dict) else {}
+        for g in daimyo.GRADES:
+            d = recus.get(str(g))
+            if not isinstance(d, dict):
+                continue
+            utile, faux = actif and d.get("actif") is True, []
+            n = faire(d, camp % g, faux)
+            if utile:
+                erreurs += faux
+                if not faux and not bon(n):
+                    erreurs.append("%s : réglages incomplets." % (camp % g))
+            if not faux and bon(n):
+                c["camps"][str(g)] = n
+        if actif and not any((recus.get(str(g)) or {}).get("actif") is True for g in daimyo.GRADES if isinstance(recus.get(str(g)), dict)):
+            erreurs.append("%s : coche au moins un %s." % (nom, "château" if quoi == "attaque" else "canton"))
+        if quoi == "attaque":
+            vieux = (ancienne or {}).get("attaque") if isinstance(ancienne, dict) else None
+            c.update(_depart(s, vieux, nom, erreurs))
+        else:
+            c["incomplet"] = s.get("incomplet") is True
+    if not (cfg["attaque"]["actif"] or cfg["defense"]["actif"]):
+        erreurs.append("Active au moins l'attaque ou la défense.")
+    if erreurs:
+        raise ErreurSaisie(erreurs)
+    if not daimyo.daimyo_valide(cfg):
+        raise ErreurSaisie(["Réglages incomplets."])
+    return cfg
+
+
 def normaliser_lanceur(data, ancienne=None):
     erreurs = []
     noms = [m.LANCEUR_NOM for m in bot.a_choisir()]
@@ -1461,6 +1590,7 @@ NOMS_ENGINS_CORBEAUX = {154: "Bélier royal", 648: "Bélier lourd", 611: "Bélie
                         620: "Mantelet", 256: "Tour de gloire", 155: "Bélier du roi", 157: "Échelle du roi", 159: "Pont du roi",
                         161: "Bouclier du roi", 770: "Bélier des envahisseurs", 771: "Échelle des envahisseurs",
                         772: "Pont des envahisseurs", 773: "Masque des envahisseurs"}
+NOMS_CAMPS["daimyo"] = ("Daimyo", {**NOMS_ENGINS_CORBEAUX, 635: "Mantelet en fonte"}, "points shogun")
 NOMS_BANNIERES_CORBEAUX = {660: "Bannière", 661: "Oriflamme de guerre", 77: "Bannière du héros", 24: "Bannière du triomphe",
                            774: "Bannière des envahisseurs", 734: "Étendard à queue de cheval", 152: "Bannière royale",
                            153: "Bannière du roi", 239: "Bannière du baron", 240: "Bannière de l'empereur",
@@ -1490,6 +1620,8 @@ def _engins_cases(genre):
             nom, effet = NOMS_BANNIERES_CORBEAUX[w], "gloire +%d %%" % ev.BANNIERES_CORBEAUX[w]
         elif w in ev.ENGINS_CORBEAUX:
             nom, effet = NOMS_ENGINS_CORBEAUX[w], _texte_engin_corbeaux(w)
+        elif genre == "daimyo":
+            nom, effet = "Mantelet en fonte", "tirs -10\u00a0%"
         else:
             nom, effet = "Mur de boucliers", "tirs -10 %"
         res.append([w, nom, effet, _image("engins", w), max(cases.LIMITE_VAGUE.values()) if w in cases.NIVEAUX_ENGIN else None])
@@ -1822,13 +1954,14 @@ def demarrer_bot(lanceur, popen=subprocess.Popen):
                            "evenements": (evenements.RUBRIQUE, evenements_valides),
                            "berimond": (berimond.RUBRIQUE, berimond.config_valide),
                            "iles": (iles.RUBRIQUE, iles.config_valide),
+                           "daimyo": (daimyo.RUBRIQUE, daimyo.daimyo_valide),
                            "khan": (evenements.RUBRIQUE, lambda c: isinstance(c, dict) and evenements.khan_valides(c.get("khan")))}[nom]
             if nom == "berimond" and berimond.pain_a_choisir((tout or {}).get(rub)):
                 raise ErreurSaisie(["Module Bérimond : choisis les soldats pain du départ (page Bérimond, partie Recharge), puis enregistre."])
             if not valide((tout or {}).get(rub)):
                 raise ErreurSaisie(["Module %s : réglages incomplets, enregistre-les d'abord."
                                     % ({"montee": "Tours lev max", "evenements": "Événements", "khan": "Khan",
-                                        "berimond": "Bérimond", "iles": "Îles"}.get(nom, m.LANCEUR_NOM))])
+                                        "berimond": "Bérimond", "iles": "Îles", "daimyo": "Daimyo"}.get(nom, m.LANCEUR_NOM))])
             if nom == "montee":
                 kid = tout[rub]["kid"]
                 if not tours.reglages_valides(((tout.get("tours") or {}).get("reglages") or {}).get(str(kid))):
@@ -1869,11 +2002,12 @@ def tout_etat():
                        "transferts": tout.get(transferts.RUBRIQUE), "recrutement": tout.get(recrutement.RUBRIQUE),
                        "materiaux": tout.get(materiaux.RUBRIQUE), "montee": tout.get(montee.RUBRIQUE),
                        "evenements": _config_evenements_page(tout.get(evenements.RUBRIQUE)), "berimond": tout.get(berimond.RUBRIQUE),
-                       "iles": tout.get(iles.RUBRIQUE)},
+                       "iles": tout.get(iles.RUBRIQUE), "daimyo": tout.get(daimyo.RUBRIQUE)},
+            "daimyo": page_daimyo(tout.get(daimyo.RUBRIQUE), tout.get("pseudo")),
             "iles": page_iles(tout.get(iles.RUBRIQUE)),
             "berimond": page_berimond(tout.get(berimond.RUBRIQUE)),
             "vente": tours.vente.pour_la_page(tours.FICHIER_ITEMS),
-            "cases": {"engins": {g: _engins_cases(g) for g in ("tours", "nomades", "samourais", "khan", "corbeaux")}, "beliers": sorted(cases.BELIERS)},
+            "cases": {"engins": {g: _engins_cases(g) for g in ("tours", "nomades", "samourais", "khan", "corbeaux", "daimyo")}, "beliers": sorted(cases.BELIERS)},
             "evenements": {"engins": [[w, NOMS_ENGINS_NOMADES[w], evenements.ENGINS[w][1], _image("engins", w), famille]
                                       for famille, ids in evenements.FAMILLES_ENGINS.items() for w in ids],
                            "logo_nomades": _image("evenements", "nomades"), "logo_khan": _image("evenements", "khan"),
@@ -1967,10 +2101,13 @@ def enregistrer(rubrique, data):
             cfg = normaliser_berimond(data, tout.get(berimond.RUBRIQUE))
         elif rubrique == "iles":
             cfg = normaliser_iles(data, tout.get(iles.RUBRIQUE))
+        elif rubrique == "daimyo":
+            cfg = normaliser_daimyo(data, tout.get(daimyo.RUBRIQUE))
         else:
             raise ErreurSaisie(["Rubrique inconnue."])
         tours.memoriser_config(cfg, rubrique={"forteresses": forteresses.RUBRIQUE, "lanceur": bot.RUBRIQUE}.get(rubrique, rubrique))
-        return {"ok": True, "config": cfg, **({"page": page_berimond(cfg)} if rubrique == "berimond" else {"page": page_iles(cfg)} if rubrique == "iles" else {})}
+        return {"ok": True, "config": cfg, **({"page": page_berimond(cfg)} if rubrique == "berimond" else {"page": page_iles(cfg)} if rubrique == "iles"
+                                                else {"page": page_daimyo(cfg, tout.get("pseudo"))} if rubrique == "daimyo" else {})}
 
 
 # ============================================================================== serveur HTTP

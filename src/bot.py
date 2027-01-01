@@ -59,13 +59,14 @@ import evenements   # noqa: E402
 import khan         # noqa: E402
 import berimond     # noqa: E402
 import iles         # noqa: E402
+import daimyo       # noqa: E402
 import chateaux_direct  # noqa: E402
 import roue as roue_richesses  # noqa: E402
 import limite_attaques  # noqa: E402
 import connexion_auto  # noqa: E402  (dossier outils, mis dans le chemin par tours)
 from tours import ArretModule, demander, duree  # noqa: E402
 
-MODULES = [tours, forteresses, achats, defense, transferts, recrutement, materiaux, montee, evenements, khan, berimond, iles]  # ordre = numero affiche (1 tours, 2 forteresses, 3 achats, 4 defense, 5 transferts)
+MODULES = [tours, forteresses, achats, defense, transferts, recrutement, materiaux, montee, evenements, khan, berimond, iles, daimyo]  # ordre = numero affiche (1 tours, 2 forteresses, 3 achats, 4 defense, 5 transferts)
 # montee = "Tours lev max" (monter une tour au niveau max) : module a part, seul ou avec les autres.
 # Un module avec LANCEUR_PARENT (aucun pour l'instant) ne serait pas propose au choix : il demarrerait avec son parent.
 RUBRIQUE = "lanceur"
@@ -108,7 +109,7 @@ MODULES_PENDANT_PAUSE = ("khan",)       # continue pendant la pause (Khan a l'he
 REGARD_PAUSE = 1.0                      # s au plus entre deux regards (clics du joueur, attaques lancees a la main)
 LISTE_COMMANDANTS_VALIDE = 600          # s : liste des commandants du jeu (gli) relue au plus toutes les 10 min
 SOUTIEN_DEFAUT = 12 * 3600              # soutien envoye a la main dont le jeu n'a pas donne le stationnement : 12 h
-NOMS_TYPES_CIBLES = {2: "tour", 11: "forteresse", 21: "camp", 25: "fort des iles", 34: "camp"}
+NOMS_TYPES_CIBLES = {2: "tour", 11: "forteresse", 21: "camp", 25: "fort des iles", 34: "camp", 37: "chateau de Daimyo"}
 NOMS_TYPES_CHATEAUX = {**tours.TYPES_CHATEAU, 4: "avant-poste"}
 NOMS_EN_PAUSE = {"defense": "la defense", "khan": "le Khan"}
 
@@ -213,6 +214,8 @@ def commandants_du_module(tout, nom):
     if nom in ("iles", "berimond"):
         c = d(d(tout, nom), "attaque")
         c = c if c.get("actif") else {}
+    elif nom == "daimyo":
+        c = {"commandants": daimyo.commandants(d(tout, "daimyo"))}
     elif nom == "khan":
         c = d(d(tout, "evenements"), "khan")
     elif nom == "evenements":
@@ -263,7 +266,7 @@ def choisir_modules(args, lire=None, sortie=print, modules=None):
         raise ArretModule("Modules : " + " ".join(err))
     tout = tours.lire_config()
     for a, b, l in commandants_en_double(tout, choix):
-        seul = next((n for n in ("iles", "berimond", "khan", "evenements", "montee") if n in (a, b)), a)
+        seul = next((n for n in ("iles", "berimond", "khan", "evenements", "daimyo", "montee") if n in (a, b)), a)
         sortie("ATTENTION : commandant(s) %s choisi(s) dans %s et dans %s : seulement pour %s. Enleve-les d'une des deux pages."
                % (";".join(str(p) for p in l), a, b, seul))
     if not isinstance(tout, dict) or (tout.get(RUBRIQUE) or {}).get("modules") != choix:
@@ -1266,10 +1269,11 @@ def battement_etat(modules, debut, horloge=time.time, fichier=None, tous_les=3, 
                      "limite_jour": getattr(getattr(partage, "limite_jour", None), "limite", None),
                      "pause": pause, "pause_delai": getattr(partage, "delai_pause", None),
                      "achats": {e.nom: e.module.nb_achats for e in entrees if hasattr(e.module, "nb_achats")},
-                     "montee": tous("progres", lambda e: e.nom not in ("evenements", "khan", "berimond", "iles")),
+                     "montee": tous("progres", lambda e: e.nom not in ("evenements", "khan", "berimond", "iles", "daimyo")),
                      "evenements": tous("progres", lambda e: e.nom in ("evenements", "khan")),
                      "berimond": tous("progres", lambda e: e.nom == "berimond").get("berimond"),
                      "iles": tous("progres", lambda e: e.nom == "iles").get("iles"),
+                     "daimyo": tous("progres", lambda e: e.nom == "daimyo").get("daimyo"),
                      "attaques": {e.nom: e.module.nb_attaques for e in entrees if not hasattr(e.module, "nb_achats")
                                   and not hasattr(e.module, "progres")
                                   and not hasattr(e.module, "nb_abris") and not hasattr(e.module, "nb_transferts")

@@ -1772,7 +1772,7 @@ class Partage:
     ALTERNENT = ("TOURS",)
     # 31/12, choix du joueur : les commandants de ces modules ne servent qu'a eux (ni tours, ni forteresses) ; seule la defense peut en
     # prendre un. Le meme commandant dans deux d'entre eux (lancement refuse d'habitude, bot.commandants_en_double) : le 1er de la liste le garde
-    EXCLUSIFS = ("ILES", "BERIMOND", "KHAN", "NOMADES", "MONTEE")
+    EXCLUSIFS = ("ILES", "BERIMOND", "KHAN", "NOMADES", "DAIMYO", "MONTEE")
 
     def __init__(self):
         self.libre_a = {}

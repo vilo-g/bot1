@@ -482,6 +482,9 @@ button.rarete{font:inherit;color:inherit;text-align:left}button.rarete:focus-vis
 .volet.ouvert .volet-corps{grid-template-rows:1fr}
 .volet-corps>div{overflow:hidden}
 .volet-lignes{padding:0 14px 10px;border-top:1px solid var(--line2)}
+.volet-dai{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;padding:14px}.volet-dai .ligne>*{min-width:0}   /* page Daimyo : lignes espacees, les fenetres d'engins depassent du volet */
+#page-daimyo .volet.ouvert,#page-daimyo .volet.ouvert .volet-corps>div{overflow:visible}#page-daimyo .carte-be{grid-template-columns:minmax(0,1fr)}
+#page-daimyo .pop-def .choix{max-height:330px;overflow:auto}#page-daimyo .cols-def{grid-template-columns:repeat(auto-fit,minmax(min(262px,100%),1fr))}
 .carte-def{border:1px solid color-mix(in srgb,var(--accent) 35%,var(--line2));border-radius:calc(14px*var(--rk));padding:14px;margin:8px 0;
   background:linear-gradient(160deg,color-mix(in srgb,var(--accent) 8%,transparent),transparent 55%),var(--panel2);display:grid;gap:12px}
 .carte-def-tete{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
@@ -773,6 +776,7 @@ header{flex-wrap:wrap;gap:8px 12px;padding:12px 16px}header>div:first-child{flex
       <button data-page="montee"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 21V11L4 9V5h3v2h2V5h2v2h2V5h0"/><path d="M4 21h11M9 21v-3a1 1 0 0 1 2 0v3"/><path d="M18 21V8M15 11l3-3 3 3"/></svg>Tours lev max<span class="pastille" id="p-montee">-</span></button>
       <button data-page="evenements"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 20h18M5 20l7-15 7 15M8.5 13h7"/><path d="M12 5V2.5l3 1.2-3 1.3"/></svg>Événements<span class="pastille" id="p-evenements">-</span></button>
       <button data-page="khan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 21V4l8 3 8-3v17"/><path d="M4 12l8 3 8-3"/></svg>Khan<span class="pastille" id="p-khan">-</span></button>
+      <button data-page="daimyo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 9Q12 3 20 9l1.500-1M4 9L2.500 8M6 9v4h12V9M4 15q8-4 16 0M7 15v6M17 15v6M3 21h18M12 15v6"/></svg>Daimyo<span class="pastille" id="p-daimyo">-</span></button>
       <button data-page="berimond"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 20L12 5l9 15z"/><path d="M12 5V2.500M9 20l3-6 3 6"/></svg>Bérimond<span class="pastille" id="p-berimond">-</span></button>
       <button data-page="iles"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 15h16l-2.500 5h-11zM12 15V3l6 8h-6M2 21.500h20"/></svg>Îles<span class="pastille" id="p-iles">-</span></button>
       <button data-page="forteresses"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 21V11h3V8h3v3h6V8h3v3h3v10"/><path d="M3 21h18M10 21v-4h4v4M12 3v5M12 3l4 1.5L12 6"/></svg>Forteresses<span class="pastille" id="p-forteresses">-</span></button>
@@ -947,6 +951,7 @@ header{flex-wrap:wrap;gap:8px 12px;padding:12px 16px}header>div:first-child{flex
         </div>
         <div class="carte" id="ev-carte-samourais">
           <div class="tete-ev"><img id="ev-logo-samourais" alt="" hidden><div><h2>Samouraïs</h2><p class="aide">Attaque le camp en boucle et saute son délai avec tes passe-temps. Jamais de rubis.</p></div></div>
+          <p class="aide" style="margin:8px 0 0">Châteaux et cantons des Daimyos : <button type="button" class="lien-page" id="ev-vers-daimyo">page Daimyo</button></p>
           <div id="ev-progres-samourais"></div>
           <div class="reglages-ev" id="ev-samourais"></div>
         </div>
@@ -994,6 +999,21 @@ header{flex-wrap:wrap;gap:8px 12px;padding:12px 16px}header>div:first-child{flex
         <div class="barre"><div class="msg" id="be-msg">Aucune modification.</div>
           <button class="bouton" id="be-annuler">Annuler</button><button class="bouton principal" id="be-enregistrer">Enregistrer</button></div>
         <ul class="erreurs" id="be-erreurs"></ul>
+      </section>
+
+      <!-- ===================== DAIMYO (01/01) -->
+      <section class="page" id="page-daimyo">
+        <div class="carte">
+          <h2>Légion des Daimyo</h2>
+          <p class="aide">Pendant l'événement des samouraïs. L'attaque et la défense peuvent marcher ensemble. Jamais de rubis.</p>
+          <div id="da-vu"></div>
+          <div id="da-progres"></div>
+        </div>
+        <div class="carte carte-be" id="da-zone-attaque"></div>
+        <div class="carte carte-be" id="da-zone-defense"></div>
+        <div class="barre"><div class="msg" id="da-msg">Aucune modification.</div>
+          <button class="bouton" id="da-annuler">Annuler</button><button class="bouton principal" id="da-enregistrer">Enregistrer</button></div>
+        <ul class="erreurs" id="da-erreurs"></ul>
       </section>
 
       <!-- ===================== ILES (29/12) -->
@@ -1267,10 +1287,10 @@ function choixCotes(valeur, choisir){
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
 const nomCheval = c => (CHEVAL.find(x => x[0] === c) || ["", "?"])[1].toLowerCase();
-const VERSION = "2027-01-01-limite";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2027-01-01-daimyo";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
-const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null, berimond:null, iles:null};      // formulaires en cours
-const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false, berimond:false, iles:false};
+const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null, berimond:null, iles:null, daimyo:null};      // formulaires en cours
+const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false, berimond:false, iles:false, daimyo:false};
 
 async function api(chemin, corps){
   const opt = corps === undefined ? {} : {method:"POST", headers:{"Content-Type":"application/json","X-GGE-Bot":"1"}, body:JSON.stringify(corps)};
@@ -1297,7 +1317,7 @@ function cmdListe(t){ return String(t||"").split(";").map(x=>x.trim()).filter(x=
 /* ------------------------------------------------------------------ navigation */
 const TITRES = {accueil:["Tableau de bord","Lance le bot et suis ce qu'il fait"], compte:["Compte","Serveur, pseudo et mot de passe"], tours:["Tours","Attaque les tours les plus proches"],
   montee:["Tours lev max","Monte une tour au niveau voulu"], evenements:["Événements","Nomades, corbeaux de sang ou samouraïs"], khan:["Khan","Attaque le camp du Khan et défend ton château"],
-  iles:["Îles","Attaque les forts et construit tes cargos"], berimond:["Bérimond","Construit ton camp et attaque les tours"], forteresses:["Forteresses","Attaque les forteresses les plus proches"], achats:["Achats","Dépense tes pièces en trop en engins"],
+  daimyo:["Daimyo","Attaque les châteaux et défend les cantons"], iles:["Îles","Attaque les forts et construit tes cargos"], berimond:["Bérimond","Construit ton camp et attaque les tours"], forteresses:["Forteresses","Attaque les forteresses les plus proches"], achats:["Achats","Dépense tes pièces en trop en engins"],
   defense:["Défense","Met tes soldats à l'abri quand on t'attaque"], transferts:["Transferts","Partage les ressources entre tes royaumes"], recrutement:["Recrutement","Remplit la caserne et les ateliers"],
   materiaux:["Matériaux","Fabrique les matériaux des engins"], bilan:["Bilan","Ce que le bot a fait et rapporté"], journal:["Journal","Ce que fait le bot, en direct"], chateaux:["Mes châteaux","Soldats, ressources et armées en route"], roue:["Roue des richesses","Le bot tourne tes tickets et te montre tes gains"], "khan-direct":["Khan en direct","La défense de ton château, relue chaque minute"]};
 /* 26/12 : petite fenêtre : le menu tient sur une ligne qui défile ; la page ouverte y reste visible */
@@ -1351,22 +1371,22 @@ function chargerFormulaires(){
   etat.materiaux = etatMateriaux(serveur.config.materiaux);
   etat.montee = etatMontee(serveur.config.montee);
   etat.evenements = etatEvenements(serveur.config.evenements);
-  etat.berimond = etatBerimond(serveur.config.berimond); etat.iles = etatIles(serveur.config.iles);
-  sale.iles = sale.berimond = sale.tours = sale.forteresses = sale.achats = sale.defense = sale.transferts = sale.recrutement = sale.materiaux = sale.montee = sale.evenements = sale.khan = false;
-  dessinerTours(); dessinerFort(); dessinerAchats(); dessinerDefense(); dessinerTransferts(); dessinerRecrutement(); dessinerMateriaux(); dessinerMontee(); dessinerEvenements(); dessinerBerimond(); dessinerIles();
-  marquer("iles"); marquer("berimond"); marquer("tours"); marquer("forteresses"); marquer("achats"); marquer("defense"); marquer("transferts"); marquer("recrutement"); marquer("materiaux"); marquer("montee"); marquer("evenements"); marquer("khan");
+  etat.berimond = etatBerimond(serveur.config.berimond); etat.iles = etatIles(serveur.config.iles); etat.daimyo = etatDaimyo(serveur.config.daimyo);
+  sale.daimyo = sale.iles = sale.berimond = sale.tours = sale.forteresses = sale.achats = sale.defense = sale.transferts = sale.recrutement = sale.materiaux = sale.montee = sale.evenements = sale.khan = false;
+  dessinerTours(); dessinerFort(); dessinerAchats(); dessinerDefense(); dessinerTransferts(); dessinerRecrutement(); dessinerMateriaux(); dessinerMontee(); dessinerEvenements(); dessinerBerimond(); dessinerIles(); dessinerDaimyo();
+  marquer("daimyo"); marquer("iles"); marquer("berimond"); marquer("tours"); marquer("forteresses"); marquer("achats"); marquer("defense"); marquer("transferts"); marquer("recrutement"); marquer("materiaux"); marquer("montee"); marquer("evenements"); marquer("khan");
   for(const id of ["t-cmd", "f-cmd"]) if($("#" + id).value) verifierCommandants(id);   // reglages enregistres faux : signales tout de suite
 }
 function marquer(mod, texte, classe){
   // 17/11 : nomades (page Événements) et Khan (page Khan) ont chacun leur état « modifié » et leur enregistrement
-  for(const id of [{tours:"t", forteresses:"f", achats:"a", defense:"d", transferts:"r", recrutement:"rc", materiaux:"m", montee:"mt", evenements:"ev", khan:"kh", berimond:"be", iles:"il"}[mod]]){
+  for(const id of [{tours:"t", forteresses:"f", achats:"a", defense:"d", transferts:"r", recrutement:"rc", materiaux:"m", montee:"mt", evenements:"ev", khan:"kh", berimond:"be", iles:"il", daimyo:"da"}[mod]]){
     const m = $("#" + id + "-msg"); if(!m) continue;
     m.className = "msg " + (classe || (sale[mod] ? "sale" : ""));
     m.textContent = texte || (sale[mod] ? "Modifications non enregistrées." : "Aucune modification.");
     if(classe === "err") setTimeout(() => $("#" + id + "-erreurs").scrollIntoView({block:"end"}), 0);     // 30/12 : la liste était cachée plus bas que l'écran
   }
 }
-function changer(mod, redessiner=true){ sale[mod] = true; marquer(mod); if(redessiner){ ({tours:dessinerTours, forteresses:dessinerFort, achats:dessinerAchats, defense:dessinerDefense, transferts:dessinerTransferts, recrutement:dessinerRecrutement, materiaux:dessinerMateriaux, montee:dessinerMontee, evenements:dessinerEvenements, khan:dessinerEvenements, berimond:dessinerBerimond, iles:dessinerIles})[mod](); } pastilles(); }
+function changer(mod, redessiner=true){ sale[mod] = true; marquer(mod); if(redessiner){ ({tours:dessinerTours, forteresses:dessinerFort, achats:dessinerAchats, defense:dessinerDefense, transferts:dessinerTransferts, recrutement:dessinerRecrutement, materiaux:dessinerMateriaux, montee:dessinerMontee, evenements:dessinerEvenements, khan:dessinerEvenements, berimond:dessinerBerimond, iles:dessinerIles, daimyo:dessinerDaimyo})[mod](); } pastilles(); }
 
 /* ------------------------------------------------------------------ blocs communs a un royaume */
 function curseur(min, max, pas, valeur, unite, poser){
@@ -1767,6 +1787,7 @@ function erreurChamp(i, commandants){
 const PARTAGENT = ["tours", "forteresses"];
 function commandantsDe(nom){
   const c = (serveur || {}).config || {}, e = c.evenements || {};
+  if(nom === "daimyo"){ const a = (c.daimyo || {}).attaque || {}; return a.actif ? [...new Set(Object.values(a.camps || {}).filter(k => k.actif).flatMap(k => cmdListe(cmdTexte(k.commandants))))] : []; }
   const x = nom === "khan" ? e.khan : nom === "evenements" ? e[e.actif || "nomades"] : ["iles","berimond"].includes(nom) ? (((c[nom] || {}).attaque || {}).actif ? c[nom].attaque : null) : [...PARTAGENT, "montee"].includes(nom) ? c[nom] : null;
   return cmdListe(cmdTexte((x || {}).commandants));
 }
@@ -1807,7 +1828,7 @@ $("#t-cmd").addEventListener("input", e => { etat.tours.commandants = e.target.v
 function uniteTours(id){ return [...(serveur.unites_tours || []), ...((serveur.berimond || {}).soldats_camp || [])].find(u => u.id === id) || {id, nom:"Unité " + id, type:"", vitesse:"?", attaque:"?", image:null}; }
 function portrait(u){ return u.image ? el("img",{src:u.image, alt:u.nom, loading:"lazy"}) : el("div",{class:"sans-image"}, String(u.id)); }
 // ligne d'infos d'une unite ; soldat a niveaux : vitesse et attaque du niveau 10, tous ses niveaux partent (le plus haut d'abord)
-function infosUnite(u){ return u.type + " · vitesse " + u.vitesse + " · attaque " + u.attaque + (u.niveaux ? " (niv. 10)" : ""); }
+function infosUnite(u){ return u.vitesse === undefined ? u.type : u.type + " · vitesse " + u.vitesse + " · attaque " + u.attaque + (u.niveaux ? " (niv. 10)" : ""); }
 function puceNiveaux(u){ return u.niveaux ? el("span",{class:"niveaux", title:"Le plus haut niveau en stock part d'abord."}, "tous niveaux") : null; }
 function choixRemplacement(b, mod="tours"){
   const u = b.soldats.length ? uniteTours(b.soldats[0]) : null;
@@ -1830,7 +1851,7 @@ function choixSoldats(b, mod="tours"){
   });
   if(liste.length < (b.max || serveur.nb_soldats_max || 4))
     zone.append(el("button",{type:"button", class:"ajouter-soldat", onclick:() => ouvrirGalerie(b, false, mod)}, el("span",{class:"plus"}, "+"), "Ajouter une unité"));
-  const aide = liste.length > 1 ? "La 1re part d'abord, les suivantes complètent." : liste.length ? "" : "Choisis au moins une unité.";
+  const aide = liste.length > 1 ? "La 1re part d'abord, les suivantes complètent." : liste.length ? "" : b.aide || "Choisis au moins une unité.";
   return el("div",{}, zone, aide ? el("p",{class:"aide", style:"margin:8px 0 0"}, aide) : null);
 }
 // 18/12 : fenêtre « Bon à savoir » : [titre, ouverte au départ, [[début en gras, texte], ...]]
@@ -2290,7 +2311,7 @@ const fondAnime = () => !("fige" in document.documentElement.dataset);
 function garderStyle(){ const s = styleActuel(); try{ localStorage.setItem("gge-style", JSON.stringify({id:s.id, couleur:s.couleur, fond:fondActuel(), anime:fondAnime()})); }catch(e){} }
 // la scène d'une page : celle du module ; Événements = l'événement activé (rien tant que les réglages ne sont pas lus) ; les autres pages (tableau de bord, compte, journal) = le château
 let pageFond = "accueil", scenePosee = ""; try{ pageFond = localStorage.getItem("gge-page") || "accueil"; }catch(e){}
-function sceneDe(page){ return page === "evenements" ? etat.evenements && etat.evenements.actif : page === "khan-direct" ? "khan" : PAYSAGES.a(page) ? page : "accueil"; }
+function sceneDe(page){ return page === "evenements" ? etat.evenements && etat.evenements.actif : page === "khan-direct" ? "khan" : page === "daimyo" ? "samourais" : PAYSAGES.a(page) ? page : "accueil"; }
 const zoneFond = (() => { const r = $("#fond-page").attachShadow({mode:"open"}); r.append(el("style",{}, PAYSAGES.CSS), el("div")); return r.lastChild; })();
 function majFond(page){
   if(page) pageFond = page;
@@ -2400,7 +2421,7 @@ function ouvrirGalerie(b, remplacer, mod="tours"){
   }
   const cherche = chercheUnites(grille, c => c.textContent);
   fond.append(el("div",{class:"modal"}, el("div",{class:"tete-modal"}, el("div",{}, el("h2",{}, "Choisir une unité"),
-      el("p",{class:"aide", style:"margin:2px 0 0"}, remplacer ? "Elle remplace les soldats qui manquent dans tes présélections." : "Seules celles présentes au château partent.")),
+      el("p",{class:"aide", style:"margin:2px 0 0"}, remplacer ? "Elle remplace les soldats qui manquent dans tes présélections." : b.texte || "Seules celles présentes au château partent.")),
     el("button",{type:"button", class:"fermer", title:"Fermer", onclick:fermer}, "×")), ...(grille.children.length > 20 ? [cherche.champ, cherche.vide] : []), grille));
   document.body.append(fond); document.addEventListener("keydown", echap);
 }
@@ -3685,7 +3706,7 @@ function choixEnginDef(p, genre, M, opts={}){
 const COURTS_DEF = {110:"Meurtrière", 624:"Archère", 627:"Mâchi-coulis", 109:"Mâchi. nomade", 637:"Rochers", 622:"Herse", 111:"Porte nomade", 626:"Porte", 625:"Douves enfl.", 112:"Douves inf.", 108:"Malle"};
 function tuileDef(p, genre, M, opts={}){
   // une case comme dans l'écran de défense du jeu : l'image de l'engin, la quantité en bas à droite ; clic = choisir / régler
-  const liste = (((serveur && serveur.evenements) || {}).defense_engins || []).filter(e => e[2] === genre);
+  const liste = (opts.engins || ((serveur && serveur.evenements) || {}).defense_engins || []).filter(e => e[2] === genre);
   const e = liste.find(x => x[0] === p[0]);
   const ok = !e || opts.sansQuantite || (/^\d+$/.test(String(p[1]).trim()) && +p[1] >= 1);
   const visuel = x => x[4] ? el("img",{src:x[4], alt:x[1]}) : el("span",{class:"court"}, COURTS_DEF[x[0]] || x[1]);
@@ -3711,7 +3732,7 @@ function tuileDef(p, genre, M, opts={}){
   });
   return el("div",{class:"place-tuile"}, t);
 }
-function plateauDefense(d, M){
+function plateauDefense(d, M, o={}){       // o (cantons des Daimyos) : {engins permis, reste : texte à la place des douves et des malles}
   const total = el("span",{class:"total-def"});
   const majTotal = () => { const t = ["L","M","R"].reduce((a, c) => a + (+d.mur[c].soldats || 0), 0);
     total.textContent = "soldats : " + t + " %" + (t === 100 ? "" : " (doit faire 100 %)"); total.className = "total-def" + (t === 100 ? "" : " trop"); };
@@ -3730,19 +3751,19 @@ function plateauDefense(d, M){
     return el("div",{class:"col-def" + (c === "M" ? " centre" : "")},
       el("div",{class:"tete-def"}, el("b",{}, titre), el("label",{class:"pct", title:"part des soldats du mur de ce côté"},
         el("input",{type:"number", min:0, max:100, value:s.soldats, oninput:e => { s.soldats = e.target.value.trim(); majTotal(); changer(M, false); }}), "% soldats")),
-      el("div",{class:"tuiles"}, murs.map(x => tuileDef(x.p, "mur", M))),
-      portes.length ? el("div",{class:"tuiles portes"}, portes.map(x => tuileDef(x.p, "porte", M, {porte:true}))) : null,
+      el("div",{class:"tuiles"}, murs.map(x => tuileDef(x.p, "mur", M, {engins:o.engins}))),
+      portes.length ? el("div",{class:"tuiles portes"}, portes.map(x => tuileDef(x.p, "porte", M, {porte:true, engins:o.engins}))) : null,
       melee(s),
-      el("div",{class:"douves-def"}, el("small",{}, "Douves"), tuileDef(d.douves[c], "douves", M)));
+      d.douves ? el("div",{class:"douves-def"}, el("small",{}, "Douves"), tuileDef(d.douves[c], "douves", M)) : null);
   };
   majTotal();
-  const malles = d.cour.malles.map((q, i) => { const p = [+q > 0 ? 108 : 0, +q > 0 ? q : ""];
+  const malles = (d.cour.malles || []).map((q, i) => { const p = [+q > 0 ? 108 : 0, +q > 0 ? q : ""];
     return tuileDef(p, "cour", M, {apres: () => { d.cour.malles[i] = p[0] ? (p[1] || "0") : "0"; }}); });
   return el("div",{class:"plateau-def"},
     el("div",{class:"cols-def"}, col("L", "Flanc gauche"), col("M", "Centre"), col("R", "Flanc droit")),
     el("div",{class:"bas-def"},
-      el("div",{class:"col-def cour"}, el("div",{class:"tete-def"}, el("b",{}, "Cour")), el("div",{class:"tuiles"}, malles), melee(d.cour)),
-      el("div",{class:"legende-def"}, total, el("span",{}, "Curseur : à gauche = plus de distance 🏹, à droite = plus de mêlée ⚔"))));
+      el("div",{class:"col-def cour"}, el("div",{class:"tete-def"}, el("b",{}, "Cour")), malles.length ? el("div",{class:"tuiles"}, malles) : null, melee(d.cour)),
+      el("div",{class:"legende-def"}, total, o.reste ? el("span",{}, o.reste) : null, el("span",{}, "Curseur : à gauche = plus de distance 🏹, à droite = plus de mêlée ⚔"))));
 }
 function secoursDefense(d, M){
   const bloc = (g, titre) => { const p = [d.secours[g] || 0, ""];
@@ -3796,7 +3817,7 @@ function resumeCamps(){
 // le bot écrit ce qu'il reçoit (chateaux_direct.py) ; lire cette page lui dit qu'elle est ouverte : il redemande un relevé seulement s'il a plus de 5 min
 const chx = {d:null, cle:"", ouverts:new Set(), pages:{}, recu:0, occupe:false};
 const MONDES_CHX = {0:"Royaume vert", 1:"Sables", 2:"Glacier", 3:"Pics de feu", 4:"Îles", 10:"Bérimond"};
-const LIEUX_CHX = {2:"une tour", 11:"une forteresse", 27:"un camp nomade", 29:"un camp samouraï", 21:"un camp des corbeaux", 34:"un camp des corbeaux", 35:"le camp du Khan", 25:"un fort des îles", 15:"Bérimond", 17:"Bérimond"};
+const LIEUX_CHX = {2:"une tour", 11:"une forteresse", 27:"un camp nomade", 29:"un camp samouraï", 21:"un camp des corbeaux", 34:"un camp des corbeaux", 35:"le camp du Khan", 37:"un château de Daimyo", 25:"un fort des îles", 15:"Bérimond", 17:"Bérimond"};
 const VIVRES_CHX = [["F","Nourriture"],["MEAD","Hydromel"],["HONEY","Miel"],["BEEF","Bœuf"]];
 const AUTRES_CHX = [["W","Bois"],["S","Pierre"],["I","Fer"],["C","Charbon"],["O","Huile"],["G","Verre"],["A","Aigue-marine"]];
 const PENURIE = 24 * 3600;                 // vide dans moins de 24 h : en rouge
@@ -5199,9 +5220,135 @@ $("#il-enregistrer").addEventListener("click", async () => {
     liste.replaceChildren(...(ex.erreurs || ["Erreur inconnue."]).map(x => el("li",{}, x)));
   }
 });
+/* ------------------------------------------------------------------ daimyo (01/01) : châteaux attaqués et cantons défendus (événement des samouraïs) */
+const infoDai = () => (serveur && serveur.daimyo) || {}, GRADES_DAI = ["1","2","3","4"];
+const prisDai = s => GRADES_DAI.filter(g => s.camps[g].actif);
+function etatDaimyo(c){ c = copie(c) || {}; const a = c.attaque || {}, d = c.defense || {}, info = infoDai(), def = info.engins_defaut || {flanc:[], centre:[]};
+  const eng = (l, n) => { const r = (l || []).map(p => [p[0], String(p[1])]); while(r.length < n) r.push([0, ""]); return r.slice(0, n); };
+  const camp = n => ({actif:n.actif === true, commandants:cmdTexte(n.commandants), mode:n.mode === "cases" ? "cases" : "auto", grille:etatGrille(n.grille), cotes:codeCotes(n.cotes || "LMR") || "LMR",
+    soldats:(n.soldats || [216]).slice(), soldats_suite:(n.soldats_suite || []).slice(), engins:{flanc:eng((n.engins || def).flanc, 2), centre:eng((n.engins || def).centre, 3)},
+    engins_partout:n.engins_partout === true, cheval:n.cheval || "F", distance_plumes:n.distance_plumes ?? 20, remplir_cour:n.remplir_cour !== false});
+  const cote = (m, nb, sold) => { m = m || {}; return {cases:Array.from({length:nb}, (_, i) => { const x = (m.cases || [])[i]; return x && x[0] ? [x[0], String(x[1] ?? "")] : [0, ""]; }), soldats:String(m.soldats ?? sold), melee:String(m.melee ?? 50)}; };
+  const canton = n => { const m = n.mur || {}, s = n.secours || {}; return {actif:n.actif === true, soldats:(n.soldats || []).map(p => [p[0], p[1] ? String(p[1]) : ""]),
+    mur:{L:cote(m.L, 4, 33), M:cote(m.M, 6, 34), R:cote(m.R, 4, 33)}, secours:{mur:s.mur || 0, porte:s.porte || 0}, cour:{melee:String(n.cour ?? 50)}}; };
+  const partie = (p, f) => ({actif:p.actif === true, passes:(p.passes || []).slice(), ordre_passes:p.ordre_passes || "forts", max_combats:p.max_combats || "", max_points:p.max_points || "",
+    camps:Object.fromEntries(GRADES_DAI.map(g => [g, f((p.camps || {})[g] || {})]))});
+  return {attaque:Object.assign(partie(a, camp), {depart:a.depart || "principal"}), defense:Object.assign(partie(d, canton), {incomplet:d.incomplet === true})};
+}
+function corpsDaimyo(s){ s = copie(s);
+  for(const g of GRADES_DAI){ const a = s.attaque.camps[g], c = s.defense.camps[g];
+    for(const k of ["flanc","centre"]) a.engins[k] = a.engins[k].filter(p => p[0]);
+    for(const m of Object.values(c.mur)) m.cases = m.cases.map(p => p[0] ? p : null);
+    c.cour = c.cour.melee; }
+  return s;
+}
+// place d'un canton : lue dans le jeu par le bot, sinon celle des données du jeu
+const placeDai = g => (((infoDai().vu || {}).cantons || {})[g] || {}).capacite || (infoDai().capacites || {})[g] || 0;
+const vuDai = (quoi, g) => ((infoDai().vu || {})[quoi === "attaque" ? "chateaux" : "cantons"] || {})[g];
+function enginsDai(n, g, titre, M){
+  const info = infoDai(), place = (info.place_engins || {flanc:40, centre:50})[g], compteur = el("small",{}), l = n.engins[g];
+  const maj = () => { const t = l.reduce((a, p) => a + (p[0] ? +p[1] || 0 : 0), 0); compteur.textContent = t + " / " + place + " engins"; compteur.className = t > place ? "trop" : ""; };
+  maj();
+  return el("div",{class:"bloc-engins"}, el("div",{class:"tete"}, el("b",{}, titre), compteur), l.map(p => el("div",{class:"engin"},
+    choixEngin(p, l, (info.engins || []).filter(e => g === "centre" || e[4] !== "beliers"), () => changer(M), {bonus:e => e[2]}),
+    p[0] ? el("input",{type:"number", min:1, max:place, value:p[1], title:"quantité", oninput:e => { p[1] = e.target.value.trim(); maj(); changer(M, false); }}) : el("span",{}))));
+}
+function reglagesChateauDai(g, n, M){
+  const l = [el("div",{class:"grille g3"}, el("label",{class:"champ"}, "Commandants", ...verifie(el("input",{id:"da-cmd-" + g, type:"text", placeholder:"ex. 1;2;3", value:n.commandants,
+    oninput:e => { n.commandants = e.target.value.trim(); changer(M, false); }}), "Commandants", M)))];
+  l.push(...lignesCommunes(M, n, false, "daimyo", "Attaque : château de Daimyo " + g));
+  if(n.mode === "auto"){
+    l.push(el("div",{class:"ligne haut"}, el("span",{}, "Vague 1 : soldats"), choixSoldats(n, M)));
+    l.push(el("div",{class:"ligne haut"}, el("span",{}, "Vagues suivantes : soldats"), el("div",{}, choixSoldats({mode:"auto", soldats:n.soldats_suite, vide_ok:true, aide:"Vide = les mêmes que la vague 1."}, M))));
+    l.push(el("div",{class:"ligne haut"}, el("span",{}, "Engins"), el("div",{}, el("div",{class:"engins-ev"}, enginsDai(n, "flanc", "Chaque flanc", M), enginsDai(n, "centre", "Centre", M)),
+      el("label",{class:"interrupteur", style:"margin-top:10px"}, el("input",{type:"checkbox", checked:n.engins_partout, onchange:e => { n.engins_partout = e.target.checked; changer(M); }}), el("i"), "Les mêmes engins à toutes les vagues"),
+      el("p",{class:"aide", style:"margin:8px 0 0"}, "S'il en manque pour la vague 1, le bot n'attaque pas ce château."))));
+  }
+  l.push(el("div",{class:"ligne"}, el("span",{}, "Cour (ligne ★)"), el("label",{class:"interrupteur"}, el("input",{type:"checkbox", checked:n.remplir_cour, onchange:e => { n.remplir_cour = e.target.checked; changer(M); }}), el("i"), "Remplir la cour à chaque attaque")));
+  return l;
+}
+function soldatsCanton(g, c, M){
+  const info = infoDai(), tous = info.soldats || [], place = placeDai(g), fiche = id => tous.find(u => u.id === id) || {id, nom:"n° " + id, type:""}, total = el("p",{class:"aide", style:"margin:8px 0 0"});
+  const maj = () => { const n = c.soldats.reduce((a, p) => a + (+p[1] || 0), 0), libre = c.soldats.some(p => !p[1]);
+    total.textContent = "Ce canton prend " + fmtN(place) + " soldats au plus" + (vuDai("defense", g) ? " (lu dans le jeu)" : "") + ". Le bot n'en met jamais plus." + (n > place ? " Tu en as écrit " + fmtN(n) + " : il s'arrêtera à " + fmtN(place) + "."
+      : n && !libre && n < place ? " Il reste " + fmtN(place - n) + " places." : ""); total.style.color = n > place ? "var(--orange)" : ""; };
+  const ajout = {soldats:Object.assign(c.soldats.map(p => p[0]), {push:id => c.soldats.push([id, ""])}), unites:tous, texte:"Ils partent de ton château principal au vert."};
+  maj();
+  return el("div",{}, el("div",{class:"soldats"}, c.soldats.map((p, i) => { const u = fiche(p[0]);
+      return el("div",{class:"soldat"}, portrait(u), el("div",{class:"infos"}, el("b",{}, u.nom), el("small",{}, u.type), puceNiveaux(u),
+          el("label",{class:"en-ligne"}, el("input",{type:"number", min:1, max:info.nombre_max, value:p[1], placeholder:"max", style:"width:96px", "aria-label":"Nombre de " + u.nom,
+            oninput:e => { p[1] = e.target.value.trim(); maj(); changer(M, false); }}), "soldats")),
+        el("div",{class:"actions"}, el("button",{type:"button", title:"Retirer", "aria-label":"Retirer " + u.nom, onclick:() => { c.soldats.splice(i, 1); changer(M); }}, "×"))); }),
+      c.soldats.length < (info.types_max || 12) ? el("button",{type:"button", class:"ajouter-soldat", onclick:() => ouvrirGalerie(ajout, false, M)}, el("span",{class:"plus"}, "+"), "Ajouter un soldat") : null),
+    c.soldats.length ? el("p",{class:"aide", style:"margin:8px 0 0"}, "Vide = au maximum. Plusieurs soldats au maximum se partagent la place.") : null, total);
+}
+function reglagesCantonDai(g, c, M){
+  const engins = infoDai().defense_engins || [];
+  const secours = (k, titre) => { const p = [c.secours[k] || 0, ""]; return el("div",{class:"secours-un"}, tuileDef(p, k, M, {engins, sansQuantite:true, vider:"Pas de secours", titre:"pas de secours", apres:() => { c.secours[k] = p[0] || 0; }}), el("small",{}, titre)); };
+  return [el("div",{class:"ligne haut"}, el("span",{}, "Soldats"), soldatsCanton(g, c, M)),
+    el("div",{style:"margin-top:14px"}, plateauDefense(c, M, {engins, reste:"Les douves et les outils de la cour restent comme dans le jeu."})),
+    el("div",{class:"ligne haut"}, el("span",{}, "Engins de secours"), el("div",{}, el("div",{class:"secours-def"}, secours("mur", "Mur"), secours("porte", "Porte")), el("p",{class:"aide", style:"margin:8px 0 0"}, "Posé à la place d'un engin qui manque.")))];
+}
+function dessinerDaimyo(){
+  const s = etat.daimyo, info = infoDai(); if(!s || !info.engins) return;
+  const M = "daimyo", actif = document.activeElement && (document.activeElement.id || "").startsWith("da-") ? document.activeElement.id : null;
+  const partie = (quoi, zone, titre, texte, nom, reglages) => {
+    const p = s[quoi], att = quoi === "attaque", l = [el("div",{style:"display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap"}, el("h2",{style:"margin:0"}, titre),
+      el("label",{class:"interrupteur"}, el("input",{type:"checkbox", id:"da-" + quoi, checked:p.actif, onchange:e => { p.actif = e.target.checked; changer(M); }}), el("i"), p.actif ? "Le bot s'en occupe" : "Le bot n'y touche pas")), el("p",{class:"aide"}, texte)];
+    if(p.actif){
+      if(att) l.push(el("div",{class:"ligne"}, el("span",{}, "Château de départ"), boutonDepart({id:"da-depart", titre:"Daimyo : château de départ", texte:SOLDATS_DEPART, lire:() => p.depart, ecrire:v => { p.depart = v; changer(M); }})));
+      l.push(el("div",{class:"ligne haut"}, el("span",{}, att ? "Châteaux à attaquer" : "Cantons à défendre"), el("div",{}, el("div",{class:"choix-passes", style:"margin-top:0"}, GRADES_DAI.map(g => { const k = p.camps[g], v = vuDai(quoi, g);
+        return el("label",{class:"rarete" + (k.actif ? " on" : ""), style:"--c:var(--accent)"}, el("input",{type:"checkbox", id:"da-" + quoi + "-" + g, checked:k.actif, onchange:e => { k.actif = e.target.checked; changer(M); }}),
+          el("span",{}, nom + " " + g), v ? el("small",{}, "niveau " + v.niveau) : null); })), el("p",{class:"aide", style:"margin:8px 0 0"}, "1 = le plus facile, 4 = le plus dur. Chacun a son réglage."))));
+      l.push(el("div",{class:"ligne haut"}, el("span",{}, "Passe-temps"), el("div",{}, el("div",{class:"choix-passes", style:"margin-top:0"}, ((serveur.montee || {}).passes || []).map(([c, t]) =>
+          el("label",{class:"passe" + (p.passes.includes(c) ? " on" : "")}, el("input",{type:"checkbox", checked:p.passes.includes(c), onchange:e => { p.passes = e.target.checked ? [...p.passes, c] : p.passes.filter(x => x !== c); changer(M); }}), t))),
+        p.passes.length > 1 ? el("div",{style:"margin-top:8px"}, segment([["forts","Les plus forts d'abord"],["faibles","Les plus faibles d'abord"]], p.ordre_passes, v => { p.ordre_passes = v; changer(M); })) : null,
+        el("p",{class:"aide", style:"margin:8px 0 0"}, (p.passes.length ? "Pour sauter la recharge. S'il n'en reste plus, le bot attend et te prévient." : "Aucun coché : le bot attend la fin de la recharge.") + " Jamais de rubis."))));
+      const arret = (k, t) => el("label",{class:"en-ligne"}, k === "max_combats" ? "après" : "ou après", el("input",{type:"number", min:0, id:"da-" + quoi + "-" + k, value:p[k], placeholder:"sans limite", style:"width:120px", oninput:e => { p[k] = e.target.value.trim(); changer(M, false); }}), t);
+      l.push(el("div",{class:"ligne"}, el("span",{}, "Arrêt"), el("div",{style:"display:flex;gap:14px;flex-wrap:wrap"}, arret("max_combats", att ? "attaques" : "défenses"), arret("max_points", "points shogun gagnés"))));
+      if(!att) l.push(el("div",{class:"ligne haut"}, el("span",{}, "S'il manque des soldats"), el("div",{}, el("label",{class:"interrupteur"}, el("input",{type:"checkbox", checked:p.incomplet, onchange:e => { p.incomplet = e.target.checked; changer(M); }}), el("i"), "Défendre quand même"),
+        el("p",{class:"aide", style:"margin:8px 0 0"}, p.incomplet ? "Le bot provoque le Daimyo avec ce qu'il a. Tu peux perdre." : "Décoché : s'il manque des soldats ou des engins, le bot attend d'en avoir assez."))));
+      for(const g of prisDai(p)){ const k = p.camps[g], autres = prisDai(p).filter(x => x !== g);
+        const resume = att ? "commandants " + (k.commandants || "à choisir") : k.soldats.length ? pl(k.soldats.length, "sorte") + " de soldats" : "soldats à choisir";
+        l.push(volet("dai-" + quoi + "-" + g, att ? "⚔" : "🛡", nom + " " + g, resume, el("div",{class:"volet-lignes volet-dai"}, ...reglages(g, k, M),
+          autres.length ? el("div",{class:"ligne"}, el("span",{}, "Même réglage"), el("div",{}, el("button",{type:"button", class:"bouton", onclick:() => { for(const x of autres) p.camps[x] = Object.assign(copie(k), att ? {commandants:p.camps[x].commandants || k.commandants} : {}); changer(M); }},
+            "Copier sur " + (autres.length > 1 ? "les " + autres.length + " autres" : "l'autre")))) : null), M, true)); }
+      l.push(el("p",{class:"aide", style:"margin:12px 0 0"}, att ? "Combat perdu : le bot laisse ce château et continue les autres." : "Défense perdue : le bot laisse ce canton et continue les autres."));
+    }
+    $(zone).replaceChildren(...l);
+  };
+  const vu = info.vu;
+  $("#da-vu").replaceChildren(el("p",{class:"aide", style:"margin:8px 0 0"}, vu ? "Ta difficulté : " + (vu.difficulte || "inconnue") + " (vue il y a " + depuis(vu.t) + ")." : "Ta difficulté et les niveaux s'afficheront ici après un premier lancement."));
+  partie("attaque", "#da-zone-attaque", "Attaquer les châteaux", "Le bot attaque, saute la recharge, puis recommence.", "Château", reglagesChateauDai);
+  partie("defense", "#da-zone-defense", "Défendre les cantons", "Le bot met ta défense, provoque le Daimyo, attend son attaque, saute la recharge, puis recommence. Soldats et engins viennent de ton château principal au vert.", "Canton", reglagesCantonDai);
+  if(actif && $("#" + actif)) $("#" + actif).focus({preventScroll:true});
+  progresDaimyo();
+}
+const partiesDai = p => [["attaque", "attaque", "château"], ["defense", "défense", "canton"]].filter(([k]) => p[k]).map(([k, mot, lieu]) => { const x = p[k], t = Date.now() / 1000;
+  return {k, mot, x, compte:fmtN(x.combats) + (x.max_combats ? " / " + fmtN(x.max_combats) : ""), points:fmtN(x.points) + (x.max_points ? " / " + fmtN(x.max_points) : ""),
+    camps:Object.entries(x.camps).map(([g, c]) => lieu + " " + g + (c.niveau ? " (niveau " + c.niveau + ")" : "") + " : " + (c.arrete ? "arrêté, " + c.arrete : [pl(c.gagnees, "victoire"), c.en_route ? c.en_route + " en route" : null,
+      c.arrivee > t ? "le Daimyo arrive dans " + dans(c.arrivee) : c.recharge > t ? "recharge " + dans(c.recharge) : null, c.pause && !(c.arrivee > t) ? c.pause : null].filter(Boolean).join(", ")))}; });
+function progresDaimyo(){
+  const p = (serveur.bot || {}).etat === "en_marche" && serveur.bot.daimyo, zone = $("#da-progres"); if(!zone) return;
+  zone.replaceChildren(...(p ? p.pause ? [el("p",{class:"aide", style:"margin:8px 0 0;color:var(--orange)"}, p.pause)] : partiesDai(p).map(x => el("p",{class:"aide", style:"margin:8px 0 0;color:var(--text)"},
+    (x.k === "attaque" ? "Attaques : " : "Défenses : ") + x.compte + ", " + x.points + " points shogun. " + x.camps.join(" · ") + ".")) : []));
+}
+$("#da-annuler").addEventListener("click", () => { etat.daimyo = etatDaimyo(serveur.config.daimyo); sale.daimyo = false; dessinerDaimyo(); marquer("daimyo"); $("#da-erreurs").replaceChildren(); pastilles(); });
+$("#da-enregistrer").addEventListener("click", async () => {
+  const liste = $("#da-erreurs"); liste.replaceChildren();
+  try{
+    const rep = await api("/api/config/daimyo", corpsDaimyo(etat.daimyo));
+    serveur.config.daimyo = rep.config; serveur.daimyo = rep.page; sale.daimyo = false;
+    marquer("daimyo", "Enregistré.", "ok"); dessinerDaimyo(); pastilles(); dessinerModules();
+  }catch(ex){
+    marquer("daimyo", "Pas enregistré : corrige les points ci-dessous.", "err");
+    liste.replaceChildren(...(ex.erreurs || ["Erreur inconnue."]).map(x => el("li",{}, x)));
+  }
+});
+$("#ev-vers-daimyo").addEventListener("click", () => aller("daimyo"));
 function configOk(nom){
   const c = serveur && serveur.config[nom];
-  if(nom === "berimond" || nom === "iles") return !!(serveur && (serveur[nom] || {}).ok);
+  if(nom === "berimond" || nom === "iles" || nom === "daimyo") return !!(serveur && (serveur[nom] || {}).ok);
   if(nom === "materiaux") return !!(c && !erreursMateriaux(etatMateriaux(c)).length);
   if(nom === "montee") return !!(c && !erreursMontee(etatMontee(c)).length && armeeMontee(c.kid));
   if(nom === "evenements"){
@@ -5217,7 +5364,7 @@ function configOk(nom){
   return !!(c && c.commandants && c.commandants.length && c.royaumes && c.royaumes.length);
 }
 function pastilles(){
-  for(const nom of ["tours","montee","evenements","khan","berimond","iles","forteresses","achats","defense","transferts","recrutement","materiaux"]){
+  for(const nom of ["tours","montee","evenements","khan","daimyo","berimond","iles","forteresses","achats","defense","transferts","recrutement","materiaux"]){
     const p = $("#p-"+nom); if(!p || !serveur) continue;
     const sl = sale[nom];
     const ok = configOk(nom), b = serveur.bot || {}, marche = b.etat === "en_marche" && (b.modules || []).includes(nom), coche = marche || choixModules.has(nom);
@@ -5247,7 +5394,7 @@ function dessinerLancer(){
   $("#lm-texte").textContent = bloc ? "Pas avec " + nomM(bloc.nom) : tourne ? "Au prochain démarrage" : "Lancer ce module";
 }
 $("#lm-case").addEventListener("change", e => choisirModule(serveur.modules.find(x => x.nom === document.querySelector(".page.visible").id.slice(5)), e.target.checked));
-const NOMS_MODULES = {defense:"Défense", montee:"Tours lev max", materiaux:"Matériaux", evenements:"Événements", khan:"Khan", berimond:"Bérimond", iles:"Îles"};
+const NOMS_MODULES = {defense:"Défense", montee:"Tours lev max", materiaux:"Matériaux", evenements:"Événements", khan:"Khan", berimond:"Bérimond", iles:"Îles", daimyo:"Daimyo"};
 const nomM = n => NOMS_MODULES[n] || (n[0].toUpperCase() + n.slice(1));
 // 21/12 : seuls les modules cochés peuvent bloquer le lancement (changements pas enregistrés, réglages incomplets ou faux)
 let blocagesAffiches = false;
@@ -5285,13 +5432,13 @@ function dessinerModules(){
 function depuis(t){ const s = Math.max(0, Date.now()/1000 - t); return s < 90 ? Math.round(s)+" s" : s < 5400 ? Math.round(s/60)+" min" : dureeTxt(s); }
 /* 26/12 : une ligne par module (« Tours : 3 commandants en route, retour dans 4 min »), à partir de bot_etat.json */
 const nomsLances = b => [...new Set([...(b.modules || []), ...Object.keys(b.non_demarres || {})])];
-const FINI = /NIVEAU VISE|\(limite : |est finie|objectif/i;          // le module a fait ce qu'on lui demandait : pas un problème
-const termine = (n, b) => FINI.test((b.arretes || {})[n] || "");
+const FINI = /NIVEAU VISE|\(limite : |est finie|objectif|limite choisie atteinte|evenement est termine/i;          // le module a fait ce qu'on lui demandait : pas un problème
+const fini = t => FINI.test(t || "") && !/combat perdu/.test(t), termine = (n, b) => fini((b.arretes || {})[n]);
 const probleme = (n, b) => termine(n, b) ? "" : (b.arretes || {})[n] || (b.non_demarres || {})[n] || "";
 function raisonCourte(t){ const e = /^erreur inattendue \((.*?)\)/i.exec(t); if(e) return "Erreur imprévue (" + e[1] + "). Relance le bot pour le remettre en marche.";
   t = String(t).replace(/\s*-? ?envoie ces lignes.*$/i, "").replace(/^Module \S+ : /, "").trim(); t = t[0].toUpperCase() + t.slice(1); return t.length > 260 ? t.slice(0, 257) + "…" : t; }
 const dans = t => dureeTxt(Math.max(1, t - Date.now() / 1000));
-const ATTAQUANTS = ["tours", "montee", "evenements", "khan", "berimond", "iles", "forteresses"];
+const ATTAQUANTS = ["tours", "montee", "evenements", "khan", "daimyo", "berimond", "iles", "forteresses"];
 function activite(nom, b, enPause){                                   // [classe, texte]
   const a = (b.activites || {})[nom] || {}, aj = b.attaques_jour || {}, be = nom === "berimond" && b.berimond;
   if(termine(nom, b)) return ["attend", "terminé"];
@@ -5368,6 +5515,8 @@ function dessinerEtat(){
       ch.append(el("div",{class:"chiffre large"}, el("small",{}, p.points != null ? "Îles : points" : "Îles"), el("b",{}, p.attend ? "en attente" : p.points != null ? fmtN(p.points) + (p.objectif ? " / " + fmtN(p.objectif) : "") : "en cours"),
         el("small",{}, texteIles(p).join(" · ")),
         p.pause && !fin ? el("small",{style:"color:var(--orange)"}, p.pause) : null, fin ? el("small",{style:FINI.test(fin) ? null : "color:var(--errtx)"}, (FINI.test(fin) ? "terminé : " : "arrêté : ") + fin) : null)); }
+    if(b.daimyo) for(const x of partiesDai(b.daimyo)) ch.append(el("div",{class:"chiffre large"}, el("small",{}, x.k === "attaque" ? "Daimyo : attaques" : "Daimyo : défenses"), el("b",{}, x.compte),
+        el("small",{}, x.points + " points shogun · " + x.camps.join(" · "))));
     for(const [nom, p] of Object.entries(b.montee || {})) ch.append(el("div",{class:"chiffre"}, el("small",{}, "Tours lev max : tour " + NOMS[p.royaume] + " (" + p.x + "," + p.y + "), niveau"),
         el("b",{}, p.niveau != null ? p.niveau + " / " + p.niveau_vise : "…"),
         el("small",{}, (p.victoires != null ? p.victoires + " / " + p.victoires_visees + " victoires · " : "") + pl(p.attaques, "attaque") + ", " + p.en_route + " en route"
@@ -5464,7 +5613,7 @@ $("#c-effacer").addEventListener("click", async () => {
 
 /* ------------------------------------------------------------------ journal */
 // 26/12 : un bouton par module et « Problèmes » ; le tri est fait par l'interface (interface.py) sur tout le journal gardé
-const ETIQUETTES = {tours:"TOURS", montee:"LEVMAX", evenements:"EVENEMENTS", khan:"KHAN", berimond:"BERIMOND", iles:"ILES", forteresses:"FORT", achats:"ACHATS", defense:"DEFENSE", transferts:"TRANSF", recrutement:"RECRUT", materiaux:"MATER"};
+const ETIQUETTES = {tours:"TOURS", montee:"LEVMAX", evenements:"EVENEMENTS", khan:"KHAN", berimond:"BERIMOND", iles:"ILES", daimyo:"DAIMYO", forteresses:"FORT", achats:"ACHATS", defense:"DEFENSE", transferts:"TRANSF", recrutement:"RECRUT", materiaux:"MATER"};
 const journaux = Object.fromEntries(["", "problemes", ...Object.values(ETIQUETTES)].map(f => [f, {pos:-1, lignes:[]}]));
 let filtreJournal = "";
 function classeLigne(t){
@@ -5587,7 +5736,7 @@ async function majEtat(){
     // le camp vu par le bot a changé : la page est redessinée, sauf pendant que tu y écris (le total de rubis en dépend)
     if(nBe === affichageBe.n){ serveur.berimond = d.berimond; serveur.config.berimond = d.config.berimond; }     // réponse demandée avant ton enregistrement : dépassée
     if(vuBe() !== affichageBe.vu && !$("#page-berimond").contains(document.activeElement)){ if(!sale.berimond) etat.berimond = etatBerimond(serveur.config.berimond); dessinerBerimond(); }
-    progresBerimond(); progresIles();
+    progresBerimond(); progresIles(); progresDaimyo();
     dessinerEtat(); dessinerSessions(); dessinerBilan(); dessinerMontee(); progresEvenements(); dessinerKhanDirect(); }catch(e){}
 }
 function dureeTxt(s){ s = Math.max(0, Math.round(s)); const h = Math.floor(s/3600), m = Math.floor(s%3600/60);
@@ -5615,7 +5764,7 @@ let comptesBilan = () => [{nom:"", bilan:serveur.bilan}];
 let periodeBilan = "jour", bilanVu = "";
 const PERIODES_BILAN = [["jour", "Aujourd'hui", "aujourd'hui"], ["hier", "Hier", "hier"], ["semaine", "7 jours", "ces 7 derniers jours"]];
 // plusieurs armées du même genre : une seule ligne (le détail est dans le journal) ; les attaques contre le joueur restent une par une
-const CIBLES_CHX = {2:["tour","tours"], 11:["forteresse","forteresses"], 27:["camp nomade","camps nomades"], 29:["camp samouraï","camps samouraïs"], 21:["camp des corbeaux","camps des corbeaux"], 34:["camp des corbeaux","camps des corbeaux"], 35:["sur le Khan","sur le Khan"], 25:["fort des îles","forts des îles"], 15:["à Bérimond","à Bérimond"], 17:["à Bérimond","à Bérimond"]};
+const CIBLES_CHX = {2:["tour","tours"], 11:["forteresse","forteresses"], 27:["camp nomade","camps nomades"], 29:["camp samouraï","camps samouraïs"], 21:["camp des corbeaux","camps des corbeaux"], 34:["camp des corbeaux","camps des corbeaux"], 35:["sur le Khan","sur le Khan"], 37:["château de Daimyo","châteaux de Daimyo"], 25:["fort des îles","forts des îles"], 15:["à Bérimond","à Bérimond"], 17:["à Bérimond","à Bérimond"]};
 const texteButin = l => l.map(([k, n]) => (NOMS_BUTIN.find(b => b[0] === k) || [0, "autre"])[1].toLowerCase() + " " + courtN(n)).join(", ");
 function trajetsChx(l, t){
   const res = l.filter(x => x.quoi === "menace" || x.quoi === "khan").map(trajetChx);
@@ -5633,7 +5782,7 @@ function trajetsChx(l, t){
 }
 const NOMS_BUTIN = [["C1","Pièces"], ["C2","Rubis"], ["F","Nourriture"], ["W","Bois"], ["S","Pierre"], ["I","Fer"], ["C","Charbon"], ["O","Huile"], ["G","Verre"], ["HONEY","Miel"], ["MEAD","Hydromel"], ["BEEF","Bœuf"],
   ["KT","Tablettes"], ["ST","Jetons de samouraïs"], ["A","Aigues-marines"], ["IAP","Points des îles"]];
-const NOMS_CIBLES = {tours:"Tours", forteresses:"Forteresses", nomades:"Nomades", samourais:"Samouraïs", corbeaux:"Corbeaux de sang", khan:"Khan", iles:"Îles", berimond:"Bérimond", autres:"Autres"};
+const NOMS_CIBLES = {tours:"Tours", forteresses:"Forteresses", nomades:"Nomades", samourais:"Samouraïs", corbeaux:"Corbeaux de sang", khan:"Khan", iles:"Îles", daimyo:"Daimyo", berimond:"Bérimond", autres:"Autres"};
 const bilanVide = b => !b || !b.attaques && !b.pieces && !b.pieces_depensees && !b.rubis && !b.rubis_depenses && !b.partis && !(b.secondes >= 60);
 function sommeBilans(l){
   const r = {cibles:{}, butin:{}};

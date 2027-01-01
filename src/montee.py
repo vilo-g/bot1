@@ -869,8 +869,8 @@ class ModuleMontee(tours.ModuleTours):
             self._attaque_partie()
             self.refus_de_suite = 0
             self.salve["lances"] += 1
-            self._noter("ATTAQUE %d : commandant %d (%s) -> %s niv %s (%d victoires), %s%s, arrivee dans %s."
-                        % (self.nb_attaques, pos, info["nom"], nom, info["niveau"], ai[4], tours.texte_vagues(info),
+            self._noter("ATTAQUE %d : commandant %d (%s) -> %s niv %s%s, %s%s, arrivee dans %s."
+                        % (self.nb_attaques, pos, info["nom"], nom, info["niveau"], " (%d victoires)" % ai[4] if ai[4] >= 0 else "", tours.texte_vagues(info),
                            ", " + tours.texte_cour(info) if info.get("cour") else "", duree(tt)))
             self._sauver_etat()
             return 0

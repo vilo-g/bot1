@@ -613,6 +613,7 @@ Puis l'ajouter à la liste `MODULES` en haut de `src/bot.py` : il apparaît dans
   aussi au jeu les réponses `aci` (infos d'attaque), l'ouverture du camp par `jaa` et les constructions faites par le bot
   (`ebu`, `eup`, `ebe`, `edo`, `sob`, `fco`, `msb`, `etc`...) tant que son château ouvert n'est pas celui que tu regardes.
 
+- Module Daimyo (01/01) : testé sur un faux jeu seulement, voir `docs/module-evenements.md`.
 - Module Îles (29/12) : testé sur un faux jeu seulement, voir la fin de `docs/module-iles.md`.
 
 - Fête du recrutement (09/12) : commandes `boi` / `bfs` et champs de nourriture de `dcl` lus dans le code du jeu, testées sur un faux jeu.

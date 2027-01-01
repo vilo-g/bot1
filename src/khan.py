@@ -21,7 +21,7 @@ LANCEUR_PRIORITE = -5
 # 16/11 (demande du joueur) : pendant le Khan, pas d'autre module qui attaque (tours, forteresses, tours lev max, nomades,
 # Berimond depuis le 22/12).
 # Defense, recrutement, materiaux, achats et transferts peuvent tourner, seulement quand le Khan n'a rien a faire.
-LANCEUR_INCOMPATIBLES = ("tours", "forteresses", "montee", "evenements", "berimond", "iles")
+LANCEUR_INCOMPATIBLES = ("tours", "forteresses", "montee", "evenements", "berimond", "iles", "daimyo")
 
 
 def lanceur_config(args, lire=None, sortie=print):

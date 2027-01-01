@@ -87,6 +87,15 @@ ENGINS_SAMOURAIS_FLANC = {w: v for w, v in ENGINS_SAMOURAIS.items() if w not in 
 # dans la capture (1 de chaque) ; 510 (+9 %) d'apres items.json
 COFFRES_SAMOURAIS = {30: 3, 31: 4, 165: 5, 166: 6, 406: 7, 407: 8, 510: 9, 511: 10, 512: 11}
 ENGINS_SAMOURAIS_DEFAUT = {"flanc": [[26, 4]], "centre": [[26, 4], [25, 2]]}    # 1re attaque de la capture du 20/11
+ZONE_DAIMYO = 37           # chateau de Daimyo (01/01)
+ENGINS_DAIMYO = {614: ("echelle de siege", 0), 649: ("beffroi", 0), 156: ("echelle royale", 0), 157: ("echelle du roi", 0),
+                 611: ("belier", 0), 648: ("belier lourd", 0), 154: ("belier royal", 0), 155: ("belier du roi", 0),
+                 650: ("pierres", 0), 158: ("pont royal", 0), 159: ("pont du roi", 0),
+                 620: ("mantelet", 0), 635: ("mur de boucliers", 0), 651: ("mur de boucliers d'elite", 0), 160: ("bouclier royal", 0),
+                 161: ("bouclier du roi", 0)}
+FAMILLES_DAIMYO = {"echelles": (614, 649, 156, 157), "beliers": (611, 648, 154, 155), "douves": (650, 158, 159),
+                   "boucliers": (620, 635, 651, 160, 161)}
+ENGINS_DAIMYO_FLANC = {w: v for w, v in ENGINS_DAIMYO.items() if w not in FAMILLES_DAIMYO["beliers"]}
 CASES_ENGINS = {"flanc": 2, "centre": 3}
 PLACE_ENGINS = {"flanc": 40, "centre": 50}     # engins au plus sur un flanc / au centre d'une vague (tous engins confondus)
 QUANTITE_MAX = 50
@@ -103,7 +112,11 @@ CAMPS = {"nomades": {"titre": "NOMADES", "nom": "Nomades", "zone": ZONE_CAMP, "e
          "samourais": {"titre": "SAMOURAIS", "nom": "Samourais", "zone": ZONE_SAMOURAIS, "engins": ENGINS_SAMOURAIS,
                        "flanc": ENGINS_SAMOURAIS_FLANC, "familles": FAMILLES_SAMOURAIS, "coffres": COFFRES_SAMOURAIS,
                        "defaut": ENGINS_SAMOURAIS_DEFAUT, "monnaie": "ST", "gain": "jetons", "gagnes": "gagnes", "cle_max": "max_jetons",
-                       "camp": "camp samourai"}}
+                       "camp": "camp samourai"},
+         # DAIMYO (01/01, src/daimyo.py) : chateaux des Samourais, sans engins ni coffres a eux : les engins ordinaires
+         "daimyo": {"titre": "DAIMYO", "nom": "Daimyo", "zone": ZONE_DAIMYO, "engins": ENGINS_DAIMYO, "flanc": ENGINS_DAIMYO_FLANC,
+                    "familles": FAMILLES_DAIMYO, "coffres": {}, "defaut": {"flanc": [[651, 12]], "centre": [[651, 13]]}, "monnaie": "SM",
+                    "gain": "points shogun", "gagnes": "gagnes", "cle_max": "max_points", "camp": "chateau de Daimyo"}}
 
 
 places_cour = combat.places_cour    # formule du jeu (30/11 : dans combat.py, aussi pour les tours)
@@ -170,7 +183,7 @@ def nomades_valides(c, genre="nomades", engins=None):
         p = c.get("passes")
         if not (isinstance(p, list) and p and all(x in PASSES for x in p) and len(set(p)) == len(p)):
             return False
-        if not isinstance(c.get("remplir_cour", False), bool):
+        if not isinstance(c.get("remplir_cour", False), bool) or not isinstance(c.get("engins_partout", False), bool):
             return False
         return all(entier(c.get(k, 0)) is not None and 0 <= c.get(k, 0) <= m
                    for k, m in (("soldats_cour", COUR_MAX), ("max_attaques", 10 ** 6), (d["cle_max"], 10 ** 9)))
@@ -326,11 +339,13 @@ class GardeSoldats:
 
 
 def construire_attaque(cfg, adi, pos, camp, chateau, effets, appris, camps=None, types_effets=None, presets=None, cheval_inconnu_ok=False,
-                       niveau_joueur=None, zone=ZONE_CAMP, indice_palier=8, outils_suite=None, genre="nomades", sans_bonus=False):
+                       niveau_joueur=None, zone=ZONE_CAMP, indice_palier=8, outils_suite=None, genre="nomades", sans_bonus=False,
+                       en_plus=(0, 0)):
     """Paquet cra du commandant numero `pos` sur le camp nomade `camp` (entree de carte [27,x,y,...]). -> (cra, infos).
     Leve ValueError (commandant absent), PlusDeSoldats (plus assez de soldats ou d'engins), ArretModule.
     genre : "nomades" ou "samourais" (engins, coffres et textes de l'evenement, CAMPS).
-    sans_bonus : case par case, le jeu a deja refuse les soldats en plus du bonus de ce commandant."""
+    sans_bonus : case par case, le jeu a deja refuse les soldats en plus du bonus de ce commandant.
+    en_plus : (flanc, centre) % de soldats en plus deja calcules par le module (gemmes du commandant, daimyo.py)."""
     ev = CAMPS[genre]
     b = tours.cfg_royaume(cfg, KID)
     cmds = tours.positions_commandants(adi)
@@ -343,8 +358,8 @@ def construire_attaque(cfg, adi, pos, camp, chateau, effets, appris, camps=None,
     niv = (palier or {}).get("niveau") or NIVEAU_DEFAUT
     bc_f = combat.bonus_commandant(cmd, effets, zone, combat.EFFET_FLANC) if effets else 0
     bc_a = combat.bonus_commandant(cmd, effets, zone, combat.EFFET_FRONT) if effets else 0
-    bonus_f = bc_f + bonus_chateau(adi, types_effets, combat.EFFET_FLANC, zone)
-    bonus_a = bc_a + bonus_chateau(adi, types_effets, combat.EFFET_FRONT, zone)
+    bonus_f = bc_f + bonus_chateau(adi, types_effets, combat.EFFET_FLANC, zone) + en_plus[0]
+    bonus_a = bc_a + bonus_chateau(adi, types_effets, combat.EFFET_FRONT, zone) + en_plus[1]
     par_cases, bonus_suite = b.get("mode") == cases.MODE, 0
     if par_cases and sans_bonus:
         bonus_f = bonus_a = 0
@@ -458,6 +473,15 @@ def construire_attaque(cfg, adi, pos, camp, chateau, effets, appris, camps=None,
                         sans += 1
             if sans:
                 manques.append("plus assez de coffres choisis en stock : %d cote(s) de vague sans coffres ou incomplets" % sans)
+        elif cfg.get("engins_partout") and n_eng:         # Daimyo : les memes engins a chaque vague, tant qu'il y en a
+            sans = 0
+            for vague in vagues[1:]:
+                for c in cotes:
+                    if vague[c]["U"] and _poser_outils(vague, c, engins.get("centre" if c == "M" else "flanc") or [], permises[(c, "T")],
+                                                       place_outils[c], reste):
+                        sans += 1
+            if sans:
+                manques.append("plus assez d'engins choisis en stock : %d cote(s) de vague sans engins ou incomplets" % sans)
         soldat_affiche, mode = "+".join(str(u) for u in utilisees), "R %s" % code
     while len(vagues) > 1 and not any(vagues[-1][c]["U"] for c in "LRM"):
         vagues.pop()                                  # vagues finales sans aucun soldat (stock epuise) : inutiles
@@ -501,7 +525,7 @@ def construire_attaque(cfg, adi, pos, camp, chateau, effets, appris, camps=None,
 
 
 def resume_config(cfg):
-    ev = CAMPS["samourais" if cfg.get("sous_module") == "samourais" else "nomades"]
+    ev = CAMPS[cfg["sous_module"] if cfg.get("sous_module") in CAMPS else "nomades"]
     b = tours.cfg_royaume(cfg, KID)
     l = ["%s : camp (%d,%d), commandants %s (ils ne servent qu'ici)"
          % (ev["titre"], cfg["x"], cfg["y"], ";".join(str(p) for p in cfg["commandants"]))]
@@ -2110,11 +2134,16 @@ def config_module(tout, engins=None):
     genre = sous_module(ev)
     if genre == "corbeaux":
         return config_corbeaux(tout)
-    d = CAMPS[genre]
     c = ev.get(genre) if isinstance(ev, dict) else None
     if not nomades_valides(c, genre, engins):
         raise ArretModule("Evenements : les reglages des %s sont invalides ou absents. Regle-les dans l'interface (page Evenements)."
-                          % d["nom"].lower())
+                          % CAMPS[genre]["nom"].lower())
+    return config_camp(tout, c, genre)
+
+
+def config_camp(tout, c, genre):
+    """Reglages valides `c` d'un camp (nomades_valides) -> configuration de son module d'attaque."""
+    d = CAMPS[genre]
     ct = tout.get("tours") if isinstance(tout.get("tours"), dict) else {}
     bloc = {"mode": c["mode"], "cheval": c["cheval"], "echelles": False, "rayon": 50}
     if c["cheval"] == "CF":
@@ -2131,7 +2160,7 @@ def config_module(tout, engins=None):
            "engins": {g: [list(p) for p in (c.get("engins") or d["defaut"])[g]] for g in ("flanc", "centre")},
            "coffres": dict(c.get("coffres") or {"actif": False, "types": [], "ordre": "forts"}),
            "soldats_suite": [] if c["mode"] == cases.MODE else list(c.get("soldats_suite") or []),
-           "vagues_engins": c.get("vagues_engins", 1),
+           "vagues_engins": c.get("vagues_engins", 1), "engins_partout": bool(c.get("engins_partout")),
            "remplir_cour": bool(c.get("remplir_cour") or c.get("soldats_cour")), "max_attaques": c.get("max_attaques", 0),
            d["cle_max"]: c.get(d["cle_max"], 0), "sous_module": genre}
     if "chateaux_manuels" in ct:

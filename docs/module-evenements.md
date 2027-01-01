@@ -108,6 +108,28 @@ page : voir « Châteaux de départ » dans `docs/module-tours.md`. Les soldats 
 - Arrêt : après N attaques (0 = pas de limite), une fois les dernières arrivées.
 - Journal : `captures/journal_corbeaux.txt`.
 
+## Daimyo (01/01)
+
+Module à part (`src/daimyo.py`, page Daimyo, rubrique `daimyo` de `config.json`), pendant l'événement des samouraïs. Deux parties, seules ou ensemble :
+
+- **Attaque** des châteaux 1 à 4 : chacun a son réglage (commandants, soldats, engins, cour, cheval). Après une victoire, la recharge est sautée avec les passe-temps cochés.
+- **Défense** des cantons 1 à 4 : soldats et engins pris au château principal du vert. Le bot remplit le canton, pose la défense, provoque le Daimyo, attend son attaque, saute la recharge, recommence.
+
+Règles :
+
+- Jamais plus de soldats que la place du canton (`unitCapacity` du palier lu dans `items.json` : 1500, 2500, 4000, 5000).
+- Il manque des soldats ou des engins : pas de provocation, nouvel essai toutes les 5 min (sauf « Défendre quand même »).
+- Combat perdu : ce camp s'arrête, les autres continuent.
+- Plus de passe-temps : le bot prévient et attend la recharge. Jamais de rubis.
+- Une limite pour l'attaque et une pour la défense (combats ou points shogun), combats en route compris.
+- Une attaque à faire passe avant une étape de canton.
+- Les douves et les outils de la cour ne sont pas changés.
+- Pas en même temps que le Khan.
+
+Messages : `gda` (état des 8 camps), `dfc` / `sdi` (canton, stock), `cdd` (soldats), `dfw` / `dfk` (défense), `ldt` (provoquer), `msd` (passe-temps). Lu dans le jeu : `captures/daimyo.json`.
+
+Testé sur un faux jeu seulement, construit d'après une capture : deux attaques du château 1, une du château 2, une défense du canton 4.
+
 ## Pas encore vérifié en jeu
 
 - Le saut du délai d'un camp nomade : même message que pour un camp samouraï (vérifié sur la capture du 20/11). Si le jeu le
