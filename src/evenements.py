@@ -837,11 +837,20 @@ class ModuleNomades(GardeSoldats, montee.ModuleMontee):
             else:
                 self.pertes += 1
                 self._noter("COMBAT (%s) : DEFAITE, le camp n'a pas ete battu (%d de suite)." % (qui, self.pertes))
+                raison = difficulte.raison_defaite(self)
+                if raison:
+                    self._sauver_etat()
+                    self._arret_defaite(raison)
+                    continue
                 if self.pertes >= montee.PERTES_MAX:
                     self.pertes = 0
                     self._pause(montee.PAUSE_PROBLEME, "%d defaites de suite : l'armee est trop faible pour ce camp ? Regarde les reglages "
                                                        "de l'armee (page Evenements)." % montee.PERTES_MAX)
         self._sauver_etat()
+
+    def _arret_defaite(self, raison):
+        """01/01 : jeu plus dur que la difficulte voulue et combat perdu : plus d'attaque."""
+        self._terminer(raison)
 
     def _construire(self, adi, pos, tour, kid, chateau):
         cra, info = construire_attaque(self.cfg, adi, pos, tour, chateau, self.effets, self._chevaux(kid), self.camps, self.types_effets,
@@ -1154,6 +1163,15 @@ class ModuleKhan(ModuleNomades):
             return
         self._pause(montee.PAUSE_PROBLEME, "le jeu n'a pas declenche le Khan (%s, rage : %s)." % (
             "code %s" % code if code is not None else "pas de reponse", self.rage))
+
+    def _arret_defaite(self, raison):
+        """Le Khan finit de defendre les attaques en route et remet la defense du debut, puis s'arrete (_passage)."""
+        if self.defense is None:
+            self._terminer(raison)
+        elif not self.fin_demandee:
+            self.fin_demandee = raison
+            self._noter("KHAN : %s. Plus de declenchement ni d'attaque ; le bot defend les %d attaque(s) du Khan encore en route, puis remet "
+                        "ta defense du debut." % (raison, self.defense.en_route()))
 
     async def _passage(self):
         if self.defense is not None:
@@ -1656,7 +1674,7 @@ def construire_corbeaux(cfg, adi, pos, camp, chateau, effets, appris, types_effe
     cra["RW"] = dans_cour + [[-1, 0]] * (CASES_COUR - len(dans_cour))
     cra.update({x: champs[x] for x in tours.CHAMPS_CHEVAL if x in champs})
     gloire = sum(q * GLOIRE_CORBEAUX[w] for v in vagues for c in "LRM" for w, q in v[c]["T"] if w in GLOIRE_CORBEAUX)
-    infos = {"pos": pos, "kid": KID, "lid": cmd["ID"], "nom": cmd.get("N", ""), "niveau": niv, "distance": distance,
+    infos = {"pos": pos, "kid": KID, "lid": cmd["ID"], "nom": cmd.get("N", ""), "bilan": tours.bilan_commandant(cmd), "niveau": niv, "distance": distance,
              "cheval": champs.get("remplace", opt), "sans_plumes": "remplace" in champs,
              "cheval_inconnu": cheval_inconnu, "soldat": "+".join(str(u) for u in utilisees), "vagues_remplies": len(vagues),
              "mode": "case par case" if par_cases else "R %s" % code, "vagues": len(vagues), "vagues_en_plus": en_plus,
@@ -1694,6 +1712,7 @@ class ModuleCorbeaux(GardeSoldats, tours.ModuleTours):
     ATTENTE_APRES_ATTAQUE = 60     # apres l'arrivee : le camp vaincu a disparu ; la carte est relue avant de le reprendre
     CARTE_D_ABORD = True           # les camps reviennent ailleurs : cherches au debut de chaque passage
     TYPES_CIBLES = ZONES_CORBEAUX  # attaque lancee a la main sur un camp : voir cible_du_joueur (04/12)
+    defaite = None                 # jeu plus dur que la difficulte voulue et combat perdu (01/01)
     TEXTES = (("Aucune tour libre", "Aucun camp libre"), ("tour(s) libre(s)", "camp(s) libre(s)"), ("tours relues", "camps relus"),
               ("etaient en fait occupees", "n'etaient plus la"))
 
@@ -1997,6 +2016,10 @@ class ModuleCorbeaux(GardeSoldats, tours.ModuleTours):
                 self.royaume_du_commandant[pos] = kid
                 self.partage.module_du_commandant[pos] = self.NOM_MODULE
                 self.en_route[cle] = (pos, self.horloge() + tt)
+                if info.get("bilan"):
+                    self.bilans[cle] = info["bilan"]                # victoires / defaites du commandant au depart
+                else:
+                    self.bilans.pop(cle, None)
                 self.engagees[cle] = self.horloge() + tt + self.ATTENTE_APRES_ATTAQUE
                 self.refus_commandant.pop(pos, None)
                 self.deja_signale_pris.pop(pos, None)
@@ -2064,9 +2087,13 @@ class ModuleCorbeaux(GardeSoldats, tours.ModuleTours):
         self.engagees[cle] = self.horloge() + self.ATTENTE_APRES_ATTAQUE
         for _, entrees in self.cache.get(cle[0], {}).values():
             entrees.pop(cle[1:], None)          # camp vaincu : plus compte parmi les 10, le bot cherche ou il revient
+        avant, apres = self.bilans.pop(cle, None), tours.bilan_commandant(((d.get("A") or {}).get("UM") or {}).get("L"))
         self._sauver_etat()
         self._noter("   commandant %d : arrive sur le camp (%d,%d), retour en %d s -> libre dans %s"
                     % (pos, sa[1], sa[2], tt, duree(self.libre_a[pos] - self.horloge())))
+        if avant and apres and avant[0] == apres[0] and apres[2] > avant[2]:
+            self._noter("   commandant %d : DEFAITE, le camp (%d,%d) n'a pas ete battu." % (pos, sa[1], sa[2]))
+            self.defaite = self.defaite or difficulte.raison_defaite(self)          # arret au passage suivant (ici : lecture des messages)
 
     # ---- lanceur commun
     def commandants_gardes(self):
@@ -2114,6 +2141,12 @@ class ModuleCorbeaux(GardeSoldats, tours.ModuleTours):
         self._noter("CORBEAUX DE SANG : %s. Termine (%d attaque(s), %d arrivee(s)) ; les commandants %s sont rendus aux autres modules."
                     % (raison, self.nb_attaques, self.arrivees, ";".join(str(p) for p in self.cfg["commandants"])))
         raise ArretModule("CORBEAUX DE SANG : %s : le module Evenements s'arrete (les autres modules continuent)." % raison)
+
+    async def _cycle(self):
+        await self._absorber()
+        if self.defaite:
+            self._terminer(self.defaite)
+        return await super()._cycle()
 
     async def cycle(self):
         try:

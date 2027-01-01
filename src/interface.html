@@ -418,7 +418,7 @@ button.rarete{font:inherit;color:inherit;text-align:left}button.rarete:focus-vis
 .reglages-ev{display:grid;gap:14px;margin-top:16px}
 .difficulte{margin-top:14px;max-width:440px}
 .difficulte .aide{margin:6px 0 0}
-.difficulte .msg{margin:6px 0 0;font-size:13px}.difficulte .msg.ok{color:var(--ok)}.difficulte .msg.err{color:var(--errtx)}
+.difficulte .msg{margin:6px 0 0;font-size:13px}.difficulte .msg.ok{color:var(--ok)}.difficulte .msg.err{color:var(--errtx)}.difficulte .msg.dur{color:var(--orange)}
 .choix-sous{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px}
 .choix-sous button{display:flex;align-items:center;gap:12px;padding:10px 14px;border:1px solid var(--line2);border-radius:calc(12px*var(--rk));background:var(--panel2);color:var(--text);font:inherit;cursor:pointer;text-align:left}
 .choix-sous button img{width:44px;height:44px;object-fit:contain;flex:none;border-radius:calc(8px*var(--rk))}
@@ -1296,7 +1296,7 @@ function choixCotes(valeur, choisir){
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
 const nomCheval = c => (CHEVAL.find(x => x[0] === c) || ["", "?"])[1].toLowerCase();
-const VERSION = "2027-01-01-classique";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2027-01-01-ecart";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
 const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null, berimond:null, iles:null, daimyo:null};      // formulaires en cours
 const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false, berimond:false, iles:false, daimyo:false};
@@ -5364,6 +5364,20 @@ $("#da-enregistrer").addEventListener("click", async () => {
   }
 });
 // ---- difficulté de l'événement (01/01) : la même pour samouraïs + Daimyo, et pour nomades + Khan ; enregistrée tout de suite
+// la difficulté vue dans le jeu (valable jusqu'à la fin de l'événement) contre celle choisie ici ; mode classique d'un seul côté : pas de lancement
+function ecartDifficulte(e){
+  const d = serveur && serveur.difficultes; if(!d) return null;
+  const vu = (d.vu || {})[e] || {}, voulu = d.voulu[e] || 0;
+  if(!vu.rang || !vu.fin || vu.fin < Date.now()/1000 || vu.rang === voulu) return null;
+  const jeu = "Ton jeu est en " + d.noms[vu.rang];
+  if(vu.rang < 0 || voulu < 0) return {bloque:true, texte: jeu + ", " + (voulu ? "mais tu as choisi " + d.noms[voulu] + " ici." : "mais tu ne l'as pas choisi ici.") + " Ton armée ne serait pas la bonne : choisis « " + d.noms[vu.rang] + " » et vérifie ton armée."};
+  if(!voulu) return null;
+  return vu.rang > voulu ? {dur:true, texte: jeu + ", plus dur que ton choix (" + d.noms[voulu] + "). Vérifie ton armée : à la première défaite, le bot arrête."}
+    : {texte: jeu + ", plus facile que ton choix (" + d.noms[voulu] + "). Le bot continue normalement."};
+}
+const evtModule = n => n === "daimyo" ? "80" : n === "khan" ? "72" : n === "evenements" ? {samourais:"80", corbeaux:"103"}[(serveur.config.evenements || {}).actif] || "72" : null;
+const blocDifficulte = n => { const e = evtModule(n), x = e && ecartDifficulte(e); return x && x.bloque ? x.texte : ""; };
+function relireDifficultes(d){ if(d && d.difficultes && !document.querySelector(".difficulte select:focus")){ serveur.difficultes = d.difficultes; dessinerDifficultes(); } }
 function dessinerDifficultes(evt, texte, classe){
   const d = serveur.difficultes; if(!d) return;
   for(const z of document.querySelectorAll(".difficulte")){
@@ -5376,13 +5390,15 @@ function dessinerDifficultes(evt, texte, classe){
       s.disabled = true;
       try{
         await api("/api/config/difficultes", {evenement:+e, rang:+s.value});
-        d.voulu[e] = +s.value; dessinerDifficultes(e, "Enregistré. Pris en compte au prochain lancement du bot.", "ok");
+        d.voulu[e] = +s.value; dessinerDifficultes(e, "Enregistré. Pris en compte au prochain lancement du bot.", "ok"); if(blocagesAffiches) afficherBlocages();
       }catch(x){ dessinerDifficultes(e, ((x && x.erreurs) || ["Pas enregistré : réessaie."]).join(" "), "err"); }
     });
+    const ecart = ecartDifficulte(e);
     const aussi = {80:"Samouraïs et Daimyo : la même difficulté.", 72:"Nomades et Khan : la même difficulté."}[e] || "";
     z.replaceChildren(el("label", {class:"champ"}, "Difficulté", s),
       el("p", {class:"aide"}, (voulu < 0 ? "Choisi au lancement si rien ne l'est déjà dans le jeu. " : voulu ? "Choisie au lancement si elle ne l'est pas déjà. Pas débloquée : le bot prend la plus haute en dessous. Jamais de rubis. " : "") + aussi),
       ...(vu.rang ? [el("p", {class:"aide"}, "Vue dans le jeu : " + d.noms[vu.rang] + " (il y a " + depuis(vu.t) + ").")] : []),
+      ...(ecart ? [el("p", {class:"msg" + (ecart.bloque ? " err" : ecart.dur ? " dur" : ""), role:"status"}, ecart.texte)] : []),
       ...(texte && evt === e ? [el("p", {class:"msg " + classe, role:"status"}, texte)] : []));
   }
 }
@@ -5442,7 +5458,7 @@ let blocagesAffiches = false;
 function blocagesLancement(){
   return serveur.modules.map(m => m.nom).filter(n => choixModules.has(n)).map(n => sale[n] ? [n, "tes changements ne sont pas enregistrés : enregistre ou annule."]
     : !configOk(n) ? [n, n === "montee" && !erreursMontee(etatMontee(serveur.config.montee)).length ? "l'armée " + DU[etat.montee.kid] + " n'est pas réglée dans la page Tours."
-      : "les réglages sont incomplets ou faux : complète-les puis enregistre."] : null).filter(Boolean)
+      : "les réglages sont incomplets ou faux : complète-les puis enregistre."] : blocDifficulte(n) ? [n, blocDifficulte(n)] : null).filter(Boolean)
     .concat(serveur.modules.map(m => m.nom).filter(n => choixModules.has(n)).flatMap((n, i, tous) => doublons(n, commandantsDe(n)).filter(([x]) => tous.indexOf(x) > i)
       .map(([x, l]) => PARTAGENT.includes(n) ? [n, x, l] : [x, n, l]).map(([a, b, l]) => [a, (l.length > 1 ? "commandants " : "commandant ") + l.join(";") + " aussi dans " + nomM(b) + " : enlève-" + (l.length > 1 ? "les" : "le") + " d'une des deux pages."])));
 }
@@ -5608,6 +5624,7 @@ function aideLimite(){
 $("#l-limite").addEventListener("input", aideLimite);
 $("#b-demarrer").addEventListener("click", async () => {
   $("#l-erreurs").replaceChildren(); $("#l-msg").textContent = "";
+  try{ relireDifficultes(await api("/api/etat")); }catch(e){}       // ce que le bot a vu dans le jeu depuis l'ouverture de la page
   if(afficherBlocages()) return;
   const corps = {modules:[...choixModules], duree:$("#l-duree").value.trim(), ecran_allume:$("#l-ecran").checked, relancer_coupure:$("#l-relance").checked, bloqueur_pub:$("#l-pub").checked, econome:$("#l-econome").checked, pause_joueur:$("#l-pause").checked, pause_secondes:$("#l-pause-sec").value.trim() || 60, limite_attaques:$("#l-limite").value.trim() || ($("#l-limite").validity.badInput ? "?" : null)};
   try{ await api("/api/demarrer", corps); $("#l-msg").textContent = "Démarré : le jeu s'ouvre dans Chrome."; localStorage.removeItem("gge-modules"); }
@@ -5768,7 +5785,7 @@ $("#maj-installer").addEventListener("click", installerMaj);
 
 async function majEtat(){
   const nBe = affichageBe.n;
-  try{ const d = await api("/api/etat"); serveur.bot = d.bot; serveur.config.lanceur = d.config.lanceur; serveur.sessions = d.sessions; serveur.bilan = d.bilan;
+  try{ const d = await api("/api/etat"); serveur.bot = d.bot; serveur.config.lanceur = d.config.lanceur; serveur.sessions = d.sessions; serveur.bilan = d.bilan; relireDifficultes(d);
     if(!sale.montee && JSON.stringify(d.config.montee) !== JSON.stringify(serveur.config.montee)){ serveur.config.montee = d.config.montee; etat.montee = etatMontee(d.config.montee); }
     if(JSON.stringify(d.config.evenements) !== JSON.stringify(serveur.config.evenements)){ serveur.config.evenements = d.config.evenements;
       if(!sale.evenements) for(const g of PARTIES_EV.evenements) remettrePartie(g, d.config.evenements);

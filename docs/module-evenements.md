@@ -125,6 +125,18 @@ Au démarrage du module, si elle n'est pas encore choisie dans le jeu (`sei`, ch
 - jamais de rubis (`C2U` toujours à 0). Grand maître demande des rubis : pas proposé ;
 - **mode classique** (`-1`, `EDID` 0) : toujours permis, pris seulement s'il est demandé, jamais à la place d'une difficulté verrouillée.
 
+Déjà choisie dans le jeu et différente de celle de la page :
+
+| Dans le jeu | Le bot |
+|---|---|
+| plus facile | continue, et le dit |
+| plus dure | continue, prévient, et arrête le module à la première défaite (Daimyo : ce camp, comme toujours ; Khan : il finit ses défenses et les remet) |
+| mode classique d'un seul côté | ne lance pas ce module : l'armée ne serait pas la bonne |
+
+Jeu en mode classique et « Je la choisis dans le jeu » sur la page : bloqué aussi. `captures/difficultes.json` garde la difficulté vue et la fin de
+l'événement (`sei`, `RS`) : la page prévient et bloque le lancement avant même de démarrer. Les Corbeaux comptent une défaite quand celles du
+commandant (`D`) augmentent entre le départ et l'arrivée.
+
 En mode classique la carte ne donne pas d'identifiant de palier (0 ou -1). Le bot retrouve le camp dans `items.json` : nomades et samouraïs par leur
 niveau (départ de la ligue du joueur, `sei` `SP.LID`, + victoires : `LIGUES_CLASSIQUE`), Khan et Daimyo par leur numéro ou leur niveau
 (`allianceInvasionCamps`, `daimyoCastles`, `daimyoTownships`). Vaut aussi quand le joueur a pris ce mode lui-même. Pas encore vu dans une capture.
