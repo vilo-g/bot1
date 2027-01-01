@@ -158,6 +158,8 @@ Règles :
 - Jamais plus de soldats que la place du canton (`unitCapacity` du palier lu dans `items.json` : 1500, 2500, 4000, 5000).
 - Il manque des soldats ou des engins : pas de provocation, nouvel essai toutes les 5 min (sauf « Défendre quand même »).
 - Combat perdu : ce camp s'arrête, les autres continuent.
+- Aucun survivant (01/01) : le jeu n'envoie pas de message de combat. Château relu sans recharge et rien d'autre depuis l'arrivée : défaite. Après 2 de
+  suite (`DEFAITES_MAX`), ce commandant est mis de côté (dit sur la page) ; plus aucun commandant : le camp s'arrête. Relancer le bot les remet.
 - Plus de passe-temps : le bot prévient et attend la recharge. Jamais de rubis.
 - Une limite pour l'attaque et une pour la défense (combats ou points shogun), combats en route compris.
 - Une attaque à faire passe avant une étape de canton.

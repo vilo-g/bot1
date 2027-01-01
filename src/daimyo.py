@@ -333,6 +333,9 @@ def _bonus_du_jeu(adi, pos, tables, effets, types_effets):
 
 
 # ============================================================================== attaque d'un chateau de Daimyo
+DEFAITES_MAX = 2             # 01/01 : attaques de suite sans aucun survivant -> ce commandant est mis de cote
+
+
 class CampDaimyo(evenements.ModuleNomades):
     """Un chateau (camp 1 a 4), attaque comme un camp samourai : recharge sautee a chaque combat. `chef` : le ModuleDaimyo."""
     NOM_MODULE = "DAIMYO"
@@ -356,6 +359,10 @@ class CampDaimyo(evenements.ModuleNomades):
         self.raison = None               # pourquoi ce camp est arrete
         self.passes_dits = False
         self.sans_gemmes, self.sans_cour_ev = set(), set()
+        self.sans_message = []           # [(commandant, arrivee)] : arrives sans message de combat, a verifier dans le jeu
+        self.defaites = {}               # commandant -> defaites de suite sans survivant
+        self.ecartes = set()             # commandants mis de cote (ils perdent)
+        self.dernier_signe = float("-inf")       # dernier combat annonce, ou dernier saut de recharge
 
     def _cle_vol(self):
         return ("daimyo", self.grade)
@@ -413,7 +420,9 @@ class CampDaimyo(evenements.ModuleNomades):
             c = self.combats.pop(0)
             self.nb_combats += 1
             qui = "commandant %d" % c["pos"] if c["pos"] is not None else "armee"
+            self.dernier_signe = self.horloge()
             if c["points"]:
+                self.defaites.pop(c["pos"], None)
                 self.victoires_gagnees += 1
                 self.points += int(c["points"])
                 self.sans_hausse = 0
@@ -473,6 +482,7 @@ class CampDaimyo(evenements.ModuleNomades):
 
     async def _sauter(self):
         await super()._sauter()
+        self.dernier_signe = self.horloge()
         if (self._blocage() or 0) <= 0:
             self.passes_dits = False
 
@@ -481,7 +491,37 @@ class CampDaimyo(evenements.ModuleNomades):
             return                                # dit une fois (_dire_attente), et on attend la fin de la recharge
         super()._pause(secondes, raison)
 
+    # ---- 01/01 : aucun survivant : le jeu n'envoie pas de message de combat (avant : le commandant repartait perdre sans fin)
+    def _sans_nouvelles(self):
+        avant = list(self.vol)
+        super()._sans_nouvelles()
+        self.sans_message += [(a["pos"], a["arrivee"]) for a in avant if a not in self.vol]
+
+    async def _verifier_defaites(self):
+        """Chateau relu sans recharge, et ni combat ni saut depuis l'arrivee : l'attaque a ete perdue (gagnee, il serait en recharge)."""
+        attente, self.sans_message = self.sans_message, []
+        entree = await self._lire_tour()
+        if not entree or entree[5] > 0:
+            return                                # pas de reponse, ou une victoire dont le message s'est perdu
+        for pos, arrivee in attente:
+            if self.dernier_signe >= arrivee - 1 or pos in self.ecartes:
+                continue                          # un autre combat ou un saut depuis : on ne peut pas savoir
+            n = self.defaites[pos] = self.defaites.get(pos, 0) + 1
+            self._noter("COMBAT (commandant %d) : chateau %d, DEFAITE, aucun survivant (%d de suite)." % (pos, self.grade, n))
+            if n >= DEFAITES_MAX:
+                self._ecarter(pos)
+        if all(p in self.absents for p in self.cfg["commandants"]):
+            self._arreter("combat perdu : tes commandants sont trop faibles pour ce chateau (%s)" % self.texte_niveau(None))
+
+    def _ecarter(self, pos):
+        self.ecartes.add(pos)
+        self.absents.add(pos)
+        self._noter("   ATTENTION : commandant %d mis de cote : il perd contre le chateau %d. Les autres continuent. Renforce-le, puis relance le bot."
+                    % (pos, self.grade))
+
     async def _lancer(self):
+        if self.sans_message:
+            await self._verifier_defaites()
         t = self.horloge()
         utiles = self._attaques_utiles()
         if utiles <= 0:
@@ -524,7 +564,7 @@ class CampDaimyo(evenements.ModuleNomades):
         b = self._blocage()
         return {"niveau": self.niveau_camp(), "recharge": round(self.horloge() + b) if b is not None and b > 0 else None,
                 "en_route": len(self.vol), "attaques": self.nb_attaques, "gagnees": self.victoires_gagnees, "points": self.points,
-                "arrete": self.raison, "pause": "pas dans le jeu pour l'instant" if self.absent else
+                "arrete": self.raison, "ecartes": sorted(self.ecartes), "pause": "pas dans le jeu pour l'instant" if self.absent else
                 self.raison_pause if self.horloge() < self.pause_jusqua else ""}
 
 
@@ -1071,6 +1111,9 @@ class ModuleDaimyo(tours.ModuleTours):
                 n = next((n for n in neufs if n.grade == v.grade), None)
                 if n is not None and v.raison:
                     n.fini, n.raison = True, v.raison
+                elif n is not None and getattr(v, "ecartes", None):
+                    n.ecartes |= v.ecartes
+                    n.absents |= v.ecartes
 
     # ---- ce que le lanceur demande
     def _actifs(self):

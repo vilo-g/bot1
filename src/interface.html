@@ -1296,7 +1296,7 @@ function choixCotes(valeur, choisir){
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
 const nomCheval = c => (CHEVAL.find(x => x[0] === c) || ["", "?"])[1].toLowerCase();
-const VERSION = "2027-01-01-ecart2";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2027-01-01-defaites";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
 const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null, berimond:null, iles:null, daimyo:null};      // formulaires en cours
 const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false, berimond:false, iles:false, daimyo:false};
@@ -5345,7 +5345,8 @@ function dessinerDaimyo(){
 const partiesDai = p => [["attaque", "attaque", "château"], ["defense", "défense", "canton"]].filter(([k]) => p[k]).map(([k, mot, lieu]) => { const x = p[k], t = Date.now() / 1000;
   return {k, mot, x, compte:fmtN(x.combats) + (x.max_combats ? " / " + fmtN(x.max_combats) : ""), points:fmtN(x.points) + (x.max_points ? " / " + fmtN(x.max_points) : ""),
     camps:Object.entries(x.camps).map(([g, c]) => lieu + " " + g + (c.niveau ? " (niveau " + c.niveau + ")" : "") + " : " + (c.arrete ? "arrêté, " + c.arrete : [pl(c.gagnees, "victoire"), c.en_route ? c.en_route + " en route" : null,
-      c.arrivee > t ? "le Daimyo arrive dans " + dans(c.arrivee) : c.recharge > t ? "recharge " + dans(c.recharge) : null, c.pause && !(c.arrivee > t) ? c.pause : null].filter(Boolean).join(", ")))}; });
+      c.arrivee > t ? "le Daimyo arrive dans " + dans(c.arrivee) : c.recharge > t ? "recharge " + dans(c.recharge) : null, c.pause && !(c.arrivee > t) ? c.pause : null,
+      (c.ecartes || []).length ? (c.ecartes.length > 1 ? "commandants " + c.ecartes.join(" et ") + " mis de côté : ils perdent" : "commandant " + c.ecartes[0] + " mis de côté : il perd") : null].filter(Boolean).join(", ")))}; });
 function progresDaimyo(){
   const p = (serveur.bot || {}).etat === "en_marche" && serveur.bot.daimyo, zone = $("#da-progres"); if(!zone) return;
   zone.replaceChildren(...(p ? p.pause ? [el("p",{class:"aide", style:"margin:8px 0 0;color:var(--orange)"}, p.pause)] : partiesDai(p).map(x => el("p",{class:"aide", style:"margin:8px 0 0;color:var(--text)"},
