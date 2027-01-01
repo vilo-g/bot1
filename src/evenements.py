@@ -636,7 +636,7 @@ class ModuleNomades(GardeSoldats, montee.ModuleMontee):
         if utiles is not None and utiles <= 0:
             return None
         quand = super()._depart_prevu(t)
-        if quand is None or self.salve is not None and not self.salve.get("fermee") and quand <= t:
+        if quand is None or self.EN_CONTINU or self.salve is not None and not self.salve.get("fermee") and quand <= t:
             return quand
         return max([quand, self.pause_jusqua] + [a["arrivee"] for a in self.vol])
 

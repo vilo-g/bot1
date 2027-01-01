@@ -66,6 +66,7 @@ SANS_HAUSSE_MAX = 5        # combats de suite sans victoire comptee alors que la
 REFUS_MAX = 5              # attaques refusees de suite -> pause
 PAUSE_PASSES = 60          # s : passe-temps refuses alors qu'il en reste : nouvel essai (PAUSE_PROBLEME au 3e de suite)
 PAUSE_PROBLEME = 600       # pause apres un probleme (plus de passe-temps, defaites, refus)
+DEPART_BLOQUE = 20         # un depart de salve du, mais pas parti depuis 20 s (refus, reponse perdue) : ne retient plus les autres modules
 FENETRE_RETOUR = 30        # salve en cours : un commandant qui revient dans les 30 s la rejoint (sinon la salve est close)
 COMMANDANT_REFUSE = tours.COMMANDANT_REFUSE
 CODE_PAS_PRETE = tours.CODE_PAS_PRETE
@@ -413,6 +414,82 @@ class ModuleMontee(tours.ModuleTours):
             return set()
         return set(self.cfg["commandants"])
 
+    # ---- 01/01 : les modules moins prioritaires laissent passer les departs (avant : une serie de 31 tours passait entre deux)
+    EN_CONTINU = False                    # Daimyo : pas de salves, chaque commandant rentre repart tout de suite
+    _du = None                            # (attaques envoyees, instant) du depart du, pas encore parti
+
+    def _retour_suivant(self, t):
+        """Secondes avant le retour du prochain commandant, ou None."""
+        interdits = self._reserves()
+        retours = [self.libre_a.get(p, 0) for p in self.cfg["commandants"] if p not in self.absents and p not in interdits]
+        return max(0.1, min(retours) - t + 0.1) if retours else None
+
+    def _trajet_prevu(self, pos):
+        # trajet d'un commandant pas encore parti : estimation prudente (le plus court deja vu - 10 %) ; avec le plus long, un
+        # commandant plus rapide arrivait 1 s apres le precedent, pendant le saut du blocage (14/11, commandants 19 et 27)
+        return self.tt.get(pos) or (min(self.tt.values()) * 0.9 if self.tt else None)
+
+    def _prochain_pos(self, cands, t, ecart):
+        # d'abord un commandant jamais parti (creneau prudent, une seule fois par lancement du bot) : sinon les commandants deja
+        # connus, toujours revenus a temps, lui prenaient chaque creneau et il ne partait jamais
+        pos = min(cands, key=lambda p: (p in self.tt, cands.index(p)))
+        if self.EN_CONTINU and self._decalage(t, pos, ecart) > 0:
+            # il attend son creneau : un commandant connu qui arrive avant la derniere attaque en route part d'ici la, sans le retarder
+            pos = next((p for p in cands if p in self.tt and t + self.tt[p] < self.derniere_arrivee and self._decalage(t, p, ecart) <= 0), pos)
+        return pos
+
+    def _decalage(self, t, pos, ecart):
+        """Secondes a attendre pour ne pas arriver trop pres d'une autre attaque. En continu, un trajet connu peut arriver entre deux autres."""
+        tt = self._trajet_prevu(pos)
+        if tt is None:
+            return 0
+        if not (self.EN_CONTINU and pos in self.tt):
+            return max(0, self.derniere_arrivee + ecart - (t + tt))
+        arrivee = t + tt
+        for a in sorted([x["arrivee"] for x in self.vol] + [self.derniere_arrivee]):
+            if abs(arrivee - a) < ecart:
+                arrivee = a + ecart
+        return arrivee - (t + tt)
+
+    def prochain_depart_salve(self):
+        """Secondes avant le prochain depart (Partage.salves), ou None. En salves, un module moins prioritaire garde un envoi sur deux."""
+        t = self.horloge()
+        reste = None
+        if not (self.fini or self.a_preparer or self.simulation or t < self.pause_jusqua or self._envoi_en_pause() or self.partage.limite_atteinte()
+                or self.partage.en_pause(self.NOM_MODULE) or self.kid in (getattr(self.partage, "royaumes_bloques", None) or ())):
+            reste = self._reste_avant_depart(t)
+        if reste is None or any(self.partage.urgent(nom) for nom in list(self.partage.urgences) if nom != self.NOM_MODULE):
+            self._du = None
+            return None
+        if reste > 0.5:
+            self._du = None
+        elif self._du is None or self._du[0] != self.nb_attaques:
+            self._du = (self.nb_attaques, t)
+        elif t - self._du[1] > DEPART_BLOQUE:
+            return None
+        return reste
+
+    def _reste_avant_depart(self, t):
+        utiles = self._attaques_utiles()
+        if utiles is not None and utiles <= 0:
+            return None
+        en_route = self.vol or self.combats
+        if en_route and not self.EN_CONTINU and (self.salve is None or self.salve.get("fermee")):
+            return None                           # salve partie : on attend les arrivees
+        if not self.EN_CONTINU and self.partage.dernier_envoi == self._mon_envoi:
+            return None                           # la derniere attaque etait la sienne : un autre module peut en envoyer une
+        b = self._blocage() or 0
+        if b > self._tolerance(t) and not self._sauter_utile(t):
+            return None                           # camp bloque et pas de passe-temps pour l'ouvrir
+        libres = self._libres()
+        if not libres:
+            return self._retour_suivant(t)
+        if not self._passes_suffisent():
+            return None
+        return max(0.0, self.dernier_envoi + tours.DELAI_MIN_ATTAQUES - t, self._decalage(t, self._prochain_pos(libres, t, self._ecart()), self._ecart()))
+
+    _mon_envoi = None                     # instant de sa derniere attaque
+
     def _autre_urgent(self):
         return (any(self.partage.urgent(nom) for nom in list(self.partage.urgences) if nom != self.NOM_MODULE)
                 or self.partage.place_a_laisser(self.NOM_MODULE, self.horloge(), tous=True))      # 27/12 : forteresse qui s'ouvre
@@ -712,6 +789,10 @@ class ModuleMontee(tours.ModuleTours):
                 return None
             self.salve = None
             return tours.ATTENTE_LIMITE
+        if self.EN_CONTINU and self.salve is not None and not self.salve.get("fermee") and not self._candidats():
+            if self.vol or self.combats:
+                return self._retour_suivant(t)    # le prochain rentre repart tout de suite
+            self.salve = None
         if self.salve is not None and not self.salve.get("fermee") and not self._candidats():
             interdits = self._reserves()
             retours = [self.libre_a.get(p, 0) for p in self.cfg["commandants"]
@@ -727,7 +808,7 @@ class ModuleMontee(tours.ModuleTours):
             else:
                 return None                       # on attend les arrivees (les commandants revenus attendent la salve suivante)
         if self.salve is None:
-            if self.vol or self.combats:
+            if (self.vol or self.combats) and not self.EN_CONTINU:
                 return None
             libres = self._libres()
             if not libres:
@@ -744,7 +825,11 @@ class ModuleMontee(tours.ModuleTours):
                 t = self.horloge()
             self.salve = {"lances": 0, "debut": t, "fermee": False}
             utiles = self._attaques_utiles()
-            self._noter("SALVE : %d commandant(s) pret(s) (%s) vers %s%s." % (
+            if self.EN_CONTINU:
+                self._attente_msg("continu", "DEPARTS : commandants %s vers %s, a la suite, puis chacun des son retour."
+                                  % (";".join(map(str, self.cfg["commandants"])), self._nom_cible(article=True)), redire=10 ** 9)
+            else:
+                self._noter("SALVE : %d commandant(s) pret(s) (%s) vers %s%s." % (
                 len(libres), ";".join(map(str, libres)), self._nom_cible(article=True),
                 self._texte_reste(utiles) if utiles is not None and utiles < len(libres) else
                 ", les autres la rejoignent a leur retour" if len(libres) < len(self.cfg["commandants"]) else ""))
@@ -756,15 +841,11 @@ class ModuleMontee(tours.ModuleTours):
         reste = self.dernier_envoi + tours.DELAI_MIN_ATTAQUES - t
         if reste > 0:
             return reste
-        # d'abord un commandant jamais parti (creneau prudent, une seule fois par lancement du bot) : sinon les commandants deja
-        # connus, toujours revenus a temps, lui prenaient chaque creneau et il ne partait jamais
-        pos = min(cands, key=lambda p: (p in self.tt, cands.index(p)))
-        # trajet d'un commandant pas encore parti : estimation prudente (le plus court deja vu - 10 %) ; avec le plus long, un
-        # commandant plus rapide arrivait 1 s apres le precedent, pendant le saut du blocage (14/11, commandants 19 et 27)
-        tt = self.tt.get(pos) or (min(self.tt.values()) * 0.9 if self.tt else None)
         assez, ecart = self._passes_suffisent(), self._ecart()
-        if tt is not None and t + tt < self.derniere_arrivee + ecart:
-            return self.derniere_arrivee + ecart - (t + tt)   # arrivee trop proche de la precedente : on decale
+        pos = self._prochain_pos(cands, t, ecart)
+        decale = self._decalage(t, pos, ecart)
+        if decale > 0:
+            return decale                         # arrivee trop proche d'une autre : on decale
         b = self._blocage()
         if b is not None and b > 0:
             if b > self._tolerance(t):
@@ -858,7 +939,7 @@ class ModuleMontee(tours.ModuleTours):
         if self._pas_payable(cra, info):
             return 1
         await self.jeu.envoyer("cra", cra)
-        self.dernier_envoi = t = self.horloge()
+        self.dernier_envoi = self._mon_envoi = t = self.horloge()
         rep = await self.jeu.attendre("cra", 15)
         d = T.json_ou_none(rep[2]) if rep else None
         if rep and rep[1] == 0 and isinstance(d, dict) and "AAM" in d:
@@ -916,7 +997,7 @@ class ModuleMontee(tours.ModuleTours):
                 choix.append(a["arrivee"] - t - 0.2)
             else:
                 choix.append(0.3)                 # arrivee passee, combat pas encore vu : on relit vite
-        if self.salve is None and not self.vol:
+        if self.EN_CONTINU or self.salve is None and not self.vol:
             retours = [v for p, v in self.libre_a.items() if p in self.cfg["commandants"] and v > t]
             if retours:
                 choix.append(min(retours) - t + 0.5)

@@ -378,6 +378,8 @@ async def passage_surveille(e, vivante=None, sortie=print, arret=None, garde=Non
     garde = garde or CHIEN_DE_GARDE
     tache = asyncio.ensure_future(e.module.cycle())
     debut = dit = verif = time.monotonic()
+    partage = getattr(e.module, "partage", None)
+    envoi = getattr(partage, "dernier_envoi", None)
     arret_vu = None
     try:
         while True:
@@ -392,6 +394,8 @@ async def passage_surveille(e, vivante=None, sortie=print, arret=None, garde=Non
             if a_couper is not None and a_couper() and not tache.done():
                 sortie("[%s] passage coupe : une attaque arrive, la defense passe d'abord." % e.etiquette)
                 return 1
+            if getattr(partage, "dernier_envoi", None) != envoi:      # 01/01 : des attaques partent (31 tours = 2 min) : rien d'anormal
+                envoi, debut, dit = partage.dernier_envoi, t, t
             if t - dit >= garde:
                 dit = t
                 sortie("[%s] ATTENTION : ce passage dure depuis %d min sans finir (le bot attend le jeu ?)."
@@ -700,7 +704,7 @@ def liberer(e):
     if hasattr(e.module, "fini"):
         e.module.fini = True                             # 26/12 : arret apres plusieurs erreurs : ses commandants sont rendus
         getattr(partage, "cibles_gardees", set()).discard(getattr(e.module, "cle", None))
-    for nom in ("urgences", "relectures", "departs", "reservations", "besoins", "soldats"):
+    for nom in ("urgences", "relectures", "departs", "salves", "reservations", "besoins", "soldats"):
         d = getattr(partage, nom, None) or {}
         for cle in [c for c, f in d.items() if getattr(f, "__self__", None) is e.module]:
             del d[cle]
@@ -1073,6 +1077,8 @@ async def demarrer(jeu, prets, args, sortie=print, lire=None):
             partage.soldats[m.LANCEUR_CLE] = module.soldats_a_garder      # 31/12 : les tours laissent ceux de la prochaine attaque
         if getattr(module, "prochain_envoi", None) is not None:
             partage.departs[m.LANCEUR_CLE] = module.prochain_envoi      # 27/12 : aucune tour envoyee juste avant une forteresse
+        if getattr(module, "prochain_depart_salve", None) is not None:
+            partage.salves[m.LANCEUR_CLE] = module.prochain_depart_salve      # 01/01 : ses departs passent avant les tours
         partage.etapes[m.LANCEUR_CLE] = getattr(module, "DUREE_ETAPE", tours.ETAPE)
     if not entrees:
         raise ArretModule("Aucun module n'a pu demarrer (voir les messages ci-dessus) : arret.")

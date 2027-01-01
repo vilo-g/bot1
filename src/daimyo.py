@@ -334,8 +334,9 @@ def _bonus_du_jeu(adi, pos, tables, effets, types_effets):
 
 # ============================================================================== attaque d'un chateau de Daimyo
 class CampDaimyo(evenements.ModuleNomades):
-    """Un chateau (camp 1 a 4), attaque comme un camp samourai : salves, recharge sautee a chaque combat. `chef` : le ModuleDaimyo."""
+    """Un chateau (camp 1 a 4), attaque comme un camp samourai : recharge sautee a chaque combat. `chef` : le ModuleDaimyo."""
     NOM_MODULE = "DAIMYO"
+    EN_CONTINU = True                # 01/01, demande du joueur : departs a la suite, puis chaque commandant repart des son retour
     TYPE_CIBLE = ZONE_CHATEAU
     GENRE = "daimyo"
 
@@ -1077,6 +1078,12 @@ class ModuleDaimyo(tours.ModuleTours):
 
     def urgence(self):
         return not self.fini and not self.a_preparer and any(s.urgence() for s in self._actifs() if not s.absent)
+
+    def prochain_depart_salve(self):
+        """Secondes avant le prochain depart d'un des chateaux (Partage.salves), ou None."""
+        if self.fini or self.a_preparer:
+            return None
+        return min((r for r in (s.prochain_depart_salve() for s in self._actifs() if not s.absent) if r is not None), default=None)
 
     def commandants_gardes(self):
         return set() if self.fini or self.a_preparer else {p for s in self._actifs() for p in s.cfg["commandants"]}

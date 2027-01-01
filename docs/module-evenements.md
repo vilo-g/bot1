@@ -149,6 +149,8 @@ Commandes lues dans le code du jeu, testées sur un faux jeu : `vli` et `sede` n
 Module à part (`src/daimyo.py`, page Daimyo, rubrique `daimyo` de `config.json`), pendant l'événement des samouraïs. Deux parties, seules ou ensemble :
 
 - **Attaque** des châteaux 1 à 4 : chacun a son réglage (commandants, soldats, engins, cour, cheval). Après une victoire, la recharge est sautée avec les passe-temps cochés.
+- Départs (01/01) : pas de salves (`EN_CONTINU`). Les commandants partent à la suite, puis chacun repart dès son retour, même si d'autres sont en route ;
+  la recharge est sautée à chaque arrivée. Au premier tour, un commandant dont le trajet n'est pas connu part un peu plus tard (arrivées espacées).
 - **Défense** des cantons 1 à 4 : soldats et engins pris au château principal du vert. Le bot remplit le canton, pose la défense, provoque le Daimyo, attend son attaque, saute la recharge, recommence.
 
 Règles :

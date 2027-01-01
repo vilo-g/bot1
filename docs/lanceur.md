@@ -489,6 +489,9 @@ modules en auront une aussi. L'ordre tapé (`1;2` ou `2;1`) ne change pas la pri
    **Place laissée** (27/12) : une forteresse s'ouvre bientôt et un commandant est là pour elle (ou rentre avant) :
    - **aucune attaque dans les 4 s d'avant** (`Partage.place_a_laisser`) : tours, Berimond, Tours lev max et événements. La forteresse part
      à l'heure, l'autre attaque 4,2 s après ;
+   - **départs des événements, des Daimyo et de Tours lev max** (01/01, `Partage.salves`) : les modules moins prioritaires leur laissent la
+     place entre deux attaques (avant : 31 tours passaient d'abord). Daimyo : tous ses départs ; les autres, en salves : un envoi sur deux. Un
+     départ dû mais pas parti depuis 20 s (`DEPART_BLOQUE`) ne retient plus personne.
    - **aucun travail long commencé trop tard** (`Partage.depart_bientot`) : un module ne commence pas une étape qu'il n'aurait pas finie à
      temps, il passe juste après. Durée d'une étape (`DUREE_ETAPE`) : Recrutement 10 s (un château), Transferts 8 s, Matériaux 6 s, Achats
      et Berimond 4 s, tours 2 s. Avant, un château commencé 1 s trop tôt retardait la forteresse de 3 à 10 s ;

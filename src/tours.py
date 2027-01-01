@@ -1763,6 +1763,8 @@ class Partage:
                        modules ALTERNENT attaquent entre deux morceaux de cette relecture au lieu d'attendre la fin
       departs        : nom du module -> fonction () -> secondes avant sa prochaine attaque deja prevue, ou None (forteresse qui
                        s'ouvre, 27/12) : les modules moins prioritaires n'envoient rien juste avant (place_a_laisser)
+      salves         : nom du module -> fonction () -> secondes avant son prochain depart, ou None (evenements, Daimyo, Tours lev max, 01/01) :
+                       seuls les modules MOINS prioritaires attendent (jamais deux modules l'un pour l'autre)
       soldats        : nom du module -> fonction () -> {"x", "y", "kid", "listes"} : soldats de sa prochaine attaque, toute proche (31/12,
                        evenements) ; le module tours les laisse dans ce chateau (voir soldats_a_garder)
       etapes         : nom du module -> duree d'une de ses etapes en s (27/12) : pas commencee si une attaque prevue tombe
@@ -1788,6 +1790,7 @@ class Partage:
         self.urgences = {}
         self.relectures = {}
         self.departs = {}
+        self.salves = {}
         self.soldats = {}
         self.etapes = {}
         self.retenus = {}                  # 27/12 : module retenu pour une attaque prevue -> (depuis, derniere fois)
@@ -1877,6 +1880,8 @@ class Partage:
             return None
         restes = [self._question(autre, f, None) for autre, f in list(self.departs.items()) if autre != nom
                   and (tous or self.priorites.get(autre, p) < p) and self.au_repos.get(autre, 0) <= time.time()]
+        restes += [self._question(autre, f, None) for autre, f in list(self.salves.items()) if autre != nom
+                   and self.priorites.get(autre, p) < p and self.au_repos.get(autre, 0) <= time.time()]
         return min((x for x in restes if x is not None), default=None)
 
     def depart_bientot(self, nom):
