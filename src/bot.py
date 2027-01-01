@@ -947,8 +947,8 @@ def lire_args(argv=None):
     p.add_argument("--reconfigurer", action="store_true", help="refaire les questions de configuration des modules choisis")
     p.add_argument("--simulation", action="store_true", help="tout faire sauf envoyer les attaques")
     p.add_argument("--max-attaques", type=int, default=None, help="s'arreter apres N attaques au total (test)")
-    p.add_argument("--limite-jour", type=limite_jour, default=None,
-                   help="plus d'attaque apres N attaques dans la journee (tous modules, attaques a la main comprises) ; reprise le lendemain")
+    p.add_argument("--limite-jour", type=limite_jour, default=limite_attaques.LIMITE_DEFAUT,
+                   help="(sans ce choix : %d) plus d'attaque apres N attaques dans la journee (tous modules, attaques a la main comprises) ; reprise le lendemain" % limite_attaques.LIMITE_DEFAUT)
     p.add_argument("--duree", type=tours.argument_duree, default=None, help="s'arreter apres cette duree : 90m, 3h, 2h30 (sinon : jusqu'a Ctrl+C)")
     p.add_argument("--oui", action="store_true", help="(sans effet : plus aucune confirmation par defaut)")
     p.add_argument("--confirmer", action="store_true", help="demander OUI avant la premiere attaque de chaque module (verification)")

@@ -15,6 +15,7 @@ import tours
 
 FICHIER = os.path.join(tours.DOSSIER_CAPTURES, "attaques_jour.json")
 LIMITE_MAX = 100000
+LIMITE_DEFAUT = 3800                    # 01/01 : sans choix du joueur (au-dela de 3500, chaque attaque coute de plus en plus cher)
 SEUIL, HAUSSE = 3500, 0.007             # valeurs vues le 22/12, tant que le jeu n'a pas donne celles du compte
 NOUVEL_ESSAI = 3600                     # s : apres minuit, compteur du jeu pas encore remis a zero : une attaque par heure pour voir
 ECART = 20                              # attaques de plus que la veille au plus pour dire "pas remis a zero"

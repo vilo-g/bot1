@@ -822,7 +822,7 @@ header{flex-wrap:wrap;gap:8px 12px;padding:12px 16px}header>div:first-child{flex
           <div class="choix-module" id="choix-modules"></div>
           <div class="grille g2" style="margin-top:18px">
             <label class="champ">Durée<input type="text" id="l-duree" placeholder="sans limite (ex. 3h ou 90m)"></label>
-            <label class="champ">Attaques par jour, au plus<input type="number" id="l-limite" min="1" max="100000" placeholder="sans limite (ex. 3500)" aria-describedby="l-limite-aide"></label>
+            <label class="champ">Attaques par jour, au plus<input type="number" id="l-limite" min="1" max="100000" placeholder="3800" aria-describedby="l-limite-aide"></label>
           </div>
           <p class="aide" id="l-limite-aide" style="margin:8px 0 0"></p>
           <div class="options-lancer">
@@ -1267,7 +1267,7 @@ function choixCotes(valeur, choisir){
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
 const nomCheval = c => (CHEVAL.find(x => x[0] === c) || ["", "?"])[1].toLowerCase();
-const VERSION = "2026-12-31-ateliers";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2027-01-01-limite";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
 const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null, berimond:null, iles:null};      // formulaires en cours
 const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false, berimond:false, iles:false};
@@ -5409,7 +5409,7 @@ function dessinerEtat(){
 $("#l-pause").addEventListener("change", e => { $("#l-pause-sec").disabled = !e.target.checked; });
 /* limite d'attaques par jour (23/12) : ce que coûte une attaque au nombre choisi (même calcul que le jeu) */
 function aideLimite(){
-  const j = (serveur.bot || {}).attaques_jour || {}, seuil = j.seuil || 3500, h = j.hausse || 0.007, n = Number($("#l-limite").value), p = $("#l-limite-aide");
+  const j = (serveur.bot || {}).attaques_jour || {}, seuil = j.seuil || 3500, h = j.hausse || 0.007, n = Number($("#l-limite").value) || 3800, p = $("#l-limite-aide");
   const cher = n > seuil, fois = Math.exp(Math.min(700, h * (n - seuil)));
   p.style.color = cher ? "var(--orange)" : "";
   p.textContent = (cher ? "À " + fmtN(n) + " attaques, chacune coûte " + (fois < 1e6 ? "environ " + (fois < 10 ? String(Math.round(fois * 10) / 10).replace(".", ",") : fmtN(Math.round(fois))) : "plus d'un million de") + " fois plus de pièces."
@@ -5688,7 +5688,7 @@ async function debut(){
   for(const n of voulus){ const m = serveur.modules.find(x => x.nom === n); if(m && !bloquePar(m)) choixModules.add(n); }
   $("#l-duree").value = l.duree || ""; $("#l-ecran").checked = l.ecran_allume !== false; $("#l-relance").checked = l.relancer_coupure !== false; $("#l-pub").checked = l.bloqueur_pub !== false; $("#l-econome").checked = l.econome === true; $("#l-pause").checked = l.pause_joueur !== false;
   $("#l-pause-sec").value = l.pause_secondes || 60; $("#l-pause-sec").disabled = !$("#l-pause").checked;
-  $("#l-limite").value = l.limite_attaques || "";
+  $("#l-limite").value = l.limite_attaques || 3800;
   chargerFormulaires(); dessinerModules(); dessinerEtat(); dessinerCompte(); dessinerSessions(); dessinerBilan();
   let page = "accueil"; try{ page = localStorage.getItem("gge-page") || "accueil"; }catch(e){}
   aller(TITRES[page] ? page : "accueil");

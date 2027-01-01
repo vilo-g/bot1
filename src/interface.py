@@ -63,7 +63,7 @@ NOMS_UNITES = {215: "Vierge à bouclier", 2069: "Guerrier à arc court relique",
                556: "Tireur de la dure écaille", 523: "Archer ailé de verre", 484: "Pisteuse esseulée", 277: "Loup féroce"}     # noms avec accents pour la page
 # 31/12 : les autres soldats, nom du jeu (src/unites.json)
 NOMS_UNITES = {**{w: u[0] for w, u in chateaux_direct.lire_unites().items() if w in tours.IDS_UNITES_TOURS}, 299: "Valkyrie pisteuse de Pâques", **NOMS_UNITES}
-VERSION = "2026-12-31-ateliers"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
+VERSION = "2027-01-01-limite"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
 ETAT_PERIME = 30            # secondes : sans nouvelle du bot depuis plus longtemps, on le considere arrete
 JOURNAUX = {"bot": lambda: bot.FICHIER_CONSOLE, "tours": lambda: tours.FICHIER_JOURNAL,
             "forteresses": lambda: forteresses.FICHIER_JOURNAL}
@@ -921,7 +921,7 @@ def normaliser_lanceur(data, ancienne=None):
     ps = _entier(data.get("pause_secondes", bot.PAUSE_JOUEUR), "Pause : reprise après ton dernier clic (secondes)",
                  bot.PAUSE_JOUEUR_MIN, bot.PAUSE_JOUEUR_MAX, erreurs)
     lim = data.get("limite_attaques", (ancienne or {}).get("limite_attaques") if isinstance(ancienne, dict) else None)
-    lim = None if lim in (None, "") else _entier(lim, "Attaques par jour (vide = pas de limite)", 1, limite_attaques.LIMITE_MAX, erreurs)
+    lim = limite_attaques.LIMITE_DEFAUT if lim in (None, "") else _entier(lim, "Attaques par jour, au plus", 1, limite_attaques.LIMITE_MAX, erreurs)
     if erreurs:
         raise ErreurSaisie(erreurs)
     cfg = dict(ancienne) if isinstance(ancienne, dict) else {}

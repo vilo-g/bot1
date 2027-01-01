@@ -217,7 +217,7 @@ Plus aucune confirmation : dès que le bot est lancé, les modules attaquent tou
 
 ## Limite d'attaques par jour (23/12)
 
-Tableau de bord, case « Attaques par jour, au plus » (`"limite_attaques"` dans la rubrique `lanceur`, `--limite-jour`) ; vide : pas de
+Tableau de bord, case « Attaques par jour, au plus » (`"limite_attaques"` dans la rubrique `lanceur`, `--limite-jour`) ; **3 800 par défaut** (01/01), aussi quand la case est vide ou jamais réglée ; avant : pas de
 limite. Elle compte au prochain lancement du bot. Code : `src/limite_attaques.py`.
 
 - **Pourquoi** : au-delà d'un seuil, le jeu multiplie les pièces d'une attaque par `exp(ACGR × attaques en trop)` (code du jeu,
