@@ -7,8 +7,8 @@ Ce que fait le bot (reglages : interface, page Khan ; config.json evenements.kha
     achete les malles de pilleur demandees (une seule fois, au demarrage du bot) ; pose la defense Khan choisie (engins du mur,
     portes, douves, cour, % de soldats et % de melee de chaque cote) ; envoie les AUTRES soldats defensifs (ceux qui ne sont
     pas choisis pour defendre) en soutien chez le joueur protege choisi (coordonnees de l'interface), ou ils restent ;
-  - pendant le module : la defense est reposee apres chaque attaque du Khan (les engins s'usent) ; un engin qui manque est
-    remplace par l'engin de secours de sa categorie ; les soldats defensifs revenus (fin du stationnement de 12 h, retour
+  - pendant le module : la defense est reposee apres chaque attaque du Khan (les engins s'usent) ; un engin en trop petit
+    nombre est partage a egalite entre ses cases, puis remplace par l'engin de secours de sa categorie ; les soldats defensifs revenus (fin du stationnement de 12 h, retour
     apres une attaque de joueur...) repartent chez le joueur protege ;
   - a la fin (objectif atteint) : les dernieres attaques du Khan en route sont defendues, puis la defense du debut est remise
     et les soldats envoyes chez le joueur protege sont rappeles.
@@ -183,6 +183,49 @@ def defense_valide(d):
 
 def _nom(w):
     return ENGINS_DEFENSE.get(w, ("engin %s" % w,))[0]
+
+
+def _parts(voulus, n):
+    """Partage n engins entre des cases qui en veulent `voulus` : au maximum si possible, sinon a egalite (a 1 pres)."""
+    parts, reste = [0] * len(voulus), list(range(len(voulus)))
+    while reste:
+        p = n // len(reste)
+        pleines = [i for i in reste if voulus[i] <= p]
+        if not pleines:
+            for k, i in enumerate(reste):
+                parts[i] = p + (1 if k < n - p * len(reste) else 0)
+            break
+        for i in pleines:
+            parts[i] = voulus[i]
+            n -= voulus[i]
+        reste = [i for i in reste if i not in pleines]
+    return parts
+
+
+def repartir(cases, stock, secours):
+    """02/01 : cases = [[engin, nombre] ou None, genre] -> (cases remplies, manques). Un engin en trop petit nombre est partage a egalite
+    entre toutes ses cases ; quand il n'y en a plus, l'engin de secours prend sa place, partage de la meme facon. `stock` est diminue."""
+    res, manques = [[-1, 0] for _ in cases], []
+    choix = {i: c[0] for i, (c, _) in enumerate(cases) if c}
+    for w in dict.fromkeys(choix.values()):                  # epuise (ou moins d'un engin par case) : secours pour les cases sans rien
+        les = [i for i in choix if choix[i] == w]
+        for i in les[max(0, stock.get(w, 0)):]:
+            s = secours.get(cases[i][1])
+            if s and s != w and cases[i][0][0] == w and stock.get(s, 0) > 0:
+                choix[i] = s
+                manques.append("%s epuise : %s a la place" % (_nom(w), _nom(s)))
+    for w in dict.fromkeys(choix.values()):
+        les = [i for i in choix if choix[i] == w]
+        voulus = [cases[i][0][1] for i in les]
+        n = max(0, stock.get(w, 0))
+        for i, q in zip(les, _parts(voulus, n)):
+            if q > 0:
+                res[i] = [w, q]
+                stock[w] -= q
+        if n < sum(voulus):
+            manques.append("%s : pas assez pour tout remplir, partage a egalite entre les cases" % _nom(w) if n else
+                           "%s epuise (et pas d'engin de secours) : case vide" % _nom(w))
+    return res, list(dict.fromkeys(manques))
 
 
 def resume_defense(d):
@@ -415,58 +458,26 @@ class DefenseKhan:
         return stock
 
     def construire(self, d):
-        """Defense voulue -> (dfw, dfk, dfm, manques). Un engin qui manque est complete par l'engin de secours de sa categorie."""
+        """Defense voulue -> (dfw, dfk, dfm, manques). Pas assez d'engins : voir repartir()."""
         stock = self._dispo(d)
-        manques = []
-        sec = self.cfg["secours"]
-
-        def poser(case, genre):
-            if not case:
-                return [-1, 0]
-            w, q = case
-            if stock.get(w, 0) >= q:
-                stock[w] -= q
-                return [w, q]
-            s = sec.get(genre)
-            if s and stock.get(s, 0) >= q:
-                manques.append("%s : plus assez (%d en stock), remplace par %s" % (_nom(w), stock.get(w, 0), _nom(s)))
-                stock[s] -= q
-                return [s, q]
-            reste = stock.get(w, 0)
-            if reste > 0:
-                manques.append("%s : %d seulement au lieu de %d" % (_nom(w), reste, q))
-                stock[w] = 0
-                return [w, reste]
-            if s and stock.get(s, 0) > 0:
-                r = stock[s]
-                stock[s] = 0
-                manques.append("%s epuise : %d %s a la place" % (_nom(w), r, _nom(s)))
-                return [s, r]
-            manques.append("%s epuise (et pas d'engin de secours) : case vide" % _nom(w))
-            return [-1, 0]
 
         mur = self.cfg["mur"]
         ouvertes = {c: len((d["dfw"].get(c) or {}).get("S") or []) or CASES[c] for c in "LMR"}
+        # 5e case des flancs : jamais (16/11 : elle ne sert que contre les seigneurs, le Khan n'en est pas un)
+        places = [(x if i < ouvertes[c] and not (c != "M" and i == 4) else None, genre_case(c, i))
+                  for c in "LMR" for i, x in enumerate(mur[c]["cases"])]
+        places += [(self.cfg["douves"][c], "douves") for c in "LMR"] + [([MALLE, q] if q > 0 else None, "cour") for q in self.cfg["cour"]["malles"]]
+        remplies, manques = repartir(places, stock, self.cfg["secours"])
+        suite = iter(remplies)
         dfw = dict(self._base())
         for c in "LMR":
-            # 5e case des flancs : jamais (16/11 : elle ne sert que contre les seigneurs, le Khan n'en est pas un)
-            cases = [poser(x, genre_case(c, i)) if i < ouvertes[c] and not (c != "M" and i == 4) else [-1, 0]
-                     for i, x in enumerate(mur[c]["cases"])]
-            dfw[c] = {"S": cases, "UP": mur[c]["soldats"], "UC": mur[c]["melee"]}
-        malles = []
-        for q in self.cfg["cour"]["malles"]:
-            if q <= 0:
-                malles.append([-1, 0])
-                continue
-            n = min(q, stock.get(MALLE, 0))
-            stock[MALLE] = stock.get(MALLE, 0) - n
-            if n < q:
-                manques.append("malles de pilleur : %d seulement au lieu de %d" % (n, q))
-            malles.append([MALLE, n] if n > 0 else [-1, 0])
+            dfw[c] = {"S": [next(suite) for _ in mur[c]["cases"]], "UP": mur[c]["soldats"], "UC": mur[c]["melee"]}
+        douves = {c: next(suite) for c in "LMR"}
+        malles = list(suite)
         k = d["dfk"]
         dfk = dict(self._base(), MAUCT=k.get("MAUCT", 0), UC=self.cfg["cour"]["melee"], S=malles,
                    STS=_slots(k.get("STS"), CASES_COUR))
-        dfm = dict(self._base(), **{x + "S": [poser(self.cfg["douves"][x], "douves")] for x in "LMR"})
+        dfm = dict(self._base(), **{x + "S": [douves[x]] for x in "LMR"})
         return dfw, dfk, dfm, manques
 
     async def poser(self, raison=""):

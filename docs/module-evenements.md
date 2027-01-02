@@ -191,7 +191,7 @@ Module à part (case **Khan** du tableau de bord), réglé dans sa page **Khan**
   camp. Si le jeu refuse parce que le camp est monté de niveau (barre plus grande), le bot relit le camp et complète.
 - **Défense** (comme l'écran de défense du jeu) : par côté (flanc gauche, centre, flanc droit) un engin et une quantité par case
   (les portes seulement dans les 2 cases « Porte » du centre), la part des soldats (total 100 %), la part distance / mêlée ;
-  les douves ; la cour (malles de pilleur, part distance / mêlée). Engins de secours si un engin manque. 999 engins au plus par
+  les douves ; la cour (malles de pilleur, part distance / mêlée). Pas assez d'un engin : il est partagé à égalité entre ses cases ; quand il n'y en a plus, l'engin de secours prend sa place, partagé aussi. 999 engins au plus par
   case ; dès qu'une case passe sous 100, toute la défense est remise au plein (un seul message par partie : mur, cour, douves).
 - **5e case des flancs** : jamais utilisée (elle ne sert que contre les seigneurs, le Khan n'en est pas un).
 - **Page « Khan en direct »** (sous Journal) : rage, déclenchements, défenses, points, attaques du Khan en route avec compte à

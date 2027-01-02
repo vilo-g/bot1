@@ -1296,7 +1296,7 @@ function choixCotes(valeur, choisir){
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
 const nomCheval = c => (CHEVAL.find(x => x[0] === c) || ["", "?"])[1].toLowerCase();
-const VERSION = "2027-01-02-medailles";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2027-01-02-partage";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
 const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null, berimond:null, iles:null, daimyo:null};      // formulaires en cours
 const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false, berimond:false, iles:false, daimyo:false};
@@ -3787,7 +3787,7 @@ function secoursDefense(d, M){
   const bloc = (g, titre) => { const p = [d.secours[g] || 0, ""];
     return el("div",{class:"secours-un"}, tuileDef(p, g, M, {sansQuantite:true, vider:"Pas de secours", titre:"pas de secours", apres: () => { d.secours[g] = p[0] || 0; }}), el("small",{}, titre)); };
   return el("div",{}, el("div",{class:"secours-def"}, bloc("mur", "Mur"), bloc("porte", "Porte"), bloc("douves", "Douves")),
-    el("p",{class:"aide", style:"margin:8px 0 0"}, "Posé à la place d'un engin qui manque."));
+    el("p",{class:"aide", style:"margin:8px 0 0"}, "Pas assez d'engins : le bot les partage entre les cases. Quand il n'y en a plus, il met ceux-ci."));
 }
 function achatPainKhan(d, M, majPied){
   const info = (serveur && serveur.evenements) || {}, p = d.achat_pain, lot = info.lot_pain || 10;
@@ -4290,7 +4290,7 @@ function dessinerKhanDirect(){
     el("div",{class:"kd-section"}, el("div",{class:"kd-titre"}, el("h3",{}, "🏰 Défense en place"), el("small",{id:"kd-lu", "data-t":String(v.t)}, "")),
       el("div",{class:"cols-def"}, col("L", "Flanc gauche"), col("M", "Centre"), col("R", "Flanc droit")),
       el("div",{class:"bas-def"}, el("div",{class:"col-def cour"}, el("div",{class:"tete-def"}, el("b",{}, "Cour")), el("div",{class:"tuiles"}, v.cour.S.map(x => case_(x))), parts(v.cour.UC)),
-        el("p",{class:"aide", style:"margin:6px 0 0;max-width:420px"}, "En rouge : moins de " + (info.seuil_case || 100) + " engins, le bot va tout remettre au plein."))),
+        el("p",{class:"aide", style:"margin:6px 0 0;max-width:420px"}, "En rouge : moins de " + (info.seuil_case || 100) + " engins. Le bot remet au maximum, ou partage ce qu'il reste."))),
     el("div",{class:"deux-def"},
       el("div",{class:"kd-section"}, el("h3",{}, "⚔ Soldats au château"), soldats),
       el("div",{class:"kd-section"}, el("h3",{}, "🧰 Engins en stock"), stock)));
