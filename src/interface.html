@@ -606,6 +606,8 @@ body.sans-defilement{overflow:hidden}
 .modal-roue h3{font-size:14px;margin:16px 0 8px;color:var(--doux)}.modal-roue .tete-modal h2{display:flex;align-items:center;gap:11px}.modal-roue .tete-modal img{width:38px;height:38px;object-fit:contain}.ro-lot .pc{margin-left:auto;font-weight:700;font-size:14px;white-space:nowrap;font-variant-numeric:tabular-nums}
 #ro-boites{margin-top:18px}.bg-liste{--bg-1:#8d99a8;--bg-2:#3f8fd6;--bg-3:#a45ed6;--bg-4:#e39a2b;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:14px 0 16px}#bg-aide{margin:12px 0 0}@media(max-width:1150px){.bg-liste{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:600px){.bg-liste{grid-template-columns:1fr}}
 .bg-boite{--bg:var(--bg-1);display:grid;grid-template-columns:72px minmax(0,1fr);gap:4px 14px;align-items:center;padding:13px 15px;border:1px solid var(--line);border-top:4px solid var(--bg);border-radius:calc(10px*var(--rk));background:var(--panel2)}.bg-boite.r2{--bg:var(--bg-2)}.bg-boite.r3{--bg:var(--bg-3)}.bg-boite.r4{--bg:var(--bg-4)}
+.bg-cles{--bg-r:#3f8fd6;--bg-e:#a45ed6;--bg-l:#e39a2b;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px 30px;align-items:center;margin-top:12px}.bg-cles p{margin:0 0 7px;display:flex;justify-content:space-between;gap:12px;font-variant-numeric:tabular-nums}.bg-cles .kd-barre i{background:var(--accent)}.bg-cles small{display:block;margin-top:7px}.bg-stock{display:flex;flex-wrap:wrap;gap:8px}
+.bg-cle{display:flex;align-items:center;gap:8px;padding:6px 12px;border:1px solid var(--line);border-radius:calc(9px*var(--rk));background:var(--panel2);font-size:13.5px;font-variant-numeric:tabular-nums}.bg-cle svg{width:22px;height:22px}.bg-cle.RMBK svg{color:var(--bg-r)}.bg-cle.EMBK svg{color:var(--bg-e)}.bg-cle.LMBK svg{color:var(--bg-l)}@media(max-width:820px){.bg-cles{grid-template-columns:1fr}}
 .bg-boite>img{width:72px;height:auto}.bg-boite.vide>img{filter:grayscale(1);opacity:.5}.bg-boite b{display:block;font-size:15px}.bg-boite small{display:block;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}.bg-nb{grid-column:1/-1;display:flex;gap:8px;margin-top:8px}.bg-nb input{flex:1;min-width:0;width:100%}
 @media(max-width:820px){.ro-tete{grid-template-columns:1fr}.ro-tete .ro-gauche{order:2}}
 @media(prefers-reduced-motion:reduce){.ro-disque{transition:none}}
@@ -1299,7 +1301,7 @@ function choixCotes(valeur, choisir){
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
 const nomCheval = c => (CHEVAL.find(x => x[0] === c) || ["", "?"])[1].toLowerCase();
-const VERSION = "2027-01-02-boites";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2027-01-02-cles";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
 const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null, berimond:null, iles:null, daimyo:null};      // formulaires en cours
 const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false, berimond:false, iles:false, daimyo:false};
@@ -3979,6 +3981,7 @@ function compterChx(){
 /* ------------------------------------------------------------------ page « Roue » (31/12) : roue des richesses, lancée à la main */
 const roue = {d:null, cle:"", occupe:false, pret:false};
 const DESSINS_ROUE = {
+  cle:'<circle cx="7.500" cy="12" r="4.500"/><path d="M12 12h9.500M18 12v4M21.500 12v3"/>',
   ticket:'<path d="M3 8a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v2.500a1.500 1.500 0 0 0 0 3V16a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2v-2.500a1.500 1.500 0 0 0 0-3z"/><path d="M14 7v2M14 11v2M14 15v2"/>',
   rubis:'<path d="M7 4h10l4 6-9 10L3 10z"/><path d="M3 10h18M9 10l3 10 3-10-3-6z"/>', gemme:'<path d="M12 3l7 5v8l-7 5-7-5V8z"/><path d="M12 8l3 2.200v3.600L12 16l-3-2.200v-3.600z"/>',
   jeton:'<circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="5"/><path d="M12 9.500v5"/>', boite:'<path d="M3 10h18v10H3zM5 10V6h14v4M12 10v10"/><path d="M10 13h4v3h-4z"/>',
@@ -4081,7 +4084,7 @@ function construireRoue(){
 const GRANIT = [[21, "Commune", 1], [22, "Rare", 2], [23, "Épique", 3], [24, "Légendaire", 4]];
 const nbGranit = id => Math.max(0, Math.floor(+$("#bg-" + id).value) || 0);
 function boitesGranit(){
-  return el("div",{class:"carte", id:"ro-boites"}, el("div",{class:"tete"}, el("h2",{}, "Boîtes de granit"), el("span",{id:"bg-total"})),
+  return el("div",{class:"carte", id:"ro-boites"}, el("div",{class:"tete"}, el("h2",{}, "Boîtes de granit"), el("span",{id:"bg-total"})), el("div",{id:"bg-cles"}),
     el("div",{class:"bg-liste"}, GRANIT.map(([id, nom, lots], i) => el("div",{class:"bg-boite r" + (i + 1), id:"bg-boite-" + id}, el("img",{src:"images/roue/boite.webp", alt:""}),
       el("div",{}, el("b",{}, nom), el("small",{id:"bg-stock-" + id}, "?"), el("small",{}, pl(lots, "lot") + " par boîte")),
       el("div",{class:"bg-nb"}, el("input",{type:"number", id:"bg-" + id, min:"0", value:"0", inputmode:"numeric", "aria-label":"Boîtes à ouvrir, " + nom.toLowerCase(), oninput:() => texteBoites()}),
@@ -4093,6 +4096,19 @@ function boitesGranit(){
 async function ouvrirBoites(){
   if(await commanderRoue({action:"ouvrir", boites:Object.fromEntries(GRANIT.map(([id]) => [id, nbGranit(id)]))}, "#bg-msg")){ GRANIT.forEach(([id]) => { $("#bg-" + id).value = 0; }); texteBoites(); }
 }
+const CLES = [["RMBK", "rare"], ["EMBK", "épique"], ["LMBK", "légendaire"]];
+function puceCle(c, texte){ const s = el("span",{class:"bg-cle " + c}); s.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">' + DESSINS_ROUE.cle + "</svg>"; s.append(texte); return s; }
+function clesBoites(d){
+  const k = d.cles; if(!k || k.avance == null) return null;
+  const reste = Math.max(1, k.sur - k.avance);
+  return el("div",{class:"bg-cles"}, el("div",{}, el("p",{}, el("b",{}, "Prochaine clé"), el("span",{}, fmtN(k.avance) + " / " + pl(k.sur, "boîte"))),
+      el("div",{class:"kd-barre"}, el("i",{style:"width:" + Math.min(100, k.avance / k.sur * 100) + "%"})), el("small",{class:"aide"}, "Encore " + pl(reste, "boîte") + " à ouvrir, de n'importe quelle sorte.")),
+    el("div",{}, el("p",{}, el("b",{}, "Tes clés en stock")), el("div",{class:"bg-stock"}, CLES.filter(([c]) => k.stock[c] != null).map(([c, mot]) => puceCle(c, pl(k.stock[c], mot))))));
+}
+function clesGagnees(o){
+  const l = CLES.map(([c, mot]) => [c, mot, (o.gagnes.find(x => x.cle === c) || {}).n || 0]).filter(x => x[2]);
+  return l.length ? el("div",{style:"margin-top:14px"}, el("h3",{}, "Clés obtenues"), el("div",{class:"bg-cles", style:"margin-top:8px"}, el("div",{class:"bg-stock"}, l.map(([c, mot, n]) => puceCle(c, pl(n, mot)))))) : null;
+}
 function ouvreBoites(){ const d = roue.d || {}; return !!d.marche && (d.boites_en_attente || (d.ouverture || {}).etat === "en_cours"); }
 function texteBoites(){
   const d = roue.d || {}, b = d.boites, ouvre = ouvreBoites(), occupe = ouvre || !!tourneRoue(), n = GRANIT.reduce((s, [id]) => s + nbGranit(id), 0);
@@ -4100,16 +4116,17 @@ function texteBoites(){
   GRANIT.forEach(([id]) => { const k = b ? b[id] || 0 : null; $("#bg-stock-" + id).textContent = k === null ? "nombre inconnu" : fmtN(k) + " en stock"; $("#bg-boite-" + id).classList.toggle("vide", k === 0); });
   document.querySelectorAll(".bg-nb input, .bg-nb button").forEach(x => { x.disabled = occupe || !d.marche || !b; });
   $("#bg-total").textContent = b ? pl(GRANIT.reduce((s, [id]) => s + (b[id] || 0), 0), "boîte") : "";
+  const kc = clesBoites(d), av = (d.cles || {}).avance, kn = av == null ? 0 : Math.floor((av + n) / d.cles.sur); $("#bg-cles").replaceChildren(...(kc ? [kc] : []));
   $("#bg-ouvrir").textContent = n ? "Ouvrir " + pl(n, "boîte") : "Ouvrir"; $("#bg-ouvrir").hidden = ouvre; $("#bg-ouvrir").disabled = occupe || !d.marche || !b || !n || trop;
   $("#bg-stop").hidden = !ouvre; $("#bg-stop").disabled = false;
   $("#bg-aide").textContent = ouvre ? "Les autres modules attendent. La défense et le Khan continuent." : !d.marche ? "Lance d'abord le bot depuis le tableau de bord." : !b ? "Le bot regarde tes boîtes dès son premier moment calme."
-    : occupe ? "La roue tourne : tu pourras ouvrir tes boîtes juste après." : trop ? "Tu n'as pas autant de boîtes." : "Toujours avec la clé commune, gratuite : tes autres clés sont gardées. Les tickets gagnés s'ajoutent à ton stock.";
+    : occupe ? "La roue tourne : tu pourras ouvrir tes boîtes juste après." : trop ? "Tu n'as pas autant de boîtes." : (kn && n ? "Tu obtiendras " + pl(kn, "clé") + ". " : "") + "Toujours avec la clé commune, gratuite : tes autres clés sont gardées. Les tickets gagnés s'ajoutent à ton stock.";
   const o = d.ouverture, somme = x => Object.values(x).reduce((s, v) => s + v, 0);
   $("#bg-resultat").replaceChildren(...(d.boites_en_attente && !(o && o.etat === "en_cours") ? [el("div",{class:"ro-note"}, "Le bot finit ce qu'il fait. Il ouvre tes boîtes juste après.")] : o ? [
     el("div",{class:"ro-serie"}, el("div",{class:"tete", style:"margin-top:18px"}, el("b",{}, o.etat === "en_cours" ? "Ouverture" : "Dernière ouverture"), el("b",{}, fmtN(somme(o.faites)) + " / " + pl(somme(o.demandes), "boîte"))),
       el("div",{class:"kd-barre"}, el("i",{style:"width:" + Math.min(100, somme(o.faites) / somme(o.demandes) * 100) + "%"})),
       o.raison ? el("div",{class:"ro-note" + (o.etat === "erreur" ? " err" : "")}, o.raison) : null,
-      o.gagnes.length ? el("div",{class:"ro-lots", style:"margin-top:14px"}, [...o.gagnes].sort((x, y) => y.fois - x.fois).map(lotRoue)) : null)] : []));
+      clesGagnees(o), o.gagnes.some(x => x.genre !== "cle" && !CLES.some(c => c[0] === x.cle)) ? el("div",{class:"ro-lots", style:"margin-top:14px"}, o.gagnes.filter(x => !CLES.some(c => c[0] === x.cle)).sort((x, y) => y.fois - x.fois).map(lotRoue)) : null)] : []));
 }
 function texteRoue(){
   const d = roue.d || {}, n = Math.floor(+$("#ro-tours").value) || 0, tourne = tourneRoue(), absente = d.evenement === false;

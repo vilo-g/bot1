@@ -634,6 +634,7 @@ class Jeu:
         self.compte_lu = False       # stock COMPLET recu a la connexion (gbd) : une monnaie absente vaut alors 0
         self.debloques = {}          # {chateau: set(unites debloquees)}
         self.abonnements = None      # {type d'abonnement: heure de fin} ; None = pas donne par le jeu
+        self.avance_cle = None       # 02/01 : boites ouvertes depuis la derniere cle (une cle toutes les 10)
         self.boites = None           # 02/01 : {numero de boite mysterieuse: nombre} ; None = pas donne par le jeu
         self.places = None           # {"equipement": (libres, total), "gemmes": (libres, total)} ; None = pas donne par le jeu
         self.dernier_message = time.time()   # 26/12 : heure du dernier message du jeu (connexion ouverte mais jeu muet : voir src/bot.py)
@@ -671,6 +672,7 @@ class Jeu:
         g = d if cmd == "gls" else d.get("gls") if cmd == "gbd" else None
         if isinstance(g, dict) and isinstance(g.get("ALL"), list):
             self.boites = {b["ID"]: b["AMT"] for b in g["ALL"] if isinstance(b, dict) and isinstance(b.get("ID"), int) and isinstance(b.get("AMT"), int)}
+            self.avance_cle = next((k["AMT"] for k in g.get("KEY") or [] if isinstance(k, dict) and k.get("ID") == 1 and isinstance(k.get("AMT"), int)), self.avance_cle)
         self.places = lire_places(d if cmd == "esl" else d.get("esl")) or self.places
         g = d if cmd == "gpc" else d.get("gpc") if cmd == "gbd" else None
         for a in (g.get("A") if isinstance(g, dict) else None) or []:

@@ -7,9 +7,9 @@ Messages du jeu (capture du 31/12/2026) :
   lws {"LWET": 1} : un tour (1 ticket) -> sce [["SLWT", tickets]], puis lws {"R": [lot], "WC": case (0 = gros lot, 1 engins, 2 ticket, 3 objet,
       4 soldats), "CWC", "WCP", "JSID"}. Le choix entre 3 cartes montre par le jeu ne change rien : le lot est deja dans R.
       Tickets gagnes : un 2e sce, avant la reponse.
-  gls {} -> {"ALL": [{"ID": boite, "AMT": nombre}], "KEY": ...} : les boites mysterieuses du compte (aussi dans gbd, et apres chaque changement).
+  gls {} -> {"ALL": [{"ID": boite, "AMT": nombre}], "KEY": [{"ID": 1, "AMT": boites ouvertes depuis la derniere cle}]} : les boites mysterieuses du compte (aussi dans gbd, et apres chaque changement).
   ole {"LID": boite, "CID": 5000 (cle commune : gratuite), "ALL": 1 = toutes celles de ce type, 0 = une seule} -> {"LTRR": [[lot], ...],
-      "KTR": [{"ID": cle gagnee, "AMT": nombre}]}, puis gls. Les autres cles se depensent : le bot ne s'en sert jamais.
+      "KTR": [{"ID": cle gagnee, "AMT": nombre}], "KBS": nouvel avancement}, puis gls. Une cle toutes les 10 boites. Les autres cles se depensent : le bot ne s'en sert jamais.
 Jamais de rubis : ni lwj (gros lot garanti) ni lwc (niveau suivant), qui en coutent.
 
 L'interface ecrit la demande (FICHIER_DEMANDE) ; les modules finissent leur action et laissent la place (partage.urgences), seuls la defense et le
@@ -46,6 +46,7 @@ PASSENT = ("defense", "khan")
 GRANIT = (21, 22, 23, 24)   # boites de granit : commune, rare, epique, legendaire (1, 2, 3 et 4 lots par boite)
 CLE_COMMUNE = 5000
 CLES = {5000: "CMBK", 5001: "RMBK", 5002: "EMBK", 5003: "LMBK"}
+BOITES_PAR_CLE = 10         # items.json, lootBoxTypes : lootBoxKeyPayoutThreshold
 TOURS_MAX = 10000           # par demande
 PAUSE = 0.5                 # s entre deux tours (02/01 : 2 s avant ; le jeu ne prend qu'un ticket par message)
 PAUSE_REFUS = 2.0           # s apres un tour refuse
@@ -106,7 +107,7 @@ def nommer(cle, objet, n, image=None):
     t = tables()
     lots = t["lots"]
     noms = (lots.get("noms") or {}).get(cle) or {}
-    genre = {"CI": "chantier", "D": "deco", "UE": "equipement", "LB": "boite", "C2": "rubis", TICKET: "ticket"}.get(cle, "jeton")
+    genre = {"CI": "chantier", "D": "deco", "UE": "equipement", "LB": "boite", "C2": "rubis", TICKET: "ticket", **dict.fromkeys(CLES.values(), "cle")}.get(cle, "jeton")
     if cle == "U":
         u = t["unites"].get(str(objet)) or ["Unité %s" % objet, 0, "sa", 0]
         nom, image, genre = u[0] + (" (niveau %d)" % u[3] if u[3] else ""), u[1] or None, "unite"
@@ -478,6 +479,11 @@ class Roue:
         b = getattr(self.jeu, "boites", None)
         return None if b is None else {k: b.get(k, 0) for k in GRANIT}
 
+    def cles(self):
+        """Avancement jusqu'a la prochaine cle et cles en stock (rare, epique, legendaire ; la commune est gratuite)."""
+        f = getattr(self.jeu, "monnaie", None)
+        return {"avance": getattr(self.jeu, "avance_cle", None), "sur": BOITES_PAR_CLE, "stock": {c: f(c) if f else None for c in list(CLES.values())[1:]}}
+
     def _ouvre(self):
         return bool(self.ouverture) and self.ouverture.get("etat") == "en_cours"
 
@@ -540,6 +546,7 @@ class Roue:
         o["faites"][str(suite)] += n
         if self.jeu.boites is avant:                             # le nouveau compte (gls) arrive juste apres la reponse
             self.jeu.boites = {**avant, suite: stock[suite] - n}
+            self.jeu.avance_cle = entier(d.get("KBS"))
         for lot in d.get("LTRR") or []:
             for x in filter(None, map(lire_lot, lot if isinstance(lot, list) else [])):
                 cumuler(o["gagnes"], x, False)
@@ -589,7 +596,7 @@ class Roue:
             self.evenement = False
         texte = json.dumps({"compte": self.compte, "evenement": self.evenement, "fin": self.fin, "tickets": self.tickets(), "niveau": self.niveau, "tours": self.faits,
                             "tours_niveau": tours_du_niveau(self.niveau), "gros": gros_lots(self.jeu_de_lots), "serie": self.serie,
-                            "boites": self.boites(), "ouverture": self.ouverture}, ensure_ascii=False)
+                            "boites": self.boites(), "cles": self.cles(), "ouverture": self.ouverture}, ensure_ascii=False)
         if texte == self.dernier:
             return
         try:
