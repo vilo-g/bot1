@@ -65,7 +65,7 @@ NOMS_UNITES = {215: "Vierge à bouclier", 2069: "Guerrier à arc court relique",
                556: "Tireur de la dure écaille", 523: "Archer ailé de verre", 484: "Pisteuse esseulée", 277: "Loup féroce"}     # noms avec accents pour la page
 # 31/12 : les autres soldats, nom du jeu (src/unites.json)
 NOMS_UNITES = {**{w: u[0] for w, u in chateaux_direct.lire_unites().items() if w in tours.IDS_UNITES_TOURS}, 299: "Valkyrie pisteuse de Pâques", **NOMS_UNITES}
-VERSION = "2027-01-02-partage"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
+VERSION = "2027-01-02-boites"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
 ETAT_PERIME = 30            # secondes : sans nouvelle du bot depuis plus longtemps, on le considere arrete
 JOURNAUX = {"bot": lambda: bot.FICHIER_CONSOLE, "tours": lambda: tours.FICHIER_JOURNAL,
             "forteresses": lambda: forteresses.FICHIER_JOURNAL}
@@ -1433,22 +1433,50 @@ def roue_en_direct():
     s = d.get("serie")
     if s and s.get("etat") == "en_cours" and not marche:                 # bot ferme d'un coup
         d["serie"] = dict(s, etat="arrete", raison="Le bot s'est arrêté.")
+    o = d.get("ouverture")
+    if o and o.get("etat") == "en_cours" and not marche:
+        d["ouverture"] = dict(o, etat="arrete", raison="Le bot s'est arrêté.")
     h = roue_historique()
-    return dict(d, session=h and {"tours": h["tours"], "gros": h["gros"]}, maintenant=time.time(), marche=marche, en_attente=marche and roue.en_attente())
+    return dict(d, session=h and {"tours": h["tours"], "gros": h["gros"]}, maintenant=time.time(), marche=marche, en_attente=marche and roue.en_attente(), boites_en_attente=marche and roue.boites_en_attente())
+
+
+def _boites_voulues(voulu, stock):
+    """{"21": "3", ...} -> {21: 3} : boites de granit a ouvrir, jamais plus que le stock."""
+    if not isinstance(voulu, dict) or any(k not in {str(x) for x in roue.GRANIT} for k in voulu):
+        raise ErreurSaisie(["Boîte inconnue."])
+    if not isinstance(stock, dict):
+        raise ErreurSaisie(["Le jeu n'a pas encore donné le nombre de tes boîtes. Réessaie dans un instant."])
+    erreurs, l = [], {}
+    for k, v in voulu.items():
+        n = _entier(v, "Nombre de boîtes", 0, 100000, erreurs)
+        if n and n > stock.get(k, 0):
+            erreurs.append("Tu n'as que %d boîte%s de ce type." % (stock.get(k, 0), "s" if stock.get(k, 0) > 1 else ""))
+        elif n:
+            l[int(k)] = n
+    if not erreurs and not l:
+        erreurs.append("Choisis au moins une boîte à ouvrir.")
+    if erreurs:
+        raise ErreurSaisie(erreurs)
+    return l
 
 
 def commander_roue(data):
-    """{"action": "tourner", "tours": n, "stop_gros": bool} ou {"action": "arreter"}."""
+    """{"action": "tourner", "tours": n, "stop_gros": bool}, {"action": "ouvrir", "boites": {"21": n, ...}} ou {"action": "arreter"}."""
     d = roue_en_direct()
     if data.get("action") == "arreter":
         roue.demander_arret()
         return dict(d, ok=True)
-    if data.get("action") != "tourner":
+    if data.get("action") not in ("tourner", "ouvrir"):
         raise ErreurSaisie(["Action inconnue."])
     if not d["marche"]:
-        raise ErreurSaisie(["Lance d'abord le bot : la roue ne tourne que quand il est en marche."])
+        raise ErreurSaisie(["Lance d'abord le bot : la roue et les boîtes ne marchent que quand il est lancé."])
     if d["en_attente"] or (d.get("serie") or {}).get("etat") == "en_cours":
         raise ErreurSaisie(["La roue tourne déjà."])
+    if d["boites_en_attente"] or (d.get("ouverture") or {}).get("etat") == "en_cours":
+        raise ErreurSaisie(["Le bot ouvre déjà des boîtes."])
+    if data["action"] == "ouvrir":
+        roue.demander_boites(_boites_voulues(data.get("boites"), d.get("boites")))
+        return dict(roue_en_direct(), ok=True)
     if d.get("evenement") is False:
         raise ErreurSaisie(["La roue des richesses n'est pas là en ce moment."])
     erreurs = []

@@ -667,6 +667,9 @@ Roue des richesses inimaginables (événement 89). Ce n'est pas un module à coc
   `src/roue.json` ; soldats et reliques : parts égales).
 - « Toute la session », « Dernière série », « Tour par tour » : `captures/roue_historique.jsonl` garde chaque tour depuis l'arrivée de la roue, y compris
   ceux faits à la main dans le Chrome du bot. Il repart de zéro quand la roue revient.
+- Boîtes de granit (02/01) : le joueur choisit combien en ouvrir de chaque rareté et clique. Toutes celles d'un type : un seul message (`ALL`) ; sinon une
+  par une. Toujours la clé commune, gratuite ; les autres clés sont gardées. Les tickets gagnés vont dans le stock. `captures/roue_boites.json` : la demande.
+  Marche aussi quand la roue n'est pas là. La fenêtre des lots du jeu ne s'ouvre pas dans le Chrome du bot (`REPONSE_CACHEE`).
 - Jamais de rubis. Pas de réponse du jeu ou connexion coupée : la série s'arrête et n'est jamais reprise toute seule.
 - Pluie de rubis (01/01) : quand la roue donne des rubis, la page Roue joue une animation 3D avec le total gagné (`pluieRubis` dans
   `interface.html`, WebGL, rien à installer). Une fois par gain et par navigateur (`gge-rubis`) ; page fermée au moment du gain : elle joue à

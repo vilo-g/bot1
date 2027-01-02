@@ -604,6 +604,9 @@ body.sans-defilement{overflow:hidden}
 .ru-gain span{display:inline-block;margin-top:4px;font:700 clamp(16px,2.8vh,26px)/1.2 Georgia,serif;letter-spacing:.3em;text-indent:.3em;text-transform:uppercase;color:var(--ru-rose);text-shadow:0 0 14px var(--ru-halo)}
 @media (prefers-reduced-motion:reduce){.ru-fond{--ru-voile:1}}
 .modal-roue h3{font-size:14px;margin:16px 0 8px;color:var(--doux)}.modal-roue .tete-modal h2{display:flex;align-items:center;gap:11px}.modal-roue .tete-modal img{width:38px;height:38px;object-fit:contain}.ro-lot .pc{margin-left:auto;font-weight:700;font-size:14px;white-space:nowrap;font-variant-numeric:tabular-nums}
+#ro-boites{margin-top:18px}.bg-liste{--bg-1:#8d99a8;--bg-2:#3f8fd6;--bg-3:#a45ed6;--bg-4:#e39a2b;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:14px 0 16px}#bg-aide{margin:12px 0 0}@media(max-width:1150px){.bg-liste{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:600px){.bg-liste{grid-template-columns:1fr}}
+.bg-boite{--bg:var(--bg-1);display:grid;grid-template-columns:72px minmax(0,1fr);gap:4px 14px;align-items:center;padding:13px 15px;border:1px solid var(--line);border-top:4px solid var(--bg);border-radius:calc(10px*var(--rk));background:var(--panel2)}.bg-boite.r2{--bg:var(--bg-2)}.bg-boite.r3{--bg:var(--bg-3)}.bg-boite.r4{--bg:var(--bg-4)}
+.bg-boite>img{width:72px;height:auto}.bg-boite.vide>img{filter:grayscale(1);opacity:.5}.bg-boite b{display:block;font-size:15px}.bg-boite small{display:block;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}.bg-nb{grid-column:1/-1;display:flex;gap:8px;margin-top:8px}.bg-nb input{flex:1;min-width:0;width:100%}
 @media(max-width:820px){.ro-tete{grid-template-columns:1fr}.ro-tete .ro-gauche{order:2}}
 @media(prefers-reduced-motion:reduce){.ro-disque{transition:none}}
 @media(max-width:480px){.ro-tours li{grid-template-columns:40px 30px minmax(0,1fr)}.ro-tours li small:last-child{display:none}}
@@ -1296,7 +1299,7 @@ function choixCotes(valeur, choisir){
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
 const nomCheval = c => (CHEVAL.find(x => x[0] === c) || ["", "?"])[1].toLowerCase();
-const VERSION = "2027-01-02-partage";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2027-01-02-boites";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
 const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null, berimond:null, iles:null, daimyo:null};      // formulaires en cours
 const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false, berimond:false, iles:false, daimyo:false};
@@ -4053,11 +4056,12 @@ async function lireRoue(){
   }catch(e){}
   roue.occupe = false;
 }
-async function commanderRoue(corps){
-  const b = $("#ro-lancer"); b.disabled = $("#ro-stop").disabled = true;
-  try{ roue.d = await api("/api/roue", corps); $("#ro-msg").replaceChildren(); }
-  catch(e){ $("#ro-msg").replaceChildren(el("div",{class:"ro-note err", role:"alert"}, ((e || {}).erreurs || ["Ça n'a pas marché. Réessaie dans un instant."]).join(" "))); }
+async function commanderRoue(corps, ou = "#ro-msg"){
+  let bon = true; $("#ro-lancer").disabled = $("#ro-stop").disabled = $("#bg-ouvrir").disabled = $("#bg-stop").disabled = true;
+  try{ roue.d = await api("/api/roue", corps); $("#ro-msg").replaceChildren(); $("#bg-msg").replaceChildren(); }
+  catch(e){ bon = false; $(ou).replaceChildren(el("div",{class:"ro-note err", role:"alert"}, ((e || {}).erreurs || ["Ça n'a pas marché. Réessaie dans un instant."]).join(" "))); }
   roue.cle = ""; dessinerRoue();
+  return bon;
 }
 function construireRoue(){
   roue.pret = true;
@@ -4071,15 +4075,49 @@ function construireRoue(){
         el("button",{type:"button", class:"bouton principal", id:"ro-lancer", onclick:() => commanderRoue({action:"tourner", tours:nombre.value, stop_gros:$("#ro-gros").checked})}, "Tourner"),
         el("button",{type:"button", class:"bouton danger", id:"ro-stop", onclick:() => commanderRoue({action:"arreter"})}, "Arrêter la roue")),
       el("div",{id:"ro-msg"}), el("p",{class:"aide", id:"ro-aide"}), el("div",{id:"ro-serie", "aria-live":"polite"}), el("div",{id:"ro-gros-lots"}))),
-    el("div",{id:"ro-gains"}));
+    boitesGranit(), el("div",{id:"ro-gains"}));
+}
+/* boîtes de granit (02/01) : le joueur choisit combien en ouvrir de chaque rareté, toujours avec la clé commune (gratuite) */
+const GRANIT = [[21, "Commune", 1], [22, "Rare", 2], [23, "Épique", 3], [24, "Légendaire", 4]];
+const nbGranit = id => Math.max(0, Math.floor(+$("#bg-" + id).value) || 0);
+function boitesGranit(){
+  return el("div",{class:"carte", id:"ro-boites"}, el("div",{class:"tete"}, el("h2",{}, "Boîtes de granit"), el("span",{id:"bg-total"})),
+    el("div",{class:"bg-liste"}, GRANIT.map(([id, nom, lots], i) => el("div",{class:"bg-boite r" + (i + 1), id:"bg-boite-" + id}, el("img",{src:"images/roue/boite.webp", alt:""}),
+      el("div",{}, el("b",{}, nom), el("small",{id:"bg-stock-" + id}, "?"), el("small",{}, pl(lots, "lot") + " par boîte")),
+      el("div",{class:"bg-nb"}, el("input",{type:"number", id:"bg-" + id, min:"0", value:"0", inputmode:"numeric", "aria-label":"Boîtes à ouvrir, " + nom.toLowerCase(), oninput:() => texteBoites()}),
+        el("button",{type:"button", class:"bouton petit", "aria-label":"Toutes, " + nom.toLowerCase(), onclick:() => { $("#bg-" + id).value = ((roue.d || {}).boites || {})[id] || 0; texteBoites(); }}, "Toutes"))))),
+    el("button",{type:"button", class:"bouton principal", id:"bg-ouvrir", onclick:ouvrirBoites}, "Ouvrir"),
+    el("button",{type:"button", class:"bouton danger", id:"bg-stop", onclick:() => commanderRoue({action:"arreter"}, "#bg-msg")}, "Arrêter"),
+    el("div",{id:"bg-msg"}), el("p",{class:"aide", id:"bg-aide"}), el("div",{id:"bg-resultat", "aria-live":"polite"}));
+}
+async function ouvrirBoites(){
+  if(await commanderRoue({action:"ouvrir", boites:Object.fromEntries(GRANIT.map(([id]) => [id, nbGranit(id)]))}, "#bg-msg")){ GRANIT.forEach(([id]) => { $("#bg-" + id).value = 0; }); texteBoites(); }
+}
+function ouvreBoites(){ const d = roue.d || {}; return !!d.marche && (d.boites_en_attente || (d.ouverture || {}).etat === "en_cours"); }
+function texteBoites(){
+  const d = roue.d || {}, b = d.boites, ouvre = ouvreBoites(), occupe = ouvre || !!tourneRoue(), n = GRANIT.reduce((s, [id]) => s + nbGranit(id), 0);
+  const trop = b && GRANIT.some(([id]) => nbGranit(id) > (b[id] || 0));
+  GRANIT.forEach(([id]) => { const k = b ? b[id] || 0 : null; $("#bg-stock-" + id).textContent = k === null ? "nombre inconnu" : fmtN(k) + " en stock"; $("#bg-boite-" + id).classList.toggle("vide", k === 0); });
+  document.querySelectorAll(".bg-nb input, .bg-nb button").forEach(x => { x.disabled = occupe || !d.marche || !b; });
+  $("#bg-total").textContent = b ? pl(GRANIT.reduce((s, [id]) => s + (b[id] || 0), 0), "boîte") : "";
+  $("#bg-ouvrir").textContent = n ? "Ouvrir " + pl(n, "boîte") : "Ouvrir"; $("#bg-ouvrir").hidden = ouvre; $("#bg-ouvrir").disabled = occupe || !d.marche || !b || !n || trop;
+  $("#bg-stop").hidden = !ouvre; $("#bg-stop").disabled = false;
+  $("#bg-aide").textContent = ouvre ? "Les autres modules attendent. La défense et le Khan continuent." : !d.marche ? "Lance d'abord le bot depuis le tableau de bord." : !b ? "Le bot regarde tes boîtes dès son premier moment calme."
+    : occupe ? "La roue tourne : tu pourras ouvrir tes boîtes juste après." : trop ? "Tu n'as pas autant de boîtes." : "Toujours avec la clé commune, gratuite : tes autres clés sont gardées. Les tickets gagnés s'ajoutent à ton stock.";
+  const o = d.ouverture, somme = x => Object.values(x).reduce((s, v) => s + v, 0);
+  $("#bg-resultat").replaceChildren(...(d.boites_en_attente && !(o && o.etat === "en_cours") ? [el("div",{class:"ro-note"}, "Le bot finit ce qu'il fait. Il ouvre tes boîtes juste après.")] : o ? [
+    el("div",{class:"ro-serie"}, el("div",{class:"tete", style:"margin-top:18px"}, el("b",{}, o.etat === "en_cours" ? "Ouverture" : "Dernière ouverture"), el("b",{}, fmtN(somme(o.faites)) + " / " + pl(somme(o.demandes), "boîte"))),
+      el("div",{class:"kd-barre"}, el("i",{style:"width:" + Math.min(100, somme(o.faites) / somme(o.demandes) * 100) + "%"})),
+      o.raison ? el("div",{class:"ro-note" + (o.etat === "erreur" ? " err" : "")}, o.raison) : null,
+      o.gagnes.length ? el("div",{class:"ro-lots", style:"margin-top:14px"}, [...o.gagnes].sort((x, y) => y.fois - x.fois).map(lotRoue)) : null)] : []));
 }
 function texteRoue(){
   const d = roue.d || {}, n = Math.floor(+$("#ro-tours").value) || 0, tourne = tourneRoue(), absente = d.evenement === false;
   $("#ro-lancer").textContent = n > 0 ? "Tourner " + fmtN(n) + " fois" : "Tourner";
   $("#ro-lancer").hidden = tourne; $("#ro-stop").hidden = !tourne; $("#ro-stop").disabled = false;
-  $("#ro-lancer").disabled = !d.marche || absente || n < 1 || d.tickets === 0;
+  $("#ro-lancer").disabled = !d.marche || absente || n < 1 || d.tickets === 0 || ouvreBoites();
   document.querySelectorAll("#ro-form input, .ro-choix button").forEach(x => x.disabled = !!tourne);
-  const s = Math.round(n * 2.400);
+  const s = Math.round(n * .8);
   $("#ro-aide").textContent = tourne ? "Les autres modules attendent. La défense et le Khan continuent."
     : !d.marche ? "Lance d'abord le bot depuis le tableau de bord."
     : absente ? "La roue des richesses n'est pas là en ce moment."
@@ -4127,7 +4165,7 @@ function dessinerRoue(){
   $("#ro-gros-lots").replaceChildren(...(d.evenement && (d.gros || []).length ? [el("div",{class:"ro-serie"}, el("h3",{}, "Gros lots en jeu"), el("div",{class:"ro-lots"}, d.gros.map(lotRoue)), el("p",{class:"aide"}, "Si le prochain tour tombe sur la couronne, c'est l'un de ces trois."))] : []));
   const gains = gainsRoue(d); $("#ro-gains").replaceChildren(...(gains ? [gains] : []));
   placerRoue(d);
-  texteRoue();
+  texteRoue(); texteBoites();
 }
 /* ------------------------------------------------------------------ pluie de rubis (01/01) : quand la roue en donne. Dessin en 3D (WebGL) par-dessus la page ;
    sans 3D, ou si le système demande moins d'animations, seul le nombre s'affiche. Un clic ou Échap la ferme. */

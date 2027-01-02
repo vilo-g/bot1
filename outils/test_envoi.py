@@ -43,8 +43,9 @@ ZONE_PAR_DEFAUT = "EmpireEx_3"             # utilisee seulement si la zone ne pe
 PAUSE_ENTRE_GAA = 0.4                  # secondes entre deux demandes de carte
 # 23/12 : messages gardes des la connexion (Jeu.noter_compte) : gbd = tout le compte (stock complet, niveaux debloques), puis
 # sce (monnaies, composants, passe-temps), gcu (pieces, rubis), gpc (unites debloquees par chateau), sie (abonnement)
+# gls (02/01 : boites mysterieuses du compte, envoye par le jeu a chaque changement)
 # esl (24/12 : places libres pour l'equipement et les gemmes, envoye par le jeu a chaque butin)
-MESSAGES_COMPTE = ("gbd", "gdr", "sce", "gcu", "gpc", "sie", "esl")
+MESSAGES_COMPTE = ("gbd", "gdr", "sce", "gcu", "gpc", "sie", "esl", "gls")
 RE_MSG = re.compile(r"^%xt%([^%]+)%(-?\d+)%(-?\d+)(?:%(.*))?%$", re.S)   # sans donnees : "%xt%kgt%1%114%" (refus)
 RE_ENVOI = re.compile(r"^%xt%([^%]{1,40})%([a-z_]{2,12})%")               # debut d'un message envoye par le jeu : zone, commande
 
@@ -575,7 +576,8 @@ function(motif) {
 # 04/12 : demandes du BOT dont la reponse est cachee au jeu (le bot la lit quand meme) : sinon le jeu ouvre une fenetre
 # d'attaque a chaque attaque du bot (adi tours, abi forteresses, aci Berimond) et sa vue saute au chateau ouvert par le bot
 # (jca : par son numero ; jaa : par ses coordonnees, camp de Berimond ; reponse jaa dans les deux cas)
-REPONSE_CACHEE = {"adi": "adi", "abi": "abi", "aci": "aci", "jca": "jaa", "jaa": "jaa"}
+REPONSE_CACHEE = {"adi": "adi", "abi": "abi", "aci": "aci", "jca": "jaa", "jaa": "jaa",
+                  "ole": "ole"}                            # 02/01 : boites ouvertes par le bot : le jeu montrerait sa fenetre des lots
 # Demandes du bot qui changent la place du compte pour le serveur -> ce que la page en retient (__ggeOu : voir JS_TROUVER). 26/12 : lire la
 # carte aussi : le compte n'est plus dans aucun chateau.
 CHANGE_DE_PLACE = {"jca": "globalThis.__ggeJcaBot=Date.now();globalThis.__ggeOu='bot';",
@@ -632,6 +634,7 @@ class Jeu:
         self.compte_lu = False       # stock COMPLET recu a la connexion (gbd) : une monnaie absente vaut alors 0
         self.debloques = {}          # {chateau: set(unites debloquees)}
         self.abonnements = None      # {type d'abonnement: heure de fin} ; None = pas donne par le jeu
+        self.boites = None           # 02/01 : {numero de boite mysterieuse: nombre} ; None = pas donne par le jeu
         self.places = None           # {"equipement": (libres, total), "gemmes": (libres, total)} ; None = pas donne par le jeu
         self.dernier_message = time.time()   # 26/12 : heure du dernier message du jeu (connexion ouverte mais jeu muet : voir src/bot.py)
         self._trames_lues = 0
@@ -665,6 +668,9 @@ class Jeu:
         for cle in ("C1", "C2"):
             if isinstance(g, dict) and nombre(g.get(cle)):
                 self.monnaies[cle] = int(g[cle])
+        g = d if cmd == "gls" else d.get("gls") if cmd == "gbd" else None
+        if isinstance(g, dict) and isinstance(g.get("ALL"), list):
+            self.boites = {b["ID"]: b["AMT"] for b in g["ALL"] if isinstance(b, dict) and isinstance(b.get("ID"), int) and isinstance(b.get("AMT"), int)}
         self.places = lire_places(d if cmd == "esl" else d.get("esl")) or self.places
         g = d if cmd == "gpc" else d.get("gpc") if cmd == "gbd" else None
         for a in (g.get("A") if isinstance(g, dict) else None) or []:

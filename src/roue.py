@@ -7,6 +7,9 @@ Messages du jeu (capture du 31/12/2026) :
   lws {"LWET": 1} : un tour (1 ticket) -> sce [["SLWT", tickets]], puis lws {"R": [lot], "WC": case (0 = gros lot, 1 engins, 2 ticket, 3 objet,
       4 soldats), "CWC", "WCP", "JSID"}. Le choix entre 3 cartes montre par le jeu ne change rien : le lot est deja dans R.
       Tickets gagnes : un 2e sce, avant la reponse.
+  gls {} -> {"ALL": [{"ID": boite, "AMT": nombre}], "KEY": ...} : les boites mysterieuses du compte (aussi dans gbd, et apres chaque changement).
+  ole {"LID": boite, "CID": 5000 (cle commune : gratuite), "ALL": 1 = toutes celles de ce type, 0 = une seule} -> {"LTRR": [[lot], ...],
+      "KTR": [{"ID": cle gagnee, "AMT": nombre}]}, puis gls. Les autres cles se depensent : le bot ne s'en sert jamais.
 Jamais de rubis : ni lwj (gros lot garanti) ni lwc (niveau suivant), qui en coutent.
 
 L'interface ecrit la demande (FICHIER_DEMANDE) ; les modules finissent leur action et laissent la place (partage.urgences), seuls la defense et le
@@ -31,6 +34,7 @@ T = tours.T
 FICHIER = os.path.join(tours.DOSSIER_CAPTURES, "roue.json")
 FICHIER_DEMANDE = os.path.join(tours.DOSSIER_CAPTURES, "roue_demande.json")
 FICHIER_STOP = os.path.join(tours.DOSSIER_CAPTURES, "roue_stop")
+FICHIER_BOITES = os.path.join(tours.DOSSIER_CAPTURES, "roue_boites.json")      # 02/01 : boites de granit a ouvrir
 FICHIER_PAGE = os.path.join(tours.DOSSIER_CAPTURES, "page_roue.txt")
 FICHIER_HISTORIQUE = os.path.join(tours.DOSSIER_CAPTURES, "roue_historique.jsonl")
 FICHIER_LOTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "roue.json")
@@ -39,6 +43,9 @@ FICHIER_UNITES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "unite
 EVENEMENT, TICKET, CLE = 89, "SLWT", "ROUE"
 PRIORITE = -6               # apres la defense (-10), avant tous les autres : ils finissent leur action et laissent la place
 PASSENT = ("defense", "khan")
+GRANIT = (21, 22, 23, 24)   # boites de granit : commune, rare, epique, legendaire (1, 2, 3 et 4 lots par boite)
+CLE_COMMUNE = 5000
+CLES = {5000: "CMBK", 5001: "RMBK", 5002: "EMBK", 5003: "LMBK"}
 TOURS_MAX = 10000           # par demande
 PAUSE = 0.5                 # s entre deux tours (02/01 : 2 s avant ; le jeu ne prend qu'un ticket par message)
 PAUSE_REFUS = 2.0           # s apres un tour refuse
@@ -49,6 +56,7 @@ PAGE_OUVERTE = 20
 CALME = 2.0
 DERNIERS = 12               # derniers lots gardes pour la page
 SANS_REPONSE = "Le jeu n'a pas répondu au dernier tour. Il a peut-être compté quand même."
+SANS_REPONSE_BOITES = "Le jeu n'a pas répondu à la dernière ouverture. Elle a peut-être compté quand même."
 MEME_ROUE = 6 * 3600        # s : deux fins aussi proches, c'est la meme venue de la roue
 LIGNES_MAX = 1000           # tours montres un par un dans la page (les totaux comptent tout)
 
@@ -244,6 +252,16 @@ def demander(n, stop_gros):
     _ecrire(FICHIER_DEMANDE, json.dumps({"tours": n, "stop_gros": stop_gros, "t": time.time()}))
 
 
+def demander_boites(boites):
+    """{numero de boite: nombre}."""
+    _effacer(FICHIER_STOP)
+    _ecrire(FICHIER_BOITES, json.dumps({"boites": {str(k): n for k, n in boites.items()}, "t": time.time()}))
+
+
+def boites_en_attente():
+    return os.path.exists(FICHIER_BOITES)
+
+
 def demander_arret():
     with open(FICHIER_STOP, "w", encoding="ascii") as f:
         f.write("stop\n")
@@ -258,14 +276,19 @@ class Roue:
 
     def __init__(self, compte, sortie=print, horloge=time.time):
         self.compte, self.sortie, self.horloge = compte or "", sortie, horloge
+        self.ouverture = None                                    # boites de granit : derniere demande
         self.jeu, self.serie, self.passe = None, None, None      # passe : module qui travaille en ce moment (bot.ordonnancer)
         self.evenement = self.fin = self.niveau = self.faits = self.jeu_de_lots = None
-        self.lu = self.demande = float("-inf")
+        self.lu = self.demande = self.demande_boites = float("-inf")
         self.refus, self.dernier = 0, None
         self.attendu = False                                     # tour envoye par le bot, reponse pas encore lue
-        for f in (FICHIER_DEMANDE, FICHIER_STOP):                # une demande d'avant le lancement ne part jamais toute seule
+        for f in (FICHIER_DEMANDE, FICHIER_BOITES, FICHIER_STOP):                # une demande d'avant le lancement ne part jamais toute seule
             _effacer(f)
         d = lire()
+        if d.get("compte") == self.compte and isinstance(d.get("ouverture"), dict):
+            self.ouverture = d["ouverture"]
+            if self._ouvre():
+                self._finir_boites("arrete", "Le bot s'est arrêté.")
         if d.get("compte") == self.compte and isinstance(d.get("serie"), dict):
             self.serie = d["serie"]
             if not os.path.exists(FICHIER_HISTORIQUE):
@@ -277,6 +300,8 @@ class Roue:
         self.jeu, self.passe = jeu, None
         if self._en_cours():
             self._finir("arrete", "La connexion au jeu a été coupée.")
+        if self._ouvre():
+            self._finir_boites("arrete", "La connexion au jeu a été coupée.")
         if isinstance(getattr(jeu, "ecouteurs", None), list):
             jeu.ecouteurs.append(self.ecouter)
         self.sauver()
@@ -335,8 +360,8 @@ class Roue:
         return bool(self.serie) and self.serie.get("etat") == "en_cours"
 
     def active(self):
-        """Une serie est demandee ou en cours : les autres modules laissent la place."""
-        return self._en_cours() or en_attente()
+        """Une serie ou des boites, demandees ou en cours : les autres modules laissent la place."""
+        return self._en_cours() or en_attente() or self._ouvre() or boites_en_attente()
 
     def urgence(self):
         """Pour partage.urgences : jamais pendant un passage de la defense ou du Khan."""
@@ -377,14 +402,19 @@ class Roue:
         return PAUSE_REFUS if self.refus else PAUSE
 
     async def passer(self):
-        """Un pas de la serie : la demande, puis un tour par appel."""
+        """Un pas de la serie : la demande, puis un tour par appel. Ensuite les boites, pareil."""
         try:
-            await self._pas()
+            if self._en_cours() or en_attente():
+                await self._pas()
+            else:
+                await self._pas_boites()
         except T.ConnexionChromePerdue:
             raise
         except (asyncio.TimeoutError, T.ErreurCDP):
             if self._en_cours():
                 self._finir("erreur", SANS_REPONSE)
+            if self._ouvre():
+                self._finir_boites("erreur", SANS_REPONSE_BOITES)
         self.sauver()
 
     async def _pas(self):
@@ -442,8 +472,88 @@ class Roue:
                 self.sortie("[ROUE] GROS LOT au tour %d : %d x %s." % (s["faits"], x["n"], sans_accents(x["nom"])))
         return gros
 
+    # ---- boites de granit (02/01)
+    def boites(self):
+        """{numero: nombre} pour les 4 boites de granit, ou None : pas encore donne par le jeu."""
+        b = getattr(self.jeu, "boites", None)
+        return None if b is None else {k: b.get(k, 0) for k in GRANIT}
+
+    def _ouvre(self):
+        return bool(self.ouverture) and self.ouverture.get("etat") == "en_cours"
+
+    async def _lire_boites(self):
+        self.demande_boites = self.horloge()
+        await self.jeu.vider()
+        await self.jeu.envoyer("gls", {})
+        return await self.jeu.attendre("gls", DELAI)
+
+    def _finir_boites(self, etat, raison):
+        o = self.ouverture
+        o.update(etat=etat, raison=raison, fin=round(self.horloge()))
+        self.sortie("[ROUE] boites de granit : %d ouverte(s) sur %d." % (sum(o["faites"].values()), sum(o["demandes"].values())))
+
+    async def _commencer_boites(self):
+        d = _lire_json(FICHIER_BOITES).get("boites")
+        voulu = {str(k): d[str(k)] for k in GRANIT if (entier(d.get(str(k))) or 0) > 0} if isinstance(d, dict) else {}
+        if not voulu:
+            return _effacer(FICHIER_BOITES)
+        self.refus = 0
+        self.ouverture = {"etat": "en_cours", "raison": None, "demandes": voulu, "faites": {k: 0 for k in voulu}, "debut": round(self.horloge()), "fin": None, "gagnes": []}
+        self.sauver()
+        _effacer(FICHIER_BOITES)
+        self.sortie("[ROUE] %d boite(s) de granit a ouvrir." % sum(voulu.values()))
+        if await self._lire_boites() is None or self.boites() is None:
+            self._finir_boites("erreur", "Le jeu n'a pas donné le nombre de tes boîtes. Réessaie dans un instant.")
+
+    async def _pas_boites(self):
+        """Un type de boites d'un coup si le joueur les veut toutes, sinon une boite par appel."""
+        if boites_en_attente() and not self._ouvre():
+            await self._commencer_boites()
+        if not self._ouvre():
+            return
+        o = self.ouverture
+        if os.path.exists(FICHIER_STOP):
+            _effacer(FICHIER_STOP)
+            return self._finir_boites("arrete", "Arrêtée à ta demande.")
+        stock = self.boites()
+        suite = next((k for k in GRANIT if o["faites"].get(str(k), 0) < o["demandes"].get(str(k), 0) and stock[k] > 0), None)
+        if suite is None:
+            manque = sum(o["faites"].values()) < sum(o["demandes"].values())
+            return self._finir_boites("fini", "Tu n'as plus assez de boîtes pour ouvrir tout ce que tu avais demandé." if manque else None)
+        reste = o["demandes"][str(suite)] - o["faites"][str(suite)]
+        toutes = reste >= stock[suite]
+        await self.jeu.vider()
+        avant = self.jeu.boites
+        await self.jeu.envoyer("ole", {"LID": suite, "CID": CLE_COMMUNE, "ALL": 1 if toutes else 0})
+        rep = await self.jeu.attendre("ole", DELAI)
+        if rep is None:
+            return self._finir_boites("erreur", SANS_REPONSE_BOITES)
+        d = T.json_ou_none(rep[2]) if rep[1] == 0 else None
+        if not isinstance(d, dict) or d.get("LID") != suite:
+            self.refus += 1
+            self.sortie("[ROUE] ouverture refusee par le jeu (code %s)." % rep[1])
+            if self.refus >= REFUS_MAX:
+                self._finir_boites("erreur", "Le jeu refuse d'ouvrir cette boîte (code %s)." % rep[1])
+            return
+        self.refus = 0
+        n = stock[suite] if toutes else 1
+        o["faites"][str(suite)] += n
+        if self.jeu.boites is avant:                             # le nouveau compte (gls) arrive juste apres la reponse
+            self.jeu.boites = {**avant, suite: stock[suite] - n}
+        for lot in d.get("LTRR") or []:
+            for x in filter(None, map(lire_lot, lot if isinstance(lot, list) else [])):
+                cumuler(o["gagnes"], x, False)
+        for c in d.get("KTR") or []:
+            if isinstance(c, dict) and c.get("ID") in CLES:
+                cumuler(o["gagnes"], nommer(CLES[c["ID"]], None, entier(c.get("AMT")) or 1), False)
+        if all(o["faites"][k] >= o["demandes"][k] for k in o["demandes"]):
+            self._finir_boites("fini", None)
+
     def fermer(self):
         """Le bot s'arrete."""
+        if self._ouvre():
+            self._finir_boites("arrete", "Le bot s'est arrêté.")
+        _effacer(FICHIER_BOITES)
         if self._en_cours():
             self._finir("arrete", "Le bot s'est arrêté.")
         _effacer(FICHIER_DEMANDE)
@@ -453,7 +563,9 @@ class Roue:
     async def calme(self, calme):
         """Aucun module n'a rien a faire : la roue est-elle la ? Seulement si sa page est ouverte."""
         t = self.horloge()
-        if calme < CALME or self.jeu is None or t - max(self.demande, self.lu) < FRAIS:
+        roue_a_lire = t - max(self.demande, self.lu) >= FRAIS
+        boites_a_lire = self.boites() is None and t - self.demande_boites >= FRAIS
+        if calme < CALME or self.jeu is None or not (roue_a_lire or boites_a_lire):
             return
         try:
             if abs(t - os.path.getmtime(FICHIER_PAGE)) > PAGE_OUVERTE:
@@ -461,7 +573,10 @@ class Roue:
         except OSError:
             return
         try:
-            await self._lire_evenement()
+            if boites_a_lire:
+                await self._lire_boites()
+            if roue_a_lire:
+                await self._lire_evenement()
         except T.ConnexionChromePerdue:
             raise
         except (T.ErreurCDP, asyncio.TimeoutError):
@@ -473,7 +588,8 @@ class Roue:
         if self.evenement and self.fin and self.fin < self.horloge():
             self.evenement = False
         texte = json.dumps({"compte": self.compte, "evenement": self.evenement, "fin": self.fin, "tickets": self.tickets(), "niveau": self.niveau, "tours": self.faits,
-                            "tours_niveau": tours_du_niveau(self.niveau), "gros": gros_lots(self.jeu_de_lots), "serie": self.serie}, ensure_ascii=False)
+                            "tours_niveau": tours_du_niveau(self.niveau), "gros": gros_lots(self.jeu_de_lots), "serie": self.serie,
+                            "boites": self.boites(), "ouverture": self.ouverture}, ensure_ascii=False)
         if texte == self.dernier:
             return
         try:
