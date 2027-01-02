@@ -1,19 +1,15 @@
 {
-  "version": 36,
-  "nom": "1.8",
-  "date": "31/12/2026",
+  "version": 37,
+  "nom": "1.9",
+  "date": "02/01/2027",
   "nouveautes": [
-    "Nouveau module Îles : forts, renforts, château et cargos, avec les commandants réservés.",
-    "Nouvelles pages : Mes châteaux (soldats, ressources, cantos et armées en direct), Roue des richesses et Bilan (aujourd'hui, hier, 7 jours).",
-    "Recrutement : les blessés des hôpitaux sont soignés, et l'atelier de défense est ajouté, avec les engins en bois et en pierre.",
-    "Événements : 0 vague d'engins possible (que des bannières ou des coffres), et les passe-temps sont vérifiés avant chaque attaque.",
-    "Événements : les tours laissent au château les soldats de la prochaine attaque, et le journal dit pourquoi une cour n'est pas pleine.",
-    "Attaques : 18 soldats de plus avec une recherche, et les vagues et les sortes de soldats suivent les limites du jeu.",
-    "Tours : le nombre de vagues se choisit avec les présélections, et le manque d'échelles est dit une fois par heure au plus.",
-    "Commandants réservés pour les événements, le Khan, Berimond, la montée et les îles.",
-    "Défense : rappel des soldats partis en canto au lancement, et portes ouvertes limitées par semaine.",
-    "Connexion : choix du serveur du jeu, et un mode économe qui prend moins de mémoire.",
-    "Vente d'équipement : les nouveaux bonus du jeu sont connus. Regarde tes choix avant de relancer.",
-    "Interface : les erreurs sont écrites sous le champ, et les cartes sont plus transparentes."
+    "Plusieurs comptes en même temps avec un seul dossier : bouton « Ajouter un compte » dans le tableau de bord.",
+    "Nouveau module Daimyo : châteaux attaqués et cantons défendus pendant les samouraïs.",
+    "Événements : le bot peut choisir la difficulté, mode classique compris.",
+    "Roue : les boîtes de granit s'ouvrent depuis la page, avec l'avancement vers la prochaine clé.",
+    "Roue : les tours s'enchaînent plus vite, et une pluie de rubis quand elle en donne.",
+    "Khan : quand il manque des engins de défense, ils sont partagés à égalité.",
+    "Case par case : au moins 32 soldats par attaque, comme le demande le jeu.",
+    "Limite de 3 800 attaques par jour si tu n'as rien choisi."
   ]
 }
