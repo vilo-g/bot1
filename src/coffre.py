@@ -17,7 +17,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import serveurs     # noqa: E402
 
-RACINE = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+RACINE = os.environ.get("GGE_DOSSIER") or os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 FICHIER = os.path.join(RACINE, "captures", "identifiants.json")
 DESCRIPTION = "GGE bot - mot de passe du compte"
 

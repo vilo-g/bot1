@@ -310,7 +310,7 @@ def charger_batiments(fichier=None):
 
 def charger_fetes(fichier=None):
     """09/12 : fetes du jeu (items.json "feasts") -> {type: {"bonus", "duree", "nourriture" (None = rubis), "min", "max"}}."""
-    with open(fichier or os.path.join(tours.DOSSIER_CAPTURES, "items.json"), encoding="utf-8") as f:
+    with open(fichier or tours.FICHIER_ITEMS, encoding="utf-8") as f:
         d = json.load(f)
     res = {}
     for e in d.get("feasts") or []:

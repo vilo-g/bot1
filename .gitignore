@@ -1,6 +1,7 @@
 # Rien de personnel ne doit partir sur GitHub
 config.json
 profil-chrome/
+comptes/
 captures/*
 !captures/items.json
 !captures/LISEZ-MOI.txt

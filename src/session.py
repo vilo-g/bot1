@@ -20,8 +20,8 @@ import threading
 import time
 import urllib.request
 
-RACINE = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-sys.path.insert(0, os.path.join(RACINE, "outils"))
+RACINE = os.environ.get("GGE_DOSSIER") or os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+sys.path.insert(0, os.path.join(os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")), "outils"))
 import test_envoi as T          # noqa: E402
 import connexion_auto as C      # noqa: E402
 import coffre                   # noqa: E402

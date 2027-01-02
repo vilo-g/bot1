@@ -8,7 +8,7 @@ maj.py : MISES A JOUR du bot depuis GitHub (depot public vilo-g/bot1), pour le b
 - Mettre a jour = telecharger le depot (zip), verifier qu'il est complet et plus recent, garder une copie de la version
   actuelle (captures/sauvegardes/), puis remplacer SEULEMENT le programme : src/, outils/, docs/, README.md, version.json et
   les donnees du jeu (captures/items.json). Jamais touches : config.json (reglages, pseudo), captures/ (mot de passe chiffre,
-  journaux, cartes), profil-chrome/ (session du jeu).
+  journaux, cartes), profil-chrome/ (session du jeu), comptes/ (les autres comptes, comptes.py).
 - Dans src/ et outils/, un fichier qui n'existe plus dans la nouvelle version est supprime (il a ete enleve du bot).
 Bibliotheque standard seulement.
 """

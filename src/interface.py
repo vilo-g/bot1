@@ -19,6 +19,7 @@ import json
 import math
 import os
 import re
+import socket
 import subprocess
 import sys
 import threading
@@ -34,6 +35,8 @@ import cases            # noqa: E402
 import combat       # noqa: E402
 import bot          # noqa: E402
 import coffre       # noqa: E402
+import comptes      # noqa: E402
+import copie_reglages  # noqa: E402
 import serveurs     # noqa: E402
 import maj          # noqa: E402
 import achats       # noqa: E402
@@ -65,7 +68,7 @@ NOMS_UNITES = {215: "Vierge à bouclier", 2069: "Guerrier à arc court relique",
                556: "Tireur de la dure écaille", 523: "Archer ailé de verre", 484: "Pisteuse esseulée", 277: "Loup féroce"}     # noms avec accents pour la page
 # 31/12 : les autres soldats, nom du jeu (src/unites.json)
 NOMS_UNITES = {**{w: u[0] for w, u in chateaux_direct.lire_unites().items() if w in tours.IDS_UNITES_TOURS}, 299: "Valkyrie pisteuse de Pâques", **NOMS_UNITES}
-VERSION = "2027-01-02-cles"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
+VERSION = "2027-01-02-comptes"   # doit etre egale a VERSION dans interface.html (la page previent si l'interface n'a pas ete relancee)
 ETAT_PERIME = 30            # secondes : sans nouvelle du bot depuis plus longtemps, on le considere arrete
 JOURNAUX = {"bot": lambda: bot.FICHIER_CONSOLE, "tours": lambda: tours.FICHIER_JOURNAL,
             "forteresses": lambda: forteresses.FICHIER_JOURNAL}
@@ -79,14 +82,17 @@ def etat_maj(forcer=False):
     """Version installee / disponible sur GitHub (verification gardee 10 min, sauf si on la demande)."""
     t = time.time()
     if forcer or _maj_cache["res"] is None or t - _maj_cache["t"] > MAJ_CACHE:
-        _maj_cache["res"], _maj_cache["t"] = maj.verifier(tours.RACINE), t
+        _maj_cache["res"], _maj_cache["t"] = maj.verifier(comptes.PROGRAMME), t
     return dict(_maj_cache["res"], verifie_a=time.strftime("%H:%M", time.localtime(_maj_cache["t"])))
 
 
 def installer_maj():
     e = etat_bot()
+    autres = comptes.autres_en_marche()
+    if autres:                                       # 02/01 : le programme est le meme pour tous les comptes
+        raise ErreurSaisie(["Arrête d'abord le bot de tes autres comptes (%s), puis relance la mise à jour." % ", ".join(autres)])
     try:
-        res = maj.installer(tours.RACINE, bot_en_marche=e.get("etat") not in ("arrete", None))
+        res = maj.installer(comptes.PROGRAMME, bot_en_marche=e.get("etat") not in ("arrete", None))
     except maj.ErreurMaj as ex:
         raise ErreurSaisie([str(ex)])
     _maj_cache["res"] = None
@@ -2034,6 +2040,9 @@ def demarrer_bot(lanceur, popen=subprocess.Popen):
             raise ErreurSaisie(["%s %s : dans %s et dans %s. Enlève-%s d'une des deux pages." % (
                 "Commandants" if len(l) > 1 else "Commandant", ";".join(str(p) for p in l), noms.get(a, a.capitalize()), noms.get(b, b.capitalize()),
                 "les" if len(l) > 1 else "le") for a, b, l in doubles])
+        meme = comptes.deja_lance(serveurs.DEFAUT.id)
+        if meme:
+            raise ErreurSaisie(["Ce pseudo tourne déjà dans « %s » : l'un couperait l'autre. Mets un autre compte du jeu dans la page Compte." % meme])
         try:
             os.remove(bot.FICHIER_ARRET)
         except OSError:
@@ -2051,6 +2060,33 @@ def arreter_bot():
     with open(bot.FICHIER_ARRET, "w", encoding="utf-8") as f:
         f.write(time.strftime("%Y-%m-%d %H:%M:%S"))
     return {"ok": True}
+
+
+def commander_comptes(action, data):
+    """02/01 : carte « Tes comptes » (comptes.py)."""
+    if not comptes.ACTIF:
+        raise ErreurSaisie(["Action inconnue."])
+    n = data.get("numero")
+    if action != "ajouter" and (isinstance(n, bool) or not isinstance(n, int)):
+        raise ErreurSaisie(["Compte inconnu."])
+    try:
+        if action == "ouvrir":
+            return {"ok": True, "port": comptes.ouvrir(n, VERSION)}
+        if action == "retirer":
+            comptes.retirer(n)
+            return {"ok": True, "comptes": comptes.pour_interface()}
+        if action == "ajouter":
+            source, config, notes = data.get("copier"), None, []
+            if source is not None:
+                if isinstance(source, bool) or source not in comptes.numeros():
+                    raise ErreurSaisie(["Compte à copier inconnu."])
+                config, faits, _, notes = copie_reglages.copier(comptes.reglages(source), {}, copie_reglages.MODULES, sys.modules[__name__], compte_neuf=True)
+                if not faits:
+                    raise ErreurSaisie(["Rien à copier : « %s » n'a pas encore de réglages." % comptes.nom(source)])
+            return {"ok": True, "numero": comptes.ajouter(config), "remarques": notes, "comptes": comptes.pour_interface()}
+    except comptes.ErreurCompte as e:
+        raise ErreurSaisie([str(e)])
+    raise ErreurSaisie(["Action inconnue."])
 
 
 def tout_etat():
@@ -2112,7 +2148,7 @@ def tout_etat():
                         "image": "images/engins/%d.png" % w if os.path.exists(os.path.join(DOSSIER_IMAGES, "engins", "%d.png" % w)) else None}
                        for w in achats.ENGINS],
             "seuil_min": achats.SEUIL_MIN, "pieces_max": achats.PIECES_MAX, "part_budget": achats.PART_BUDGET,
-            "pseudo": tout.get("pseudo"), "bot": etat_bot(), "sessions": sessions.pour_interface(etat_perime=ETAT_PERIME),
+            "pseudo": tout.get("pseudo"), "comptes": comptes.pour_interface(), "bot": etat_bot(), "sessions": sessions.pour_interface(etat_perime=ETAT_PERIME),
             "bilan": bilan.resume(os.path.join(tours.DOSSIER_CAPTURES, bilan.NOM), str(tout.get("pseudo") or "")),
             "modules": [{"nom": m.LANCEUR_NOM, "priorite": getattr(m, "LANCEUR_PRIORITE", bot.PRIORITE_DEFAUT),
                          "incompatibles": list(getattr(m, "LANCEUR_INCOMPATIBLES", ()))} for m in bot.a_choisir()],
@@ -2220,6 +2256,8 @@ class Gestionnaire(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(corps)))
             self.end_headers()
             return self.wfile.write(corps)
+        if u.path == "/api/qui":
+            return self._json(200, comptes.moi(VERSION))
         if u.path == "/api/etat":
             return self._json(200, tout_etat())
         if u.path == "/api/chateaux":
@@ -2289,6 +2327,12 @@ class Gestionnaire(BaseHTTPRequestHandler):
                 if not isinstance(data.get("id"), str) or not sessions.supprimer(data["id"]):
                     raise ErreurSaisie(["Session introuvable."])
                 return self._json(200, {"ok": True, "sessions": sessions.pour_interface(etat_perime=ETAT_PERIME)})
+            if chemin == "/api/comptes/quitter" and comptes.ACTIF and comptes.NUMERO != 1:
+                self._json(200, {"ok": True})
+                threading.Thread(target=self.server.shutdown, daemon=True).start()
+                return None
+            if chemin.startswith("/api/comptes/"):
+                return self._json(200, commander_comptes(chemin.rsplit("/", 1)[1], data))
             if chemin == "/api/maj/installer":
                 return self._json(200, installer_maj())
             self._json(404, {"erreurs": ["Action inconnue."]})
@@ -2298,10 +2342,42 @@ class Gestionnaire(BaseHTTPRequestHandler):
             self._json(400, {"erreurs": [tours.texte_ecriture_refusee(e) or str(e)]})
 
 
+class Serveur(ThreadingHTTPServer):
+    """02/01 : sous Windows, deux programmes pouvaient ouvrir la meme page sans erreur : on tombait sur l'un ou sur l'autre."""
+    allow_reuse_address = os.name != "nt"
+
+    def server_bind(self):
+        if os.name == "nt":
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
+def deja_ouverte(port):
+    """Texte a afficher si la page est deja prise, sinon None."""
+    q = comptes.qui(port)
+    if q is None:
+        return None
+    if comptes.est_la(q, comptes.NUMERO) and q.get("version") == VERSION:
+        return "L'interface est deja ouverte : je remontre sa page. Tu peux fermer cette fenetre."
+    if comptes.est_la(q, comptes.NUMERO):
+        return "L'interface est deja ouverte avec l'ancienne version : ferme l'autre fenetre noire, puis relance."
+    return ("Le bot est deja ouvert depuis un autre dossier (ou un autre programme utilise le port %d).\nPour plusieurs comptes, un seul dossier "
+            "suffit : bouton \"Ajouter un compte\" dans le tableau de bord. Sinon, ferme l'autre fenetre noire, puis relance." % port)
+
+
 def lancer_serveur(port=PORT, ouvrir=True):
-    serveur = ThreadingHTTPServer(("127.0.0.1", port), Gestionnaire)
     url = "http://127.0.0.1:%d/" % port
-    print("INTERFACE DU BOT : %s  (Ctrl+C dans cette fenetre = fermer l'interface ; le bot, lui, continue)" % url)
+    texte = deja_ouverte(port)
+    if texte:
+        print(texte)
+        if ouvrir and "je remontre" in texte:
+            webbrowser.open(url)
+        return
+    if comptes.NUMERO == 1:
+        comptes.PAGE_BASE = port
+    serveur = Serveur(("127.0.0.1", port), Gestionnaire)
+    comptes.suivre_parent()
+    print("PAGE DU COMPTE %d : %s" % (comptes.NUMERO, url) if comptes.NUMERO != 1 else "INTERFACE DU BOT : %s  (Ctrl+C dans cette fenetre = fermer l'interface ; le bot, lui, continue)" % url, flush=True)
     probleme = tours.test_ecriture()                 # 18/12 : Windows peut bloquer l'ecriture (Documents / OneDrive)
     if probleme:
         print(probleme)

@@ -31,9 +31,9 @@ import sys
 import time
 import unicodedata
 
-RACINE = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+RACINE = os.environ.get("GGE_DOSSIER") or os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))      # un dossier par compte (comptes.py)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(RACINE, "outils"))
+sys.path.insert(0, os.path.join(os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")), "outils"))
 import cases            # noqa: E402
 import combat           # noqa: E402
 import test_envoi as T  # noqa: E402
@@ -41,7 +41,7 @@ import vente            # noqa: E402
 
 CONFIG = os.path.join(RACINE, "config.json")
 DOSSIER_CAPTURES = os.path.join(RACINE, "captures")
-FICHIER_ITEMS = os.path.join(DOSSIER_CAPTURES, "items.json")
+FICHIER_ITEMS = os.environ.get("GGE_ITEMS") or os.path.join(DOSSIER_CAPTURES, "items.json")
 FICHIER_CHEVAUX = os.path.join(DOSSIER_CAPTURES, "chevaux.json")
 FICHIER_JOURNAL = os.path.join(DOSSIER_CAPTURES, "journal_tours.txt")
 

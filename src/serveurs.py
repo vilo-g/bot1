@@ -15,7 +15,7 @@ import json
 import os
 from collections import namedtuple
 
-RACINE = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+RACINE = os.environ.get("GGE_DOSSIER") or os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 CAPTURES = os.path.join(RACINE, "captures")
 FIN_ADRESSE = "-game.goodgamestudios.com"
 

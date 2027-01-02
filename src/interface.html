@@ -191,8 +191,8 @@ input.faux{border-color:var(--err)}
 .fond-modal{position:fixed;inset:0;background:rgba(5,7,10,.66);backdrop-filter:blur(3px);display:grid;place-items:center;z-index:50;padding:20px}
 .modal{background:var(--panel);border:1px solid var(--line2);border-radius:calc(16px*var(--rk));max-width:860px;width:100%;max-height:86vh;overflow:auto;padding:20px 22px;box-shadow:0 20px 60px rgba(0,0,0,.5)}
 .tete-modal{display:flex;align-items:flex-start;gap:12px;margin-bottom:16px}.tete-modal h2{margin:0;font-size:17px}
-.tete-modal .fermer{all:unset;cursor:pointer;margin-left:auto;width:32px;height:32px;border-radius:calc(9px*var(--rk));display:grid;place-items:center;font-size:20px;color:var(--muted);background:var(--panel2)}
-.tete-modal .fermer:hover{color:var(--text)}
+.tete-modal .fermer,.mon-compte .fermer{all:unset;cursor:pointer;margin-left:auto;width:32px;height:32px;border-radius:calc(9px*var(--rk));display:grid;place-items:center;font-size:20px;color:var(--muted);background:var(--panel2)}
+.tete-modal .fermer:hover,.mon-compte .fermer:hover{color:var(--text)}
 /* château de départ du vert : un par module */
 .avec-depart{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:18px;align-items:center}.avec-depart>div{display:grid;gap:18px}
 .depart{all:unset;box-sizing:border-box;cursor:pointer;color:var(--text);font-size:14px;display:flex;align-items:center;gap:12px;padding:14px;border:1px solid var(--c);border-radius:calc(12px*var(--rk));background:linear-gradient(135deg,color-mix(in srgb,var(--c) 16%,transparent),var(--panel2) 70%);transition:.12s}
@@ -286,6 +286,10 @@ button.rarete{font:inherit;color:inherit;text-align:left}button.rarete:focus-vis
 .vague.pleine{border-color:color-mix(in srgb,var(--accent) 70%,transparent);background:linear-gradient(180deg,var(--accentbg),var(--panel2))}
 .vague.pleine .num{background:var(--accent);color:var(--sur)}.vague.pleine small{color:var(--accent)}
 .puce{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:calc(20px*var(--rk));font-size:12px;background:var(--panel3);color:var(--doux)}
+.mes-comptes{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));gap:10px;margin-top:12px}
+.mon-compte{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel2);min-width:0}.mon-compte.ici{border-color:var(--accent)}
+.mon-compte>div{flex:1;min-width:0}.mon-compte b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mon-compte small{color:var(--doux)}
+.tete-mes-comptes{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.tete-mes-comptes>div{flex:1;min-width:200px}
 .puce.ok{background:var(--okbg);color:var(--ok)}.puce.err{background:var(--errbg);color:var(--errtx)}.puce.info{background:var(--infobg);color:var(--info)}.puce.or{background:var(--accentbg);color:var(--accent)}
 /* barre d'enregistrement */
 .barre{position:sticky;bottom:-24px;margin-top:8px;padding:14px 18px;border-radius:calc(12px*var(--rk));background:var(--barre);border:1px solid var(--line2);
@@ -818,6 +822,7 @@ header{flex-wrap:wrap;gap:8px 12px;padding:12px 16px}header>div:first-child{flex
 
       <!-- ===================== TABLEAU DE BORD -->
       <section class="page visible" id="page-accueil">
+        <div class="carte" id="carte-comptes" hidden></div>
         <div class="carte">
           <div class="etat">
             <div class="grand" id="etat-icone"><svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></div>
@@ -1301,7 +1306,7 @@ function choixCotes(valeur, choisir){
 }
 const CHEVAL = [["C","Pièces"],["F","Plumes"],["CF","Pièces puis plumes"]];
 const nomCheval = c => (CHEVAL.find(x => x[0] === c) || ["", "?"])[1].toLowerCase();
-const VERSION = "2027-01-02-cles";     // doit etre egale a VERSION dans interface.py
+const VERSION = "2027-01-02-comptes";     // doit etre egale a VERSION dans interface.py
 let serveur = null;            // dernier /api/etat
 const etat = {tours:null, forteresses:null, achats:null, defense:null, transferts:null, recrutement:null, materiaux:null, montee:null, evenements:null, berimond:null, iles:null, daimyo:null};      // formulaires en cours
 const sale = {tours:false, forteresses:false, achats:false, defense:false, transferts:false, recrutement:false, materiaux:false, montee:false, evenements:false, khan:false, berimond:false, iles:false, daimyo:false};
@@ -5694,6 +5699,72 @@ $("#b-arreter").addEventListener("click", async () => {
   majEtat();
 });
 
+/* ------------------------------------------------------------------ plusieurs comptes (02/01) : src/comptes.py, une page par compte */
+let comptesVus = "";
+const nomCompte = c => c.pseudo || "Compte " + c.numero;
+function dessinerComptes(erreur){
+  const c = serveur.comptes, zone = $("#carte-comptes"); zone.hidden = !c; if(!c) return;
+  const ici = c.liste.find(x => x.numero === c.actuel), titre = ici && c.liste.length > 1 ? nomCompte(ici) + " · GGE Bot" : "GGE Bot local";
+  if(document.title !== titre) document.title = titre;
+  const cle = JSON.stringify(c); if(cle === comptesVus && erreur === undefined) return;
+  comptesVus = cle;
+  const plein = c.liste.length >= c.max;
+  zone.replaceChildren(el("div",{class:"tete-mes-comptes"}, el("div",{}, el("h2",{}, "Tes comptes"),
+      el("p",{class:"aide", style:"margin:0"}, c.liste.length > 1 ? "Chaque compte a sa page, ses réglages et son Chrome." : "Ajoute un compte pour faire tourner un deuxième bot sur ce PC.")),
+      el("button",{type:"button", class:"bouton", id:"cp-ajouter", disabled:plein, title: plein ? c.max + " comptes au plus" : null, onclick:ajouterCompte}, "Ajouter un compte")),
+    c.liste.length > 1 ? el("div",{class:"mes-comptes"}, c.liste.map(x => { const la = x.numero === c.actuel;
+      return el("div",{class:"mon-compte" + (la ? " ici" : ""), "data-compte":x.numero}, el("span",{class:"point" + (x.en_marche ? " marche" : "")}),
+        el("div",{}, el("b",{title:nomCompte(x)}, nomCompte(x)), el("small",{}, x.en_marche ? "Bot en marche" : "Bot arrêté")),
+        la ? el("span",{class:"puce or"}, "Cette page") : el("button",{type:"button", class:"bouton", onclick:() => ouvrirCompte(x.numero)}, "Ouvrir"),
+        la || x.numero === 1 ? null : el("button",{type:"button", class:"fermer", title:"Retirer ce compte", "aria-label":"Retirer " + nomCompte(x), onclick:() => retirerCompte(x)}, "×")); })) : "",
+    el("ul",{class:"erreurs", id:"cp-erreurs"}, (erreur || []).map(t => el("li",{}, t))));
+}
+// l'onglet s'ouvre pendant le clic (sinon le navigateur le bloque), puis va sur la page du compte
+async function ouvrirCompte(n, onglet){
+  const o = onglet || window.open("", "gge-compte-" + n);
+  try{ const d = await api("/api/comptes/ouvrir", {numero:n}), u = "http://" + location.hostname + ":" + d.port + "/";
+    if(o) o.location.href = u; else dessinerComptes(["Ton navigateur a bloqué l'onglet. Ouvre cette adresse : " + u]);
+    return true; }
+  catch(e){ if(o) o.close(); dessinerComptes(e.erreurs || ["L'interface ne répond pas."]); return false; }
+}
+async function retirerCompte(x){
+  if(!confirm("Retirer « " + nomCompte(x) + " » de ce bot ? Ses réglages, son mot de passe et ses journaux seront effacés de ce PC. Le compte du jeu ne change pas.")) return;
+  try{ serveur.comptes = (await api("/api/comptes/retirer", {numero:x.numero})).comptes; dessinerComptes([]); }
+  catch(e){ dessinerComptes(e.erreurs || ["L'interface ne répond pas."]); }
+}
+function ajouterCompte(){
+  const sources = serveur.comptes.liste.filter(x => x.regles);
+  const fermer = () => { fond.remove(); document.removeEventListener("keydown", clavier); const b = $("#cp-ajouter"); if(b) b.focus({preventScroll:true}); };
+  const clavier = e => {
+    if(e.key === "Escape"){ fermer(); return; }
+    if(e.key !== "Tab") return;                          // Tab reste dans la fenêtre
+    const l = [...fond.querySelectorAll("button:not(:disabled),select")], bout = e.shiftKey ? l[0] : l[l.length - 1];
+    if(document.activeElement === bout || !fond.contains(document.activeElement)){ e.preventDefault(); (e.shiftKey ? l[l.length - 1] : l[0]).focus(); }
+  };
+  const choix = el("select",{id:"cp-copier"}, el("option",{value:""}, "Réglages vides"), sources.map(x => el("option",{value:x.numero}, "Copier ceux de " + nomCompte(x))));
+  const erreurs = el("ul",{class:"erreurs"}), suite = el("div",{style:"display:flex;gap:10px;margin-top:16px;flex-wrap:wrap"});
+  const creer = el("button",{type:"button", class:"bouton principal", id:"cp-creer", onclick: async () => {
+    creer.disabled = true; erreurs.replaceChildren();
+    try{
+      const d = await api("/api/comptes/ajouter", choix.value ? {copier:+choix.value} : {});
+      serveur.comptes = d.comptes; dessinerComptes([]);
+      const notes = (d.remarques || []).map(([m, t]) => el("li",{}, (TITRES[m] || [m])[0] + " : " + t));
+      corps.replaceChildren(el("p",{class:"aide", style:"margin:0"}, "Le compte est prêt. Ouvre sa page, puis mets son pseudo et son mot de passe."),
+        notes.length ? el("ul",{class:"aide", style:"margin:12px 0 0;padding-left:18px"}, notes) : "",
+        el("div",{style:"display:flex;gap:10px;margin-top:16px"}, el("button",{type:"button", class:"bouton principal", id:"cp-ouvrir", onclick:() => { fermer(); ouvrirCompte(d.numero); }}, "Ouvrir sa page")));
+      $("#cp-ouvrir").focus();
+    }catch(e){ erreurs.replaceChildren(...(e.erreurs || ["L'interface ne répond pas."]).map(t => el("li",{}, t))); creer.disabled = false; }
+  }}, "Ajouter");
+  suite.append(creer, el("button",{type:"button", class:"bouton", onclick:() => fermer()}, "Annuler"));
+  const corps = el("div",{}, el("label",{class:"champ"}, "Ses réglages", choix),
+    el("p",{class:"aide", style:"margin:10px 0 0"}, "Le pseudo, le mot de passe, les positions et les numéros de châteaux ne sont jamais copiés. Compte environ 1,5 Go de mémoire par bot."), suite, erreurs);
+  const fond = el("div",{class:"fond-modal", onclick:e => { if(e.target === fond) fermer(); }},
+    el("div",{class:"modal modal-depart", role:"dialog", "aria-modal":"true", "aria-label":"Ajouter un compte"},
+      el("div",{class:"tete-modal"}, el("div",{}, el("h2",{}, "Ajouter un compte"), el("p",{class:"aide", style:"margin:2px 0 0"}, "Un autre compte du jeu, qui tourne en même temps.")),
+        el("button",{type:"button", class:"fermer", title:"Fermer", "aria-label":"Fermer", onclick:fermer}, "×")), corps));
+  document.body.append(fond); document.addEventListener("keydown", clavier); choix.focus();
+}
+
 /* ------------------------------------------------------------------ compte */
 function dessinerCompte(){
   const c = serveur.compte || {};
@@ -5842,7 +5913,7 @@ $("#maj-installer").addEventListener("click", installerMaj);
 
 async function majEtat(){
   const nBe = affichageBe.n;
-  try{ const d = await api("/api/etat"); serveur.bot = d.bot; serveur.config.lanceur = d.config.lanceur; serveur.sessions = d.sessions; serveur.bilan = d.bilan; relireDifficultes(d);
+  try{ const d = await api("/api/etat"); serveur.bot = d.bot; serveur.config.lanceur = d.config.lanceur; serveur.sessions = d.sessions; serveur.bilan = d.bilan; serveur.comptes = d.comptes; dessinerComptes(); relireDifficultes(d);
     if(!sale.montee && JSON.stringify(d.config.montee) !== JSON.stringify(serveur.config.montee)){ serveur.config.montee = d.config.montee; etat.montee = etatMontee(d.config.montee); }
     if(JSON.stringify(d.config.evenements) !== JSON.stringify(serveur.config.evenements)){ serveur.config.evenements = d.config.evenements;
       if(!sale.evenements) for(const g of PARTIES_EV.evenements) remettrePartie(g, d.config.evenements);
@@ -5953,8 +6024,9 @@ async function debut(){
   $("#l-duree").value = l.duree || ""; $("#l-ecran").checked = l.ecran_allume !== false; $("#l-relance").checked = l.relancer_coupure !== false; $("#l-pub").checked = l.bloqueur_pub !== false; $("#l-econome").checked = l.econome === true; $("#l-pause").checked = l.pause_joueur !== false;
   $("#l-pause-sec").value = l.pause_secondes || 60; $("#l-pause-sec").disabled = !$("#l-pause").checked;
   $("#l-limite").value = l.limite_attaques || 3800;
-  chargerFormulaires(); dessinerModules(); dessinerEtat(); dessinerCompte(); dessinerSessions(); dessinerBilan();
+  chargerFormulaires(); dessinerModules(); dessinerEtat(); dessinerCompte(); dessinerComptes(); dessinerSessions(); dessinerBilan();
   let page = "accueil"; try{ page = localStorage.getItem("gge-page") || "accueil"; }catch(e){}
+  if(serveur.comptes && serveur.comptes.actuel > 1 && !(serveur.compte || {}).pseudo) page = "compte";      // compte tout neuf : son pseudo d'abord
   aller(TITRES[page] ? page : "accueil");
   rafraichirJournal(true);
   verifierMaj(false);

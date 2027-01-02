@@ -47,6 +47,7 @@ import traceback
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import tours        # noqa: E402
+import comptes      # noqa: E402
 import eveil        # noqa: E402
 import forteresses  # noqa: E402
 import achats       # noqa: E402
@@ -1734,6 +1735,7 @@ async def principal(args):
 
 if __name__ == "__main__":
     try:
+        comptes.nommer_fenetre()                       # 02/01 : plusieurs comptes : une fenetre noire chacun
         asyncio.run(principal(lire_args()))
     except KeyboardInterrupt:
         print("\nArret.")

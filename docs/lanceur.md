@@ -20,6 +20,16 @@ plus bas). Arrêt : **Ctrl+C** (déconnexion propre). Sans `--duree`, le bot tou
 Les lanceurs d'un seul module (`lancer_bot_tours.bat`, `lancer_bot_forteresses.bat`) marchent toujours. Ne jamais lancer
 deux `.bat` en même temps : le deuxième couperait la session du premier.
 
+## Plusieurs comptes en même temps (02/01/2027, `src/comptes.py`)
+
+Un seul dossier du bot suffit : tableau de bord, carte « Tes comptes », bouton « Ajouter un compte » (8 comptes au plus, réglages
+vides ou copiés d'un autre compte par `src/copie_reglages.py`). Chaque compte a sa page (8770, 8771...), son Chrome (9222, 9223...)
+et son dossier : le compte 1 est le dossier du bot, les suivants sont dans `comptes/2/`, `comptes/3/`... (privés, jamais publiés).
+Le programme et `captures/items.json` sont communs : une mise à jour vaut pour tous, et demande que tous les bots soient arrêtés.
+Fermer la fenêtre noire de l'interface ferme toutes les pages ; les bots continuent. Ouvrir `lancer_interface.bat` une deuxième fois
+remontre la page (avant, Windows laissait deux interfaces sur la même page). Le même pseudo sur le même serveur est refusé si son bot
+tourne déjà dans un autre compte. Les autres `.bat` de `outils` ne servent que le compte 1.
+
 ## Déroulement
 
 1. **Avant la connexion** : choix des modules (gardé dans `config.json`, rubrique `"lanceur"`), puis, pour chaque module
