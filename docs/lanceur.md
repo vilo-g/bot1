@@ -659,7 +659,7 @@ Puis l'ajouter à la liste `MODULES` en haut de `src/bot.py` : il apparaît dans
 Roue des richesses inimaginables (événement 89). Ce n'est pas un module à cocher : le joueur choisit un nombre de tours dans la page « Roue » et clique, bot en marche.
 
 - Les modules finissent leur action et attendent ; la défense et le Khan passent encore. Ils reprennent après la série.
-- Le bot fait exactement le nombre de tours demandé, un toutes les 2 s environ. Les tickets gagnés sont gardés.
+- Le bot fait exactement le nombre de tours demandé, une demi-seconde après la réponse du jeu au tour précédent (2 s après un refus). Les tickets gagnés sont gardés.
 - Option « S'arrêter après un gros lot », et bouton « Arrêter la roue ».
 - La page montre les tickets, le niveau, les 3 gros lots en jeu, la roue du jeu et les gains en images.
 - Clic sur une case de la roue : ses lots et leurs chances. Le jeu (`items.json`) donne la chance des 5 cases, la même à tous les niveaux ; celle

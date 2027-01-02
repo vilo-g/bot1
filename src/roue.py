@@ -40,7 +40,8 @@ EVENEMENT, TICKET, CLE = 89, "SLWT", "ROUE"
 PRIORITE = -6               # apres la defense (-10), avant tous les autres : ils finissent leur action et laissent la place
 PASSENT = ("defense", "khan")
 TOURS_MAX = 10000           # par demande
-PAUSE = 2.0                 # s entre deux tours
+PAUSE = 0.5                 # s entre deux tours (02/01 : 2 s avant ; le jeu ne prend qu'un ticket par message)
+PAUSE_REFUS = 2.0           # s apres un tour refuse
 DELAI = 10                  # s : reponse du jeu
 REFUS_MAX = 3               # refus de suite avant l'arret de la serie
 FRAIS = 300                 # s : page ouverte et evenement lu il y a plus longtemps -> une demande (sei)
@@ -370,6 +371,10 @@ class Roue:
         rep = await self.jeu.attendre("sei", DELAI)
         if rep and self.lu < self.demande:                       # jeu sans ecouteurs (tests)
             self.ecouter(rep)
+
+    def pause(self):
+        """Secondes a attendre avant le tour suivant."""
+        return PAUSE_REFUS if self.refus else PAUSE
 
     async def passer(self):
         """Un pas de la serie : la demande, puis un tour par appel."""

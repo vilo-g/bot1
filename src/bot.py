@@ -821,7 +821,7 @@ async def ordonnancer(entrees, horloge=time.time, dormir=asyncio.sleep, vivante=
         prets = [x for x in prets if x not in retenus]
         if not prets and tourne:
             await roue.passer()
-            await dormir(roue_richesses.PAUSE)
+            await dormir(roue.pause())
             continue
         if not prets:
             if not en_pause and not retenus and not any(x.occupe_bientot(t) for x in actives):
